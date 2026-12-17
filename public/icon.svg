@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="SSK Logo">
+  <defs>
+    <linearGradient id="sskBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#18191B" />
+      <stop offset="100%" stop-color="#0F213A" />
+    </linearGradient>
+    <linearGradient id="sskGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F6C851" />
+      <stop offset="100%" stop-color="#D99B26" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#sskBg)" />
+  <circle cx="256" cy="256" r="196" fill="none" stroke="url(#sskGold)" stroke-width="14" stroke-dasharray="28 16" />
+  <circle cx="256" cy="256" r="164" fill="none" stroke="url(#sskGold)" stroke-width="10" />
+  <text
+    x="256"
+    y="286"
+    text-anchor="middle"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-style="italic"
+    font-weight="700"
+    font-size="136"
+    letter-spacing="-6"
+    fill="url(#sskGold)"
+  >SSK</text>
+</svg>

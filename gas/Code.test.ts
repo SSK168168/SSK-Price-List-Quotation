@@ -1,0 +1,1435 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+interface MockSheetData {
+  name: string;
+  rows: unknown[][];
+}
+
+function createMockGasEnvironment(
+  initialTabs: Record<string, unknown[][]>,
+  options?: { omitIndexHtml?: boolean }
+) {
+  const sheets = new Map<string, MockSheetData>();
+  for (const [name, rows] of Object.entries(initialTabs)) {
+    sheets.set(name, { name, rows: rows.map((r) => [...r]) });
+  }
+
+  const makeSheetApi = (data: MockSheetData) => ({
+    getName: () => data.name,
+    setName: (n: string) => {
+      sheets.delete(data.name);
+      data.name = n;
+      sheets.set(n, data);
+    },
+    getLastRow: () => data.rows.length,
+    getLastColumn: () =>
+      data.rows.reduce((max, r) => Math.max(max, r.length), 0),
+    clearContents: () => {
+      data.rows = [];
+    },
+    appendRow: (row: unknown[]) => {
+      data.rows.push([...row]);
+    },
+    insertRowBefore: (rowNum: number) => {
+      if (rowNum >= 1 && rowNum <= data.rows.length + 1) {
+        data.rows.splice(rowNum - 1, 0, []);
+      }
+    },
+    deleteRow: (rowNum: number) => {
+      if (rowNum >= 1 && rowNum <= data.rows.length) {
+        data.rows.splice(rowNum - 1, 1);
+      }
+    },
+    getRange: (row: number, col: number, numRows: number, numCols: number) => ({
+      getDisplayValues: () => {
+        const out: string[][] = [];
+        for (let r = row - 1; r < row - 1 + numRows; r++) {
+          const src = data.rows[r] || [];
+          const line: string[] = [];
+          for (let c = col - 1; c < col - 1 + numCols; c++) {
+            line.push(src[c] === undefined || src[c] === null ? '' : String(src[c]));
+          }
+          out.push(line);
+        }
+        return out;
+      },
+      setValues: (vals: unknown[][]) => {
+        for (let r = 0; r < vals.length; r++) {
+          const targetRow = row - 1 + r;
+          while (data.rows.length <= targetRow) data.rows.push([]);
+          for (let c = 0; c < vals[r].length; c++) {
+            data.rows[targetRow][col - 1 + c] = vals[r][c];
+          }
+        }
+      },
+    }),
+  });
+
+  const ssObj = {
+    getId: () => 'mock-sheet-id-123456789012345',
+    getName: () => 'SSK Mock Sheet',
+    getUrl: () => 'https://docs.google.com/spreadsheets/d/mock-sheet-id-123456789012345/edit',
+    getSheets: () => Array.from(sheets.values()).map(makeSheetApi),
+    getSheetByName: (n: string) => {
+      const found = sheets.get(n);
+      return found ? makeSheetApi(found) : null;
+    },
+    insertSheet: (n: string) => {
+      const created: MockSheetData = { name: n, rows: [] };
+      sheets.set(n, created);
+      return makeSheetApi(created);
+    },
+  };
+
+  const scriptProps = new Map<string, string>();
+  const cacheMap = new Map<string, string>();
+
+  const context: Record<string, unknown> = {
+    console,
+    Date,
+    Math,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    RegExp,
+    parseInt,
+    parseFloat,
+    isNaN,
+    isFinite,
+    decodeURIComponent,
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => ssObj,
+      openById: () => ssObj,
+      create: (title: string) => {
+        ssObj.getName = () => title;
+        return ssObj;
+      },
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (k: string) => scriptProps.get(k) ?? null,
+        getProperties: () => Object.fromEntries(scriptProps.entries()),
+        setProperty: (k: string, v: string) => {
+          if (Buffer.byteLength(String(v), 'utf8') > 9000) {
+            throw new Error('Argument too large: value');
+          }
+          scriptProps.set(k, String(v));
+        },
+        setProperties: (obj: Record<string, string>) => {
+          for (const [k, v] of Object.entries(obj)) {
+            if (Buffer.byteLength(String(v), 'utf8') > 9000) {
+              throw new Error('Argument too large: value');
+            }
+          }
+          for (const [k, v] of Object.entries(obj)) {
+            scriptProps.set(k, String(v));
+          }
+        },
+        deleteProperty: (k: string) => scriptProps.delete(k),
+      }),
+    },
+    CacheService: {
+      getScriptCache: () => ({
+        get: (k: string) => cacheMap.get(k) ?? null,
+        getAll: (keys: string[]) => {
+          const out: Record<string, string> = {};
+          for (const k of keys) {
+            if (cacheMap.has(k)) {
+              out[k] = cacheMap.get(k)!;
+            }
+          }
+          return out;
+        },
+        putAll: (obj: Record<string, string>) => {
+          for (const [k, v] of Object.entries(obj)) cacheMap.set(k, v);
+        },
+        remove: (k: string) => cacheMap.delete(k),
+        removeAll: (keys: string[]) => keys.forEach((k) => cacheMap.delete(k)),
+      }),
+    },
+    LockService: {
+      getScriptLock: () => ({
+        tryLock: () => true,
+        waitLock: () => undefined,
+        releaseLock: () => undefined,
+      }),
+    },
+    ScriptApp: (() => {
+      const triggers: Array<{ id: number; handler: string; kind: string }> = [];
+      let nextId = 1;
+      return {
+        _triggers: triggers,
+        getProjectTriggers: () =>
+          triggers.map((t) => ({
+            _id: t.id,
+            getHandlerFunction: () => t.handler,
+          })),
+        deleteTrigger: (trig: { _id: number }) => {
+          const idx = triggers.findIndex((t) => t.id === trig._id);
+          if (idx !== -1) triggers.splice(idx, 1);
+        },
+        getService: () => ({
+          getUrl: () => 'https://script.google.com/macros/s/AKfycbMockDeployment/exec',
+        }),
+        newTrigger: (handler: string) => ({
+          forSpreadsheet: () => ({
+            onEdit: () => ({
+              create: () => {
+                triggers.push({ id: nextId++, handler, kind: 'onEdit' });
+              },
+            }),
+            onChange: () => ({
+              create: () => {
+                triggers.push({ id: nextId++, handler, kind: 'onChange' });
+              },
+            }),
+          }),
+        }),
+      };
+    })(),
+    Session: {
+      getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }),
+    },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput: (content: string) => ({
+        _content: content,
+        _mimeType: '',
+        setMimeType(mime: string) {
+          this._mimeType = mime;
+          return this;
+        },
+        getContent() {
+          return this._content;
+        },
+        getMimeType() {
+          return this._mimeType;
+        },
+      }),
+    },
+    HtmlService: {
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' },
+      createHtmlOutput: (rawHtml: string) => {
+        const htmlOut = {
+          file: '__inline__',
+          title: '',
+          xFrame: '',
+          faviconUrl: '',
+          content: String(rawHtml || ''),
+          meta: [] as Array<{ name: string; content: string }>,
+          setTitle(t: string) {
+            this.title = t;
+            return htmlOut;
+          },
+          setXFrameOptionsMode(m: string) {
+            this.xFrame = m;
+            return htmlOut;
+          },
+          addMetaTag(mn: string, mc: string) {
+            this.meta.push({ name: mn, content: mc });
+            return htmlOut;
+          },
+          setFaviconUrl(url: string) {
+            this.faviconUrl = url;
+            return htmlOut;
+          },
+          getContent() {
+            return this.content;
+          },
+        };
+        return htmlOut;
+      },
+      createHtmlOutputFromFile: (name: string) => {
+        if (options?.omitIndexHtml && name === 'index') {
+          throw new Error('No HTML file named index was found.');
+        }
+        const htmlOut = {
+          file: name,
+          title: '',
+          xFrame: '',
+          faviconUrl: '',
+          content:
+            '<html><head><link rel="icon" type="image/png" sizes="192x192" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" /></head></html>',
+          meta: [] as Array<{ name: string; content: string }>,
+          setTitle(t: string) {
+            this.title = t;
+            return htmlOut;
+          },
+          setXFrameOptionsMode(m: string) {
+            this.xFrame = m;
+            return htmlOut;
+          },
+          addMetaTag(mn: string, mc: string) {
+            this.meta.push({ name: mn, content: mc });
+            return htmlOut;
+          },
+          setFaviconUrl(url: string) {
+            this.faviconUrl = url;
+            return htmlOut;
+          },
+          getContent() {
+            return this.content;
+          },
+        };
+        return htmlOut;
+      },
+    },
+    Utilities: {
+      base64Decode: (b64: string) => Buffer.from(b64, 'base64'),
+      newBlob: (bytes: Buffer, mime: string, name: string) => ({
+        bytes,
+        mime,
+        name,
+      }),
+    },
+    DriveApp: (() => {
+      const driveFiles: Array<{
+        id: string;
+        name: string;
+        access: string;
+        permission: string;
+        trashed: boolean;
+      }> = [];
+      let nextFileId = 1;
+      const wrapFile = (f: (typeof driveFiles)[number]) => ({
+        getId: () => f.id,
+        getName: () => f.name,
+        isTrashed: () => f.trashed,
+        setSharing: (access: string, permission: string) => {
+          f.access = access;
+          f.permission = permission;
+        },
+      });
+      return {
+        _files: driveFiles,
+        Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' },
+        Permission: { VIEW: 'VIEW' },
+        getFileById: (id: string) => {
+          const f = driveFiles.find((item) => item.id === id);
+          if (!f) throw new Error('File not found');
+          return wrapFile(f);
+        },
+        getFilesByName: (name: string) => {
+          const matches = driveFiles.filter((f) => f.name === name);
+          let idx = 0;
+          return {
+            hasNext: () => idx < matches.length,
+            next: () => wrapFile(matches[idx++]),
+          };
+        },
+        createFile: (blob: { name?: string }) => {
+          const created = {
+            id: `mock-drive-file-${nextFileId++}`,
+            name: blob.name || 'unnamed.png',
+            access: 'PRIVATE',
+            permission: 'NONE',
+            trashed: false,
+          };
+          driveFiles.push(created);
+          return wrapFile(created);
+        },
+      };
+    })(),
+  };
+
+  const code = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
+  vm.createContext(context);
+  vm.runInContext(code, context);
+
+  return {
+    gas: context as {
+      doGet: (e?: unknown) => {
+        file?: string;
+        title?: string;
+        xFrame?: string;
+        faviconUrl?: string;
+        meta?: Array<{ name: string; content: string }>;
+        getContent?: () => string;
+        getMimeType?: () => string;
+      };
+      doPost: (e?: unknown) => {
+        getContent: () => string;
+        getMimeType: () => string;
+      };
+      onOpen: () => void;
+      onEdit: (e?: unknown) => void;
+      onSheetEditTrigger: (e?: unknown) => void;
+      onSheetChangeTrigger: (e?: unknown) => void;
+      installSyncTriggers: () => { success: boolean; triggers: string[] };
+      removeSyncTriggers: () => { success: boolean; removed: number };
+      installAppLogoOnDrive: () => { success: boolean; fileId: string; faviconUrl: string };
+      connectSpreadsheetByUrl: (urlOrId: string) => { success: boolean; spreadsheetId: string };
+      gasApiDispatch: (req: unknown) => Record<string, unknown>;
+    },
+    sheets,
+    cacheMap,
+    driveApp: context.DriveApp as {
+      _files: Array<{ id: string; name: string; access: string; permission: string }>;
+    },
+    scriptApp: context.ScriptApp as { _triggers: Array<{ handler: string; kind: string }> },
+  };
+}
+
+test('GAS Code.gs doGet configures HtmlService Web App meta tags, Drive-hosted app logo favicon, and ?manifest=1 JSON endpoint', () => {
+  const { gas, driveApp } = createMockGasEnvironment({
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า']],
+  });
+  const htmlBefore = gas.doGet();
+  assert.equal(htmlBefore.file, 'index');
+  assert.equal(htmlBefore.xFrame, 'ALLOWALL');
+  assert.equal(htmlBefore.faviconUrl, '');
+  assert.ok((htmlBefore.title || '').includes('SSK Price List & Quotation'));
+  assert.ok((htmlBefore.meta || []).some((m) => m.name === 'apple-mobile-web-app-capable' && m.content === 'yes'));
+  assert.ok((htmlBefore.meta || []).some((m) => m.name === 'theme-color' && m.content === '#0F213A'));
+
+  assert.ok((htmlBefore.meta || []).some((m) => m.name === 'apple-mobile-web-app-title' && m.content === 'Price list'));
+
+  const logoRes = gas.installAppLogoOnDrive();
+  assert.equal(logoRes.success, true);
+  assert.equal(logoRes.fileId, 'mock-drive-file-1');
+  assert.equal(
+    logoRes.faviconUrl,
+    'https://drive.google.com/uc?id=mock-drive-file-1&export=download&format=png'
+  );
+  assert.equal(driveApp._files.length, 1);
+  assert.equal(driveApp._files[0].access, 'ANYONE_WITH_LINK');
+  assert.equal(driveApp._files[0].permission, 'VIEW');
+
+  const htmlAfter = gas.doGet();
+  assert.equal(htmlAfter.faviconUrl, logoRes.faviconUrl);
+
+  // Re-running installAppLogoOnDrive reuses existing Drive file cleanly without duplicates
+  const logoRes2 = gas.installAppLogoOnDrive();
+  assert.equal(logoRes2.fileId, logoRes.fileId);
+  assert.equal(driveApp._files.length, 1);
+
+  const manifestOut = gas.doGet({ parameter: { manifest: '1' } });
+  assert.equal(manifestOut.getMimeType?.(), 'application/json');
+  const manifestJson = JSON.parse(manifestOut.getContent?.() || '{}') as {
+    name?: string;
+    short_name?: string;
+    description?: string;
+    display?: string;
+    start_url?: string;
+    icons?: Array<{ src: string; type: string }>;
+  };
+  assert.equal(manifestJson.name, 'Price list');
+  assert.equal(manifestJson.short_name, 'Price list');
+  assert.equal(manifestJson.description, 'Price list');
+  assert.equal(manifestJson.display, 'standalone');
+  assert.equal(manifestJson.start_url, 'https://script.google.com/macros/s/AKfycbMockDeployment/exec');
+  assert.equal(manifestJson.icons?.[0]?.src, logoRes.faviconUrl);
+  assert.equal(manifestJson.icons?.[0]?.type, 'image/png');
+});
+
+test('GAS Code.gs login, auto tab resolution, sync, quotation save, and RBAC match Node backend', () => {
+  const { gas, sheets } = createMockGasEnvironment({
+    'Price list': [
+      ['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา', 'ส่วนลด', 'เงินสด', 'หมายเหตุ', 'ประเภทสินค้า'],
+      ['01-01-1001', 'กลอนเหล็ก CR 4"', '1 : 60', 'โหล', '65', 'net', '3%', '-', 'HARDWARE'],
+    ],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ']],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+      ['user1', '123', 'Users', 'พนักงานขาย', 'Active'],
+    ],
+  });
+
+  // 1. Login as Users role
+  const loginRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/auth/login',
+    body: { username: 'user1', password: '123' },
+  });
+  assert.equal(loginRes.success, true);
+  assert.equal((loginRes.user as { role: string }).role, 'Users');
+
+  // 2. Sync resolves all 4 tabs including QuotationHistory and omits user passwords
+  const syncRes = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    username: 'user1',
+  });
+  assert.equal(syncRes.success, true);
+  assert.equal((syncRes.products as unknown[]).length, 1);
+  assert.equal((syncRes.serviceAccount as { mode: string }).mode, 'gas');
+  assert.equal(
+    ((syncRes.sheetsConfig as { tabMapping: { quotations: string } }).tabMapping).quotations,
+    'QuotationHistory'
+  );
+
+  // 3. RBAC blocks Users from /api/users, /api/products POST, DELETE customer, and /api/sheets/connect
+  assert.equal(
+    gas.gasApiDispatch({ method: 'GET', path: '/api/users', username: 'user1' }).status,
+    403
+  );
+  assert.equal(
+    gas.gasApiDispatch({
+      method: 'POST',
+      path: '/api/products',
+      username: 'user1',
+      body: { code: '01-99', name: 'Test' },
+    }).status,
+    403
+  );
+  assert.equal(
+    gas.gasApiDispatch({
+      method: 'POST',
+      path: '/api/sheets/connect',
+      username: 'user1',
+      body: { spreadsheetInput: 'mock' },
+    }).status,
+    403
+  );
+
+  // 4. Users CAN save a quotation and auto-sync customer to Google Sheet tabs
+  const saveQuote = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    username: 'user1',
+    body: {
+      expectNew: true,
+      quoteNumber: 'QT6912001',
+      date: '11 ธ.ค. 2569',
+      customerName: 'หจก. ทดสอบซิงค์',
+      grandTotal: 650,
+      items: [{ id: '1', code: '01-01-1001', name: 'กลอนเหล็ก CR 4"', qty: 10 }],
+    },
+  });
+  assert.equal(saveQuote.success, true);
+  assert.equal(sheets.get('QuotationHistory')?.rows.length, 2);
+  assert.equal(sheets.get('ลูกค้า')?.rows.length, 2);
+
+  // 5. Duplicate expectNew save returns 409 conflict with nextQuoteNumber
+  const conflictSave = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    username: 'user1',
+    body: {
+      expectNew: true,
+      quoteNumber: 'QT6912001',
+      customerName: 'หจก. อื่น',
+      items: [{ id: '1', code: '01-01-1001', name: 'กลอนเหล็ก CR 4"', qty: 1 }],
+    },
+  });
+  assert.equal(conflictSave.status, 409);
+  assert.equal(conflictSave.conflict, true);
+  assert.equal(conflictSave.nextQuoteNumber, 'QT6912002');
+});
+
+test('GAS Code.gs pulls reordered/aliased headers across all 4 tabs, respects RBAC on /api/sync, and refreshes cache on ?fresh=1', () => {
+  const { gas, sheets } = createMockGasEnvironment({
+    'Price list': [
+      ['ชื่อสินค้า', 'รหัสสินค้า', 'ราคา', 'หน่วยนับ', 'ส่วนลด', 'เงินสด'],
+      ['คีมล็อค 10 นิ้ว', '04-01-001', '250', 'อัน', '5%', '3%'],
+    ],
+    QuotationHistory: [
+      ['Quotation No.', 'วันที่', 'ชื่อร้าน / ลูกค้า', 'ยอดสุทธิ (บาท)', 'ภาษี', 'รายการสินค้า'],
+      ['QT6912088', '10 ธ.ค. 2569', 'ร้านโชคชัย', '฿1,500.00', 'VAT 7%', '[{"code":"04-01-001","name":"คีมล็อค 10 นิ้ว","qty":6,"customPrice":250}]'],
+    ],
+    ลูกค้า: [
+      ['ชื่อลูกค้า / ร้านค้า', 'เบอร์โทรศัพท์', 'รหัสลูกค้า', 'เงื่อนไขการชำระเงิน'],
+      ['ร้านโชคชัย', '081-234-5678', 'CUST-088', '15 วัน'],
+    ],
+    Users: [
+      ['ชื่อผู้ใช้', 'รหัสผ่าน', 'สิทธิ์ (Role)', 'ชื่อ-นามสกุล', 'สถานะ'],
+      ['superadmin', '9999', 'super_admin', 'หัวหน้าใหญ่', 'Active'],
+      ['staffadmin', '2222', 'แอดมิน', 'แอดมินขาย', 'Active'],
+      ['blockeduser', '0000', 'Users', 'บัญชีปิดใช้งาน', 'ระงับ'],
+    ],
+  });
+
+  // Admin sync: sees products, quotations, customers, but NEVER users
+  const adminSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync?fresh=1',
+    username: 'staffadmin',
+  });
+  assert.equal(adminSync.success, true);
+  assert.equal(adminSync.users, undefined);
+  assert.equal((adminSync.products as Array<{ code: string }>)[0].code, '04-01-001');
+  assert.equal((adminSync.quotations as Array<{ quoteNumber: string; grandTotal: number; includeVat: boolean }>)[0].quoteNumber, 'QT6912088');
+  assert.equal((adminSync.quotations as Array<{ grandTotal: number }>)[0].grandTotal, 1500);
+  assert.equal((adminSync.quotations as Array<{ includeVat: boolean }>)[0].includeVat, true);
+  assert.equal((adminSync.customers as Array<{ code: string; phone: string }>)[0].code, 'CUST-088');
+  assert.equal((adminSync.customers as Array<{ phone: string }>)[0].phone, '081-234-5678');
+
+  // Super Admin sync: includes users and recognizes inactive status
+  const superSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync?fresh=1',
+    username: 'superadmin',
+  });
+  assert.equal(superSync.success, true);
+  const pulledUsers = superSync.users as Array<{ username: string; role: string; status: string }>;
+  assert.equal(pulledUsers.length, 3);
+  assert.equal(pulledUsers[0].role, 'Super Admin');
+  assert.equal(pulledUsers[1].role, 'Admin');
+  assert.equal(pulledUsers[2].status, 'Inactive');
+
+  // Inactive user cannot sync or login
+  assert.equal(
+    gas.gasApiDispatch({
+      method: 'POST',
+      path: '/api/auth/login',
+      body: { username: 'blockeduser', password: '0000' },
+    }).status,
+    401
+  );
+
+  // Direct sheet edit on Price list is picked up immediately by ?fresh=1 and /api/sheets/pull
+  sheets.get('Price list')?.rows.push(['ไขควงแฉก', '04-02-002', '45', 'อัน', '0%', '3%']);
+  const pullRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/sheets/pull',
+    username: 'superadmin',
+  });
+  assert.equal(pullRes.success, true);
+  assert.ok(String(pullRes.summary).includes('สินค้า 2 รายการ'));
+  assert.ok(String(pullRes.summary).includes('ผู้ใช้งาน 3 บัญชี'));
+
+  const freshSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync?fresh=1',
+    username: 'superadmin',
+  });
+  assert.equal((freshSync.products as unknown[]).length, 2);
+});
+
+test('GAS Code.gs enforces 9KB notification limit, aligned product writes, preserved CUST codes, and Super Admin guard', () => {
+  const { gas, sheets } = createMockGasEnvironment({
+    'Price list': [
+      ['ชื่อสินค้า', 'รหัสสินค้า', 'ราคา', 'หน่วยนับ', 'คอลัมน์เสริม'],
+      ['น็อตสกรู M6', '01-01-001', '120', 'กล่อง', 'CUSTOM-KEEP'],
+    ],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+    ลูกค้า: [
+      ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ'],
+      ['CUST-001', 'ร้านเดิมมั่นคง', '123 กทม', '0105550001112', '081-111-1111', 'เอกชน', '30'],
+    ],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+      ['user1', '123', 'Users', 'พนักงานขาย', 'Active'],
+    ],
+  });
+
+  // 1. Add and update product on reordered columns preserves column positions and extra custom column
+  const added = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/products',
+    username: 'admin',
+    body: { code: '01-01-002', name: 'แหวนอีแปะ', price: 85, unit: 'ถุง' },
+  });
+  assert.equal(added.success, true);
+  assert.equal((added.product as { id: string }).id, 'prod-row-3');
+  assert.equal(sheets.get('Price list')?.rows[2][0], 'แหวนอีแปะ');
+  assert.equal(sheets.get('Price list')?.rows[2][1], '01-01-002');
+  assert.equal(sheets.get('Price list')?.rows[2][2], 85);
+
+  const updated = gas.gasApiDispatch({
+    method: 'PUT',
+    path: '/api/products/prod-row-2',
+    username: 'admin',
+    body: { price: 150 },
+  });
+  assert.equal(updated.success, true);
+  assert.equal(sheets.get('Price list')?.rows[1][0], 'น็อตสกรู M6');
+  assert.equal(sheets.get('Price list')?.rows[1][2], 150);
+  assert.equal(sheets.get('Price list')?.rows[1][4], 'CUSTOM-KEEP');
+
+  // 2. Saving a quotation by customerName without customerId preserves existing CUST-001 code
+  const saveExistingCustQuote = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    username: 'user1',
+    body: {
+      quoteNumber: 'QT6912555',
+      customerName: 'ร้านเดิมมั่นคง',
+      grandTotal: 150,
+      items: [{ id: '1', code: '01-01-001', name: 'น็อตสกรู M6', qty: 1 }],
+    },
+  });
+  assert.equal(saveExistingCustQuote.success, true);
+  assert.equal(sheets.get('ลูกค้า')?.rows.length, 2);
+  assert.equal(sheets.get('ลูกค้า')?.rows[1][0], 'CUST-001');
+
+  // 3. Super Admin protection: cannot demote sole active Super Admin, and cannot collide usernames
+  const demoteRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/users',
+    username: 'admin',
+    body: { id: 'user-row-2', username: 'admin', role: 'Admin', name: 'ผู้ดูแลสูงสุด', status: 'Active' },
+  });
+  assert.equal(demoteRes.success, false);
+  assert.equal(demoteRes.status, 400);
+
+  const dupRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/users',
+    username: 'admin',
+    body: { id: 'user-row-3', username: 'admin', role: 'Users', name: 'ซ้ำ' },
+  });
+  assert.equal(dupRes.success, false);
+  assert.equal(dupRes.status, 400);
+
+  // 4. Rapidly creating 35+ quotations stays strictly under GAS 9KB property size limit
+  for (let i = 1; i <= 35; i++) {
+    const res = gas.gasApiDispatch({
+      method: 'POST',
+      path: '/api/quotations',
+      username: 'user1',
+      body: {
+        quoteNumber: 'QT6912' + String(600 + i),
+        customerName: 'ร้านเดิมมั่นคง',
+        grandTotal: 100 * i,
+        items: [{ id: '1', code: '01-01-001', name: 'น็อตสกรู M6', qty: i }],
+      },
+    });
+    assert.equal(res.success, true);
+  }
+});
+
+test('GAS Code.gs delta-hash sync skips unchanged arrays and tracks real multi-user online presence', () => {
+  const { gas, sheets, cacheMap } = createMockGasEnvironment({
+    'Price list': [
+      ['รหัสสินค้า', 'ชื่อสินค้า', 'ราคา'],
+      ['01-01-1001', 'กลอนเหล็ก CR 4"', '65'],
+    ],
+    QuotationHistory: [
+      ['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'คอลัมน์พิเศษ'],
+      ['QT6912001', '12 ธ.ค. 2569', 'CUST-001', 'ร้านเดิม', 'KEEP-QUOTE-EXTRA'],
+    ],
+    ลูกค้า: [
+      ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เบอร์โทร'],
+      ['CUST-001', 'ร้านเดิม', 'กทม.', '081-000-0000'],
+    ],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+      ['staff1', '123', 'Admin', 'พนักงาน 1', 'Active'],
+    ],
+  });
+
+  // 1. Login admin on tab-a and staff1 on tab-b
+  const loginAdmin = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/auth/login',
+    clientId: 'tab-a',
+    body: { username: 'admin', password: '1234', clientId: 'tab-a' },
+  });
+  assert.equal(loginAdmin.success, true);
+  assert.equal((loginAdmin.onlineUsers as unknown[]).length, 1);
+
+  const firstSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    username: 'admin',
+    clientId: 'tab-a',
+  });
+  assert.equal(firstSync.success, true);
+  assert.equal((firstSync.products as unknown[]).length, 1);
+  assert.equal(firstSync.nextQuoteNumber, 'QT6912002');
+  const hashes = firstSync.hashes as Record<string, string>;
+  assert.ok(hashes.products && hashes.customers && hashes.quotations && hashes.users);
+
+  // 2. Second user syncs -> onlineUsers count rises to 2, and matching knownHashes omits large arrays
+  const staffSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    username: 'staff1',
+    clientId: 'tab-b',
+    body: { knownHashes: hashes },
+  });
+  assert.equal(staffSync.success, true);
+  assert.equal(staffSync.productsUnchanged, true);
+  assert.equal(staffSync.products, undefined);
+  assert.equal(staffSync.customersUnchanged, true);
+  assert.equal(staffSync.quotationsUnchanged, true);
+  assert.equal((staffSync.onlineUsers as Array<{ username: string }>).length, 2);
+
+  // 3. Surgical quotation update preserves extra custom column
+  const editQuote = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    username: 'staff1',
+    clientId: 'tab-b',
+    body: {
+      quoteNumber: 'QT6912001',
+      date: '12 ธ.ค. 2569',
+      customerId: 'CUST-001',
+      customerName: 'ร้านเดิม',
+      grandTotal: 130,
+      items: [{ id: '1', code: '01-01-1001', name: 'กลอนเหล็ก CR 4"', qty: 2 }],
+    },
+  });
+  assert.equal(editQuote.success, true);
+  assert.equal(sheets.get('QuotationHistory')?.rows[1][4], 'KEEP-QUOTE-EXTRA');
+
+  // 4. Re-sync with old hashes now detects changed quotations while keeping productsUnchanged
+  const deltaAfterQuote = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    username: 'admin',
+    clientId: 'tab-a',
+    body: { knownHashes: hashes },
+  });
+  assert.equal(deltaAfterQuote.productsUnchanged, true);
+  assert.equal(deltaAfterQuote.quotationsUnchanged, undefined);
+  assert.equal((deltaAfterQuote.quotations as Array<{ grandTotal: number }>)[0].grandTotal, 130);
+
+  // 5. Spreadsheet onEdit trigger invalidates product cache so app detects direct sheet edit cleanly
+  sheets.get('Price list')?.rows.push(['01-01-1002', 'บานพับสแตนเลส', '95']);
+  gas.onEdit({ range: { getSheet: () => ({ getName: () => 'Price list' }) } });
+  const deltaAfterSheetEdit = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    username: 'admin',
+    clientId: 'tab-a',
+    body: { knownHashes: deltaAfterQuote.hashes },
+  });
+  assert.equal(deltaAfterSheetEdit.productsUnchanged, undefined);
+  assert.equal((deltaAfterSheetEdit.products as unknown[]).length, 2);
+
+  // 6. Logout removes user from onlineUsers, and stale (>45s) presence entries prune cleanly
+  const logoutRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/auth/logout',
+    username: 'staff1',
+    clientId: 'tab-b',
+  });
+  assert.equal(logoutRes.success, true);
+  assert.equal((logoutRes.onlineUsers as Array<{ username: string }>).length, 1);
+  assert.equal((logoutRes.onlineUsers as Array<{ username: string }>)[0].username, 'admin');
+
+  // Simulate expired presence timestamp in cache
+  const presenceRaw = cacheMap.get('SSK_GAS_ONLINE_USERS_V1');
+  assert.ok(presenceRaw);
+  const parsedPresence = JSON.parse(presenceRaw) as Record<string, { lastSeenMs: number }>;
+  for (const key of Object.keys(parsedPresence)) {
+    parsedPresence[key].lastSeenMs = Date.now() - 60000;
+  }
+  cacheMap.set('SSK_GAS_ONLINE_USERS_V1', JSON.stringify(parsedPresence));
+  const pingAfterExpire = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/presence/ping',
+    username: 'staff1',
+    clientId: 'tab-b',
+  });
+  assert.equal(pingAfterExpire.success, true);
+  assert.equal((pingAfterExpire.onlineUsers as Array<{ username: string }>).length, 1);
+  assert.equal((pingAfterExpire.onlineUsers as Array<{ username: string }>)[0].username, 'staff1');
+});
+
+test('GAS Code.gs installSyncTriggers installs idempotent onEdit/onChange triggers and invalidates cache on structural sheet change', () => {
+  const { gas, sheets, scriptApp } = createMockGasEnvironment({
+    'Price list': [
+      ['รหัสสินค้า', 'ชื่อสินค้า', 'ราคา'],
+      ['01-01-1001', 'กลอนเหล็ก CR 4"', '65'],
+    ],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เบอร์โทร']],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+    ],
+  });
+
+  // Installing twice stays idempotent (2 triggers total, never duplicated)
+  const firstInstall = gas.installSyncTriggers();
+  assert.equal(firstInstall.success, true);
+  const secondInstall = gas.installSyncTriggers();
+  assert.equal(secondInstall.success, true);
+  assert.equal(scriptApp._triggers.length, 2);
+  assert.deepEqual(
+    scriptApp._triggers.map((t) => `${t.handler}:${t.kind}`),
+    ['onSheetEditTrigger:onEdit', 'onSheetChangeTrigger:onChange']
+  );
+
+  // Prime cache via sync
+  const snap1 = gas.gasApiDispatch({ method: 'GET', path: '/api/sync', username: 'admin', clientId: 't1' });
+  const hashes1 = snap1.hashes as Record<string, string>;
+
+  // Simulate structural INSERT_ROW change in Customers sheet via onSheetChangeTrigger
+  sheets.get('ลูกค้า')?.rows.push(['CUST-099', 'ร้านใหม่จากชีต', 'นนทบุรี', '089-999-9999']);
+  gas.onSheetChangeTrigger({ changeType: 'INSERT_ROW' });
+
+  const snap2 = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    username: 'admin',
+    clientId: 't1',
+    body: { knownHashes: hashes1 },
+  });
+  assert.equal(snap2.customersUnchanged, undefined);
+  assert.equal((snap2.customers as Array<{ code: string }>)[0].code, 'CUST-099');
+
+  const removed = gas.removeSyncTriggers();
+  assert.equal(removed.success, true);
+  assert.equal(removed.removed, 2);
+  assert.equal(scriptApp._triggers.length, 0);
+});
+
+test('GAS Code.gs appends quotations in O(1), orders newest-first on read, and uses compactResponse + webAppUrl', () => {
+  const { gas, sheets } = createMockGasEnvironment({
+    'Price list': [
+      ['รหัสสินค้า', 'ชื่อสินค้า', 'ราคา'],
+      ['01-01-1001', 'กลอนเหล็ก CR 4"', '65'],
+    ],
+    QuotationHistory: [
+      ['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'รวมเป็นเงินสุทธิ', 'ข้อมูลสินค้า(JSON)'],
+      ['QT6912001', '10 ธ.ค. 2569', 'CUST-001', 'ร้านเดิม', '100', '[{"code":"01-01-1001","name":"กลอนเหล็ก CR 4\\"","qty":1,"customPrice":100}]'],
+    ],
+    ลูกค้า: [
+      ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ'],
+      ['CUST-001', 'ร้านเดิม', '', '', '', '', '30'],
+    ],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+    ],
+  });
+
+  const syncRes = gas.gasApiDispatch({ method: 'GET', path: '/api/sync', username: 'admin', clientId: 'c1' });
+  assert.equal(
+    (syncRes.serviceAccount as { webAppUrl?: string }).webAppUrl,
+    'https://script.google.com/macros/s/AKfycbMockDeployment/exec'
+  );
+
+  // Save new quotation with compactResponse: true for existing unchanged customer
+  const saveRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    username: 'admin',
+    clientId: 'c1',
+    body: {
+      expectNew: true,
+      compactResponse: true,
+      quoteNumber: 'QT6912002',
+      date: '12 ธ.ค. 2569',
+      customerId: 'CUST-001',
+      customerName: 'ร้านเดิม',
+      paymentTerm: '30',
+      grandTotal: 250,
+      items: [{ id: '1', code: '01-01-1001', name: 'กลอนเหล็ก CR 4"', qty: 2 }],
+    },
+  });
+  assert.equal(saveRes.success, true);
+  assert.equal(saveRes.quotations, undefined);
+  assert.equal(saveRes.customers, undefined);
+  assert.equal(saveRes.nextQuoteNumber, 'QT6912003');
+  assert.equal((saveRes.quotation as { quoteNumber: string }).quoteNumber, 'QT6912002');
+
+  // Sheet appended at bottom (row 3) without shifting row 2
+  const sheetRows = sheets.get('QuotationHistory')?.rows || [];
+  assert.equal(sheetRows.length, 3);
+  assert.equal(sheetRows[1][0], 'QT6912001');
+  assert.equal(sheetRows[2][0], 'QT6912002');
+
+  // Fresh read returns newest-first (QT6912002 at index 0)
+  const freshSync = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', username: 'admin', clientId: 'c1' });
+  const freshQuotes = freshSync.quotations as Array<{ quoteNumber: string }>;
+  assert.equal(freshQuotes[0].quoteNumber, 'QT6912002');
+  assert.equal(freshQuotes[1].quoteNumber, 'QT6912001');
+});
+
+test('GAS Code.gs supports ?ping=1 and doPost remote JSON dispatch for GitHub Pages / PWA clients', () => {
+  const { gas } = createMockGasEnvironment({
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'ราคา']],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'รวมเป็นเงินสุทธิ', 'ข้อมูลสินค้า(JSON)']],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า']],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+    ],
+  });
+
+  const pingOut = gas.doGet({ parameter: { ping: '1' } });
+  assert.equal(pingOut.getMimeType?.(), 'application/json');
+  const pingJson = JSON.parse(pingOut.getContent?.() || '{}') as {
+    success: boolean;
+    mode: string;
+    service: string;
+  };
+  assert.equal(pingJson.success, true);
+  assert.equal(pingJson.mode, 'gas');
+  assert.equal(pingJson.service, 'ssk-gas-backend');
+
+  const loginOut = gas.doPost({
+    postData: {
+      contents: JSON.stringify({
+        method: 'POST',
+        path: '/api/auth/login',
+        body: { username: 'admin', password: '1234', clientId: 'gh-pages-1' },
+      }),
+    },
+  });
+  assert.equal(loginOut.getMimeType(), 'application/json');
+  const loginJson = JSON.parse(loginOut.getContent()) as {
+    success: boolean;
+    user?: { username: string; role: string };
+  };
+  assert.equal(loginJson.success, true);
+  assert.equal(loginJson.user?.username, 'admin');
+  assert.equal(loginJson.user?.role, 'Super Admin');
+
+  const invalidOut = gas.doPost({ postData: { contents: '{bad-json' } });
+  const invalidJson = JSON.parse(invalidOut.getContent()) as { success: boolean; status: number };
+  assert.equal(invalidJson.success, false);
+  assert.equal(invalidJson.status, 400);
+});
+
+test('GAS Code.gs preserves 90-day & cash terms, aliased QuotationHistory headers, and single-notification read', () => {
+  const sampleItems = [
+    {
+      id: 'qi-90',
+      code: '01-01-1001',
+      name: 'กลอนเหล็ก',
+      qty: 3,
+      basePrice: 100,
+      customPrice: 100,
+      customDiscount: '0%',
+      itemDiscVal: 0,
+      statusMode: 'normal',
+      includeCash: false,
+      cashPercent: '3%',
+    },
+  ];
+  const { gas } = createMockGasEnvironment({
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'ราคา']],
+    QuotationHistory: [
+      [
+        'เลขที่เอกสาร',
+        'วันที่เอกสาร',
+        'รหัสลูกค้า',
+        'เรียน / ชื่อลูกค้า',
+        'ที่อยู่ลูกค้า',
+        'เบอร์ติดต่อ',
+        'วิธีจัดส่ง',
+        'เลขประจำตัวผู้เสียภาษีลูกค้า',
+        'คิดภาษี',
+        'วันยืนราคา',
+        'เงื่อนไขการชำระ',
+        'หมายเหตุใบเสนอราคา',
+        'รายการสินค้า(JSON)',
+        'ยอดสุทธิ',
+      ],
+      [
+        'QT6912020',
+        '14 ธ.ค. 2569',
+        'CUST-020',
+        'ร้านเก้าสิบวัน',
+        '50 ถ.พระราม 3',
+        '02-555-0000',
+        'ขนส่งเอกชน',
+        '0105551112223',
+        'มี',
+        '45 วัน',
+        '90 วัน',
+        'หมายเหตุครบ',
+        JSON.stringify(sampleItems),
+        '',
+      ],
+      [
+        'QT6912021',
+        '14 ธ.ค. 2569',
+        'CUST-021',
+        'ร้านเงินสด',
+        '51 ถ.พระราม 3',
+        '02-555-1111',
+        'รับเอง',
+        '0105551112224',
+        'FALSE',
+        '60',
+        'เงินสด (มีส่วนลดเงินสด)',
+        '',
+        JSON.stringify(sampleItems),
+        '300',
+      ],
+    ],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า']],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+      ['staff', '1234', 'Users', 'พนักงานขาย', 'Active'],
+    ],
+  });
+
+  const syncRes = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', username: 'staff', clientId: 's1' });
+  const quotes = syncRes.quotations as Array<{
+    quoteNumber: string;
+    validDays: string;
+    paymentTerm: string;
+    includeVat: boolean;
+    customerTaxId: string;
+    grandTotal: number;
+    note: string;
+  }>;
+  const qCash = quotes.find((q) => q.quoteNumber === 'QT6912021');
+  const q90 = quotes.find((q) => q.quoteNumber === 'QT6912020');
+  assert.ok(q90 && qCash);
+  assert.equal(q90.validDays, '45');
+  assert.equal(q90.paymentTerm, '90');
+  assert.equal(q90.includeVat, true);
+  assert.equal(q90.customerTaxId, '0105551112223');
+  assert.equal(q90.note, 'หมายเหตุครบ');
+  assert.equal(q90.grandTotal, 321);
+  assert.equal(qCash.paymentTerm, 'เงินสด');
+  assert.equal(qCash.validDays, '60');
+
+  // Admin creates quotation -> creates unread notification for staff -> staff marks single notification read
+  const saveRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    username: 'admin',
+    clientId: 'a1',
+    body: {
+      expectNew: true,
+      quoteNumber: 'QT6912022',
+      date: '14 ธ.ค. 2569',
+      customerName: 'ร้านทดสอบแจ้งเตือน',
+      paymentTerm: '90',
+      validDays: '45',
+      grandTotal: 100,
+      items: sampleItems,
+    },
+  });
+  const notifs = saveRes.notifications as Array<{ id: string; readBy: string[] }>;
+  assert.ok(notifs.length >= 1);
+  assert.equal(notifs[0].readBy.includes('staff'), false);
+
+  const markOneRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: `/api/notifications/${encodeURIComponent(notifs[0].id)}/read`,
+    username: 'staff',
+    clientId: 's1',
+  });
+  const updatedNotifs = markOneRes.notifications as Array<{ id: string; readBy: string[] }>;
+  assert.equal(updatedNotifs[0].readBy.includes('staff'), true);
+});
+
+test('GAS Code.gs handles API-only doGet fallback, ?health=1, comma-formatted prices, ID-first dash-code updates, and CSV import hashes', () => {
+  const { gas, sheets, cacheMap } = createMockGasEnvironment(
+    {
+      'Price list': [
+        ['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา', 'ส่วนลด', 'เงินสด', 'หมายเหตุ', 'ประเภทสินค้า'],
+        ['-', 'สินค้าไม่มีรหัส ชิ้นที่ 1', '-', 'ชิ้น', '100', '0%', '3%', '-', 'HARDWARE'],
+        ['-', 'สินค้าไม่มีรหัส ชิ้นที่ 2', '-', 'ชิ้น', '200', '0%', '3%', '-', 'HARDWARE'],
+      ],
+      QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'รวมเป็นเงินสุทธิ', 'ข้อมูลสินค้า(JSON)']],
+      ลูกค้า: [
+        ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ'],
+        ['CUST-001', 'ร้านหนึ่ง', '', '', '', '', '30'],
+        ['CUST-002', 'ร้านสอง', '', '', '', '', '30'],
+      ],
+      Users: [
+        ['Username', 'Password', 'Role', 'Name', 'Status'],
+        ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+      ],
+    },
+    { omitIndexHtml: true }
+  );
+
+  // 1. Pure API-only deployment without index.html renders a clean HTML status page on doGet(), and JSON on ?health=1 / ?format=json
+  const apiOnlyOut = gas.doGet();
+  assert.equal(apiOnlyOut.file, '__inline__');
+  const apiOnlyHtml = apiOnlyOut.getContent?.() || '';
+  assert.ok(apiOnlyHtml.includes('GAS API Backend พร้อมใช้งาน'));
+  assert.ok(apiOnlyHtml.includes('https://script.google.com/macros/s/AKfycbMockDeployment/exec'));
+  assert.ok(apiOnlyHtml.includes('SSK Mock Sheet'));
+
+  const healthOut = gas.doGet({ parameter: { health: '1' } });
+  assert.equal(healthOut.getMimeType?.(), 'application/json');
+  assert.equal(JSON.parse(healthOut.getContent?.() || '{}').service, 'ssk-gas-backend');
+  const jsonFmtOut = gas.doGet({ parameter: { format: 'json' } });
+  assert.equal(JSON.parse(jsonFmtOut.getContent?.() || '{}').mode, 'gas');
+
+  // 2. doPost supports e.parameter.payload fallback cleanly
+  const paramPost = gas.doPost({
+    parameter: {
+      payload: JSON.stringify({ method: 'GET', path: '/api/health' }),
+    },
+  });
+  assert.equal(JSON.parse(paramPost.getContent()).success, true);
+
+  // 3. Updating prod-row-3 when multiple rows share code '-' updates row 3 specifically, not row 2
+  const updateSecondDash = gas.gasApiDispatch({
+    method: 'PUT',
+    path: '/api/products/prod-row-3',
+    username: 'admin',
+    body: { code: '-', price: '1,250.50' },
+  });
+  assert.equal(updateSecondDash.success, true);
+  assert.equal((updateSecondDash.product as { id: string; price: number }).id, 'prod-row-3');
+  assert.equal((updateSecondDash.product as { price: number }).price, 1250.5);
+  assert.equal(sheets.get('Price list')?.rows[1][4], '100');
+  assert.equal(sheets.get('Price list')?.rows[2][4], 1250.5);
+
+  // 4. Adding product and saving quotation parse comma/baht formatted numbers accurately
+  const addCommaProd = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/products',
+    username: 'admin',
+    body: { code: '01-99-001', name: 'สินค้าทดสอบตัวเลข', price: '฿3,450.75' },
+  });
+  assert.equal(addCommaProd.success, true);
+  assert.equal((addCommaProd.product as { price: number }).price, 3450.75);
+
+  const saveCommaQuote = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    username: 'admin',
+    body: {
+      expectNew: true,
+      quoteNumber: 'QT6912901',
+      customerName: 'ร้านหนึ่ง',
+      grandTotal: '12,345.67',
+      items: [{ id: '1', code: '01-99-001', name: 'สินค้าทดสอบตัวเลข', qty: 1 }],
+    },
+  });
+  assert.equal(saveCommaQuote.success, true);
+  assert.equal((saveCommaQuote.quotation as { grandTotal: number }).grandTotal, 12345.67);
+
+  // 5. Batch cache getAll + CSV import warms cache and returns hashes.products
+  const csvRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/products/import-csv',
+    username: 'admin',
+    body: {
+      csvText: 'รหัสสินค้า,ชื่อสินค้า,ราคา,หน่วยนับ\n02-01-001,รายการจากCSV,"2,500.00",กล่อง',
+    },
+  });
+  assert.equal(csvRes.success, true);
+  assert.equal(csvRes.count, 1);
+  assert.ok((csvRes.hashes as { products?: string }).products);
+  assert.ok(cacheMap.size > 0);
+
+  const cachedSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    username: 'admin',
+    clientId: 'cache-check',
+  });
+  assert.equal((cachedSync.products as Array<{ code: string; price: number }>)[0].code, '02-01-001');
+  assert.equal((cachedSync.products as Array<{ price: number }>)[0].price, 2500);
+
+  // 6. Customer update matches by id first even if name matches another row, and connectSpreadsheetByUrl binds cleanly
+  const custRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers',
+    username: 'admin',
+    body: { id: 'cust-row-3', code: 'CUST-002', name: 'ร้านสองอัปเดต', phone: '089-111-2222' },
+  });
+  assert.equal(custRes.success, true);
+  assert.equal((custRes.customer as { id: string }).id, 'cust-row-3');
+
+  const bound = gas.connectSpreadsheetByUrl(
+    'https://docs.google.com/spreadsheets/d/mock-sheet-id-123456789012345/edit'
+  );
+  assert.equal(bound.success, true);
+  assert.equal(bound.spreadsheetId, 'mock-sheet-id-123456789012345');
+});
+
+test('GAS Code.gs enforces Super Admin & Admin RBAC for backorders CRUD and sync visibility', () => {
+  const { gas } = createMockGasEnvironment({
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'ราคา']],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ']],
+    รายการค้างส่ง: [[
+      'รหัสอ้างอิง', 'วันที่', 'เลขที่ PO', 'รหัสลูกค้า', 'ชื่อลูกค้า',
+      'ที่อยู่', 'การขนส่ง', 'ยอดรวม', 'ข้อมูลสินค้า(JSON)', 'หมายเหตุ',
+      'สถานะ', 'ผู้บันทึก', 'อัปเดตล่าสุด',
+    ]],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['super', '1234', 'Super Admin', 'Super', 'Active'],
+      ['admin1', '1234', 'Admin', 'Admin', 'Active'],
+      ['staff1', '1234', 'Users', 'Staff', 'Active'],
+    ],
+  });
+
+  // 1. Admin creates backorder -> succeeds and keeps deliveryDate
+  const saveRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/backorders',
+    username: 'admin1',
+    clientId: 'a1',
+    body: {
+      date: '2026-12-20',
+      poNumber: 'PO-2026-01',
+      customerId: 'CUST-009',
+      customerName: 'ร้านทดสอบค้างส่ง',
+      customerAddress: 'กทม.',
+      customerShipping: 'รถบริษัท',
+      grandTotal: 450,
+      note: 'นัดส่งเช้า',
+      items: [
+        {
+          id: 'i1',
+          code: 'P001',
+          name: 'กลอนประตู',
+          qty: 3,
+          customPrice: 150,
+          deliveryDate: '2026-12-18',
+        },
+      ],
+    },
+  });
+  assert.equal(saveRes.success, true);
+  const savedBo = saveRes.backorder as { id: string; poNumber: string; items: Array<{ deliveryDate: string }> };
+  assert.equal(savedBo.poNumber, 'PO-2026-01');
+  assert.equal(savedBo.items[0].deliveryDate, '2026-12-18');
+
+  // 2. Super Admin and Admin receive backorders on /api/sync; Users role does NOT
+  const syncAdmin = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', username: 'admin1', clientId: 'a1' });
+  assert.equal(Array.isArray(syncAdmin.backorders), true);
+  assert.equal((syncAdmin.backorders as unknown[]).length, 1);
+
+  const syncUser = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', username: 'staff1', clientId: 'u1' });
+  assert.equal(syncUser.backorders, undefined);
+
+  // 3. Users role cannot save or delete backorders (403)
+  const forbiddenSave = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/backorders',
+    username: 'staff1',
+    body: { customerName: 'ร้านทดสอบ', items: [{ id: 'x', name: 'A', qty: 1 }] },
+  });
+  assert.equal(forbiddenSave.status, 403);
+
+  const forbiddenDel = gas.gasApiDispatch({
+    method: 'DELETE',
+    path: `/api/backorders/${encodeURIComponent(savedBo.id)}`,
+    username: 'staff1',
+  });
+  assert.equal(forbiddenDel.status, 403);
+
+  // 4. Super Admin can delete backorder
+  const delRes = gas.gasApiDispatch({
+    method: 'DELETE',
+    path: `/api/backorders/${encodeURIComponent(savedBo.id)}`,
+    username: 'super',
+    clientId: 's1',
+  });
+  assert.equal(delRes.success, true);
+  assert.equal((delRes.backorders as unknown[]).length, 0);
+});
+
+test('GAS Code.gs writes and syncs cleanly with custom 7-column backorders tab (รหัสลูกค้า..รายการ)', () => {
+  const { gas, sheets, cacheMap } = createMockGasEnvironment({
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'ราคา']],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ']],
+    backorders: [['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'การขนส่ง', 'วันที่', 'เลขที่ PO', 'รายการ']],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin1', '1234', 'Admin', 'Admin', 'Active'],
+    ],
+  });
+
+  // Browser 1 saves a backorder
+  const saveRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/backorders',
+    username: 'admin1',
+    clientId: 'browser-1',
+    body: {
+      date: '2026-12-16',
+      poNumber: 'PO-123',
+      customerId: '15-0210024',
+      customerName: 'ทู แมน อินเตอร์เทรด จำกัด',
+      customerAddress: 'กทม.',
+      customerShipping: 'SSK',
+      grandTotal: 2442,
+      items: [
+        {
+          id: 'i1',
+          code: '35-0014',
+          name: 'ระดับน้ำแม่เหล็ก Pumpkin 24B-24"',
+          unit: 'อัน',
+          customPrice: 203.5,
+          qty: 12,
+          deliveryDate: '2026-12-16',
+        },
+      ],
+    },
+  });
+  assert.equal(saveRes.success, true);
+  const saved = saveRes.backorder as { id: string };
+  assert.equal(saved.id, 'BO-ROW-2');
+
+  // Verify exact 7-column alignment in the Google Sheet row
+  const boSheet = sheets.get('backorders')!;
+  assert.equal(boSheet.rows.length, 2);
+  assert.equal(boSheet.rows[1].length, 7);
+  assert.equal(boSheet.rows[1][0], '15-0210024');
+  assert.equal(boSheet.rows[1][1], 'ทู แมน อินเตอร์เทรด จำกัด');
+  assert.equal(boSheet.rows[1][3], 'SSK');
+  assert.equal(boSheet.rows[1][5], 'PO-123');
+
+  // Browser 2 syncs after cache clear (fresh sheet read)
+  cacheMap.clear();
+  const browser2Sync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync?fresh=1',
+    username: 'admin1',
+    clientId: 'browser-2',
+  });
+  const syncedList = browser2Sync.backorders as Array<{
+    id: string;
+    customerName: string;
+    grandTotal: number;
+    items: Array<{ name: string; qty: number }>;
+  }>;
+  assert.equal(syncedList.length, 1);
+  assert.equal(syncedList[0].id, 'BO-ROW-2');
+  assert.equal(syncedList[0].customerName, 'ทู แมน อินเตอร์เทรด จำกัด');
+  assert.equal(syncedList[0].items.length, 1);
+  assert.equal(syncedList[0].items[0].name, 'ระดับน้ำแม่เหล็ก Pumpkin 24B-24"');
+  assert.equal(syncedList[0].items[0].qty, 12);
+  assert.equal(syncedList[0].grandTotal, 2442);
+
+  // Edit existing row cleanly in-place
+  const editRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/backorders',
+    username: 'admin1',
+    clientId: 'browser-2',
+    body: {
+      id: 'BO-ROW-2',
+      date: '2026-12-16',
+      poNumber: 'PO-123-REV',
+      customerId: '15-0210024',
+      customerName: 'ทู แมน อินเตอร์เทรด จำกัด',
+      customerAddress: 'กทม.',
+      customerShipping: 'SSK',
+      grandTotal: 2442,
+      items: [
+        {
+          id: 'i1',
+          code: '35-0014',
+          name: 'ระดับน้ำแม่เหล็ก Pumpkin 24B-24"',
+          unit: 'อัน',
+          customPrice: 203.5,
+          qty: 12,
+          deliveryDate: '2026-12-16',
+        },
+      ],
+    },
+  });
+  assert.equal(editRes.success, true);
+  assert.equal(boSheet.rows.length, 2);
+  assert.equal(boSheet.rows[1][5], 'PO-123-REV');
+});
+
+
+

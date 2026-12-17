@@ -1,0 +1,2448 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
+import { AppShell } from './components/AppShell';
+import {
+  BackorderEntryPage,
+  type BackorderDraft,
+} from './components/BackorderEntryPage';
+import { BackorderRecordsPage } from './components/BackorderRecordsPage';
+import { ConfirmDialog, type DialogState } from './components/ConfirmDialog';
+import { CustomersPage } from './components/CustomersPage';
+import { GoogleSheetsModal } from './components/GoogleSheetsModal';
+import { GuidePage } from './components/GuidePage';
+import { HistoryPage } from './components/HistoryPage';
+import { LoginView } from './components/LoginView';
+import {
+  NotificationDrawer,
+  NotificationToasts,
+} from './components/NotificationCenter';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PageLoadingSkeleton } from './components/PageLoadingSkeleton';
+import { ProductsPage } from './components/ProductsPage';
+import { QuotationPage, type QuotationDraft } from './components/QuotationPage';
+import { UndoToastStack } from './components/UndoToastStack';
+import { UsersPage } from './components/UsersPage';
+import {
+  ApiRequestError,
+  clearNotificationsRequest,
+  connectGoogleSheetRequest,
+  createGoogleSheetRequest,
+  createProductRequest,
+  deleteBackorderRequest,
+  deleteCustomerRequest,
+  deleteProductRequest,
+  deleteQuotationRequest,
+  deleteUserRequest,
+  disconnectGoogleSheetRequest,
+  fetchNextQuoteNumber,
+  fetchSyncSnapshot,
+  fetchUsersRequest,
+  importProductsCsvRequest,
+  inspectGoogleSheetRequest,
+  logoutRequest,
+  markAllNotificationsReadRequest,
+  markNotificationReadRequest,
+  pullFromGoogleSheetsRequest,
+  pushToGoogleSheetsRequest,
+  saveBackorderRequest,
+  saveQuotationRequest,
+  saveUserRequest,
+  updateProductRequest,
+  updateSheetsSettingsRequest,
+  upsertCustomerRequest,
+  type SyncSnapshotResponse,
+} from './services/api';
+import {
+  deleteFallbackBackorder,
+  loadFallbackBackorders,
+  mergeBackordersWithFallback,
+} from './services/backorderLocalFallback';
+import {
+  isGasBackendActive,
+  syncRemoteGasUrlFromWindowSearch,
+} from './services/gasBridge';
+import {
+  getGoogleAccessToken,
+  googleSignIn,
+  googleSignOut,
+  initGoogleAuth,
+  invalidateGoogleAccessToken,
+} from './services/googleAuth';
+import { useLanguage } from './contexts/LanguageContext';
+import {
+  canAccessBackorders,
+  canViewBackorderRecords,
+  computeBackorderGrandTotal,
+  getTodayIsoDate,
+  toIsoDateInputValue,
+} from './shared/backorderUtils';
+import { resolvePublicAssetUrl } from './shared/gasRemoteHelpers';
+import { getLocale, type Language } from './shared/i18n';
+import {
+  computeUnreadCount,
+  extractNewUnreadNotifications,
+  formatDocumentTitleWithBadge,
+  markNotificationsReadOptimistic,
+  syncAppBadgeSafe,
+} from './shared/notificationHelpers';
+import {
+  calculateQuotationTotals,
+  createQuotationItemFromProduct,
+  getNextQuoteNumber,
+  normalizePaymentTermValue,
+  normalizeValidDaysValue,
+  resolveSalesContactForUser,
+} from './shared/quotationMath';
+import { upsertQuotationList } from './shared/pwaHelpers';
+import {
+  insertItemAtIndex,
+  removeItemWithSnapshot,
+  type UndoToastItem,
+} from './shared/undoHelpers';
+import type {
+  ActiveUserPresence,
+  BackorderRecord,
+  Customer,
+  PageId,
+  Product,
+  QuotationRecord,
+  RealtimeNotification,
+  ServerWsMessage,
+  ServiceAccountPublicStatus,
+  SheetsSyncConfig,
+  SheetsTabMapping,
+  SyncEntityHashes,
+  UserAccount,
+  UserStatus,
+} from './shared/types';
+
+syncRemoteGasUrlFromWindowSearch();
+
+function createBlankDraft(
+  quoteNumber = '',
+  lang: Language = 'th',
+  salesContact = ''
+): QuotationDraft {
+  const today = new Date().toLocaleDateString(getLocale(lang), {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  return {
+    quoteNumber: quoteNumber || getNextQuoteNumber([]),
+    date: today,
+    customerId: '',
+    customerName: '',
+    customerAddress: '',
+    customerTaxId: '',
+    customerContact: '',
+    customerShipping: '',
+    validDays: '30',
+    paymentTerm: '30',
+    salesContact,
+    note: '',
+    includeVat: false,
+    items: [],
+  };
+}
+
+function createBlankBackorderDraft(prefill?: {
+  customerId?: string;
+  customerName?: string;
+  customerAddress?: string;
+  customerShipping?: string;
+}): BackorderDraft {
+  return {
+    id: undefined,
+    date: getTodayIsoDate(),
+    poNumber: '',
+    customerId: prefill?.customerId || '',
+    customerName: prefill?.customerName || '',
+    customerAddress: prefill?.customerAddress || '',
+    customerShipping: prefill?.customerShipping || '',
+    note: '',
+    items: [],
+  };
+}
+
+export default function App() {
+  const { lang, t } = useLanguage();
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('sskTheme');
+      if (saved === 'dark') return true;
+      if (saved === 'light') return false;
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    } catch {
+      return false;
+    }
+  });
+
+  const [user, setUser] = useState<UserAccount | null>(() => {
+    try {
+      const saved = localStorage.getItem('sskUser');
+      return saved ? (JSON.parse(saved) as UserAccount) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [activePage, setActivePage] = useState<PageId>('products');
+  const [products, setProducts] = useState<Product[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [quotations, setQuotations] = useState<QuotationRecord[]>([]);
+  const [backorders, setBackorders] = useState<BackorderRecord[]>([]);
+  const [users, setUsers] = useState<UserAccount[]>([]);
+  const [notifications, setNotifications] = useState<RealtimeNotification[]>([]);
+  const [onlineUsers, setOnlineUsers] = useState<ActiveUserPresence[]>([]);
+  const [toasts, setToasts] = useState<RealtimeNotification[]>([]);
+  const [undoToasts, setUndoToasts] = useState<UndoToastItem[]>([]);
+
+  const [wsConnected, setWsConnected] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [initialDataLoaded, setInitialDataLoaded] = useState(false);
+  const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
+
+  // Google Sheets & Firebase Google Auth state (access token kept in memory only)
+  const [googleUser, setGoogleUser] = useState<FirebaseUser | null>(null);
+  const [googleToken, setGoogleToken] = useState<string | null>(() =>
+    getGoogleAccessToken()
+  );
+  const [needsGoogleAuth, setNeedsGoogleAuth] = useState<boolean>(
+    () => !getGoogleAccessToken()
+  );
+  const [googleSigningIn, setGoogleSigningIn] = useState(false);
+  const [sheetsConfig, setSheetsConfig] = useState<SheetsSyncConfig | null>(null);
+  const [serviceAccountStatus, setServiceAccountStatus] =
+    useState<ServiceAccountPublicStatus>({
+      configured: false,
+      clientEmail: null,
+    });
+  const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
+  const [sheetsSyncing, setSheetsSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
+  const [isEditingQuotation, setIsEditingQuotation] = useState(false);
+  const [draft, setDraft] = useState<QuotationDraft>(() =>
+    createBlankDraft('', lang, resolveSalesContactForUser(user))
+  );
+  const [isEditingBackorder, setIsEditingBackorder] = useState(false);
+  const [backorderDraft, setBackorderDraft] = useState<BackorderDraft>(() =>
+    createBlankBackorderDraft()
+  );
+
+  const [dialog, setDialog] = useState<DialogState>({
+    open: false,
+    mode: 'alert',
+    variant: 'info',
+    title: '',
+    message: '',
+  });
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const isEditingQuotationRef = useRef(isEditingQuotation);
+  isEditingQuotationRef.current = isEditingQuotation;
+  const sheetsPollInFlightRef = useRef(false);
+  const syncInFlightRef = useRef(false);
+  const gasPollInFlightRef = useRef(false);
+  const migratingFallbackBackordersRef = useRef(false);
+  const knownHashesRef = useRef<SyncEntityHashes>({});
+  const quotationsRef = useRef<QuotationRecord[]>(quotations);
+  quotationsRef.current = quotations;
+  const seenNotificationIdsRef = useRef<Set<string>>(new Set());
+  const notificationsInitializedRef = useRef(false);
+  const notifDrawerOpenRef = useRef(notifDrawerOpen);
+  notifDrawerOpenRef.current = notifDrawerOpen;
+  const baseDocumentTitleRef = useRef<string>(
+    typeof document !== 'undefined' ? document.title : 'SSK Price List & Quotation'
+  );
+  const openNotificationsRef = useRef<(targetId?: string) => void>(() => {});
+  const undoTimersRef = useRef<Record<string, number>>({});
+
+  const dismissUndoToast = useCallback((id: string) => {
+    if (undoTimersRef.current[id]) {
+      window.clearTimeout(undoTimersRef.current[id]);
+      delete undoTimersRef.current[id];
+    }
+    setUndoToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const pushUndoToast = useCallback(
+    (toast: Omit<UndoToastItem, 'id'>) => {
+      const id = `undo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const durationMs = toast.durationMs || 6000;
+      const entry: UndoToastItem = { ...toast, id, durationMs };
+      setUndoToasts((prev) => [...prev.slice(-2), entry]);
+      undoTimersRef.current[id] = window.setTimeout(() => {
+        dismissUndoToast(id);
+      }, durationMs);
+    },
+    [dismissUndoToast]
+  );
+
+  useEffect(() => {
+    return () => {
+      Object.values(undoTimersRef.current).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
+
+  // Apply .dark class to <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDark) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem('sskTheme', isDark ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+  }, [isDark]);
+
+  const showAlert = useCallback(
+    (
+      title: string,
+      message: string,
+      variant: DialogState['variant'] = 'info'
+    ) => {
+      setDialog({ open: true, mode: 'alert', variant, title, message });
+    },
+    []
+  );
+
+  const showConfirm = useCallback(
+    (title: string, message: string, onConfirm: () => void) => {
+      setDialog({
+        open: true,
+        mode: 'confirm',
+        variant: 'warning',
+        title,
+        message,
+        onConfirm,
+      });
+    },
+    []
+  );
+
+  const pushToast = useCallback((notif: RealtimeNotification) => {
+    setToasts((prev) => {
+      const deduped = prev.filter((item) => item.id !== notif.id);
+      return [notif, ...deduped].slice(0, 3);
+    });
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== notif.id));
+    }, 6000);
+  }, []);
+
+  const showBrowserPopupNotification = useCallback((notif: RealtimeNotification) => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (window.Notification.permission !== 'granted') return;
+    const iconUrl = resolvePublicAssetUrl('/pwa-192x192.png', import.meta.env.BASE_URL);
+    try {
+      const n = new window.Notification(notif.title, {
+        body: notif.message,
+        tag: notif.id,
+        icon: iconUrl,
+      });
+      n.onclick = () => {
+        try {
+          window.focus();
+          n.close();
+        } catch {
+          // ignore focus errors
+        }
+        openNotificationsRef.current(notif.id);
+      };
+    } catch {
+      // Fallback for mobile browsers (Android Chrome / iPadOS / iOS PWAs) that require ServiceWorkerRegistration.showNotification
+      if ('serviceWorker' in navigator) {
+        void navigator.serviceWorker
+          .getRegistration()
+          .then((reg) =>
+            reg?.showNotification(notif.title, {
+              body: notif.message,
+              tag: notif.id,
+              icon: iconUrl,
+              badge: iconUrl,
+              data: { notificationId: notif.id },
+            })
+          )
+          .catch(() => undefined);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const payload = event.data as { type?: string; notificationId?: string } | null;
+      if (payload?.type === 'SSK_OPEN_NOTIFICATION') {
+        openNotificationsRef.current(payload.notificationId || undefined);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, []);
+
+  const processIncomingNotifications = useCallback(
+    (incoming: RealtimeNotification[], usernameOverride?: string | null) => {
+      const newlyArrived = extractNewUnreadNotifications(
+        incoming,
+        seenNotificationIdsRef.current,
+        usernameOverride ?? user?.username,
+        notificationsInitializedRef.current
+      );
+      notificationsInitializedRef.current = true;
+      if (!notifDrawerOpenRef.current && newlyArrived.length > 0) {
+        for (const notif of newlyArrived.slice(0, 3)) {
+          pushToast(notif);
+          showBrowserPopupNotification(notif);
+        }
+      }
+    },
+    [pushToast, showBrowserPopupNotification, user?.username]
+  );
+
+  // Initialize Firebase Google Auth listener (in-memory token only)
+  useEffect(() => {
+    const unsubscribe = initGoogleAuth(
+      (fbUser, token) => {
+        setGoogleUser(fbUser);
+        setGoogleToken(token);
+        setNeedsGoogleAuth(false);
+      },
+      (fbUser) => {
+        setGoogleUser(fbUser);
+        setGoogleToken(null);
+        setNeedsGoogleAuth(true);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  const handleGoogleError = useCallback((err: unknown) => {
+    if (err instanceof ApiRequestError && err.needsGoogleAuth) {
+      invalidateGoogleAccessToken();
+      setGoogleToken(null);
+      setNeedsGoogleAuth(true);
+    }
+  }, []);
+
+  const resetToLoggedOutState = useCallback(
+    (title: string, message: string) => {
+      try {
+        localStorage.removeItem('sskUser');
+      } catch {
+        // ignore
+      }
+      knownHashesRef.current = {};
+      seenNotificationIdsRef.current.clear();
+      notificationsInitializedRef.current = false;
+      Object.values(undoTimersRef.current).forEach((timerId) => window.clearTimeout(timerId));
+      undoTimersRef.current = {};
+      setOnlineUsers([]);
+      setNotifications([]);
+      setToasts([]);
+      setUndoToasts([]);
+      setInitialDataLoaded(false);
+      setNotifDrawerOpen(false);
+      void syncAppBadgeSafe(0);
+      setUser(null);
+      setBackorders([]);
+      setIsEditingQuotation(false);
+      setDraft(createBlankDraft('', lang, ''));
+      setIsEditingBackorder(false);
+      setBackorderDraft(createBlankBackorderDraft());
+      setActivePage('products');
+      showAlert(title, message, 'warning');
+    },
+    [showAlert, lang]
+  );
+
+  const applyLatestSnapshot = useCallback(
+    (snap: SyncSnapshotResponse) => {
+      if (!snap.productsUnchanged && Array.isArray(snap.products)) {
+        setProducts(snap.products);
+      }
+      if (!snap.customersUnchanged && Array.isArray(snap.customers)) {
+        setCustomers(snap.customers);
+      }
+      if (!snap.quotationsUnchanged && Array.isArray(snap.quotations)) {
+        setQuotations(snap.quotations);
+      }
+      const effectiveRole = snap.currentUser?.role || user?.role;
+      const effectiveUsername = snap.currentUser?.username || user?.username;
+      if (!canViewBackorderRecords(effectiveRole)) {
+        setBackorders([]);
+      } else if (!snap.backordersUnchanged) {
+        setBackorders(mergeBackordersWithFallback(snap.backorders, effectiveUsername));
+        if (Array.isArray(snap.backorders)) {
+          const pendingLocal = loadFallbackBackorders(effectiveUsername);
+          if (pendingLocal.length > 0 && effectiveUsername && !migratingFallbackBackordersRef.current) {
+            migratingFallbackBackordersRef.current = true;
+            const remoteIds = new Set(snap.backorders.map((b) => b.id));
+            void (async () => {
+              let pushedAny = false;
+              try {
+                for (const item of pendingLocal) {
+                  if (remoteIds.has(item.id)) {
+                    deleteFallbackBackorder(item.id, effectiveUsername);
+                    continue;
+                  }
+                  try {
+                    const pushRes = await saveBackorderRequest(item, effectiveUsername);
+                    if (!pushRes.usedFallback) {
+                      deleteFallbackBackorder(item.id, effectiveUsername);
+                      pushedAny = true;
+                    }
+                  } catch {
+                    // leave in local fallback for next sync attempt
+                  }
+                }
+                if (pushedAny) {
+                  knownHashesRef.current = { ...knownHashesRef.current, backorders: undefined };
+                  const refreshed = await fetchSyncSnapshot(effectiveUsername, true);
+                  if (Array.isArray(refreshed.backorders)) {
+                    setBackorders(mergeBackordersWithFallback(refreshed.backorders, effectiveUsername));
+                    if (refreshed.hashes) {
+                      knownHashesRef.current = { ...knownHashesRef.current, ...refreshed.hashes };
+                    }
+                  }
+                }
+              } finally {
+                migratingFallbackBackordersRef.current = false;
+              }
+            })();
+          }
+        }
+      }
+      if (!snap.usersUnchanged && Array.isArray(snap.users)) {
+        setUsers(snap.users);
+      }
+      setInitialDataLoaded(true);
+      if (!snap.notificationsUnchanged && Array.isArray(snap.notifications)) {
+        setNotifications(snap.notifications);
+        processIncomingNotifications(
+          snap.notifications,
+          snap.currentUser?.username ?? user?.username
+        );
+      }
+      if (Array.isArray(snap.onlineUsers)) {
+        setOnlineUsers(snap.onlineUsers);
+      }
+      if (snap.hashes) {
+        knownHashesRef.current = {
+          ...knownHashesRef.current,
+          ...snap.hashes,
+        };
+      }
+      setSheetsConfig(snap.sheetsConfig ?? null);
+      if (snap.serviceAccount) {
+        setServiceAccountStatus(snap.serviceAccount);
+      }
+      setLastSyncedAt(new Date().toISOString());
+
+      const latestQuotations =
+        !snap.quotationsUnchanged && Array.isArray(snap.quotations)
+          ? snap.quotations
+          : quotationsRef.current;
+
+      if (!isEditingQuotationRef.current && snap.nextQuoteNumber) {
+        const nextNum = snap.nextQuoteNumber;
+        setDraft((prev) => {
+          const collides = latestQuotations.some((q) => q.quoteNumber === prev.quoteNumber);
+          if ((prev.items.length === 0 && !prev.customerName) || collides) {
+            return prev.quoteNumber === nextNum ? prev : { ...prev, quoteNumber: nextNum };
+          }
+          return prev;
+        });
+      }
+
+      if (snap.currentUser && user) {
+        if (
+          snap.currentUser.role !== user.role ||
+          snap.currentUser.name !== user.name ||
+          snap.currentUser.status !== user.status
+        ) {
+          const updatedUser: UserAccount = { ...user, ...snap.currentUser };
+          setUser(updatedUser);
+          if (!isEditingQuotationRef.current) {
+            const nextContact = resolveSalesContactForUser(updatedUser);
+            setDraft((prev) =>
+              prev.salesContact === nextContact ? prev : { ...prev, salesContact: nextContact }
+            );
+          }
+          try {
+            localStorage.setItem('sskUser', JSON.stringify(updatedUser));
+          } catch {
+            // ignore
+          }
+        }
+      }
+    },
+    [processIncomingNotifications, user]
+  );
+
+  const applyMutationMeta = useCallback(
+    (res: {
+      notifications?: RealtimeNotification[];
+      sheetsConfig?: SheetsSyncConfig | null;
+      onlineUsers?: ActiveUserPresence[];
+      hashes?: SyncEntityHashes;
+    }) => {
+      if (Array.isArray(res.notifications)) {
+        setNotifications(res.notifications);
+        processIncomingNotifications(res.notifications);
+      }
+      if (res.sheetsConfig !== undefined) {
+        setSheetsConfig(res.sheetsConfig ?? null);
+      }
+      if (Array.isArray(res.onlineUsers)) {
+        setOnlineUsers(res.onlineUsers);
+      }
+      if (res.hashes) {
+        knownHashesRef.current = {
+          ...knownHashesRef.current,
+          ...res.hashes,
+        };
+      }
+      setLastSyncedAt(new Date().toISOString());
+    },
+    [processIncomingNotifications]
+  );
+
+  const syncData = useCallback(async () => {
+    if (!user || syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
+    setSyncing(true);
+    try {
+      const snap = await fetchSyncSnapshot(
+        user.username,
+        true,
+        isGasBackendActive() ? knownHashesRef.current : undefined
+      );
+      applyLatestSnapshot(snap);
+
+      const activeRole = snap.currentUser?.role || user.role;
+      if (!canViewBackorderRecords(activeRole)) {
+        setActivePage((prev) =>
+          prev === 'backorders' || prev === 'backorder-records' ? 'products' : prev
+        );
+      } else if (!canAccessBackorders(activeRole)) {
+        setActivePage((prev) => (prev === 'backorders' ? 'backorder-records' : prev));
+      }
+      const latestQuotations =
+        !snap.quotationsUnchanged && Array.isArray(snap.quotations)
+          ? snap.quotations
+          : quotationsRef.current;
+
+      if (!isEditingQuotationRef.current && !snap.nextQuoteNumber) {
+        const nextNumRes = await fetchNextQuoteNumber(user.username);
+        setDraft((prev) => {
+          const collides = latestQuotations.some((q) => q.quoteNumber === prev.quoteNumber);
+          if ((prev.items.length === 0 && !prev.customerName) || collides) {
+            return { ...prev, quoteNumber: nextNumRes.quoteNumber };
+          }
+          return prev;
+        });
+      }
+
+      if (activeRole === 'Super Admin' && !snap.usersUnchanged && !Array.isArray(snap.users)) {
+        const usersRes = await fetchUsersRequest(user.username);
+        setUsers(usersRes.users);
+      }
+
+      const activeToken = getGoogleAccessToken();
+      if (
+        !isGasBackendActive() &&
+        snap.sheetsConfig?.autoSyncEnabled &&
+        (activeToken || snap.serviceAccount?.configured)
+      ) {
+        try {
+          const pullRes = await pullFromGoogleSheetsRequest(
+            user.username,
+            activeToken,
+            false
+          );
+          setSheetsConfig(pullRes.sheetsConfig);
+          setLastSyncedAt(new Date().toISOString());
+          if (pullRes.changed) {
+            const refreshedSnap = await fetchSyncSnapshot(user.username);
+            applyLatestSnapshot(refreshedSnap);
+          }
+        } catch (sheetsErr) {
+          handleGoogleError(sheetsErr);
+        }
+      }
+      if (isGasBackendActive()) {
+        setWsConnected(true);
+      }
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401 && !err.needsGoogleAuth) {
+        resetToLoggedOutState(
+          t('เซสชันหมดอายุหรือไม่พบสิทธิ์ผู้ใช้งาน', 'Session Expired or Account Unavailable'),
+          err.message || t('กรุณาเข้าสู่ระบบใหม่อีกครั้ง', 'Please sign in again')
+        );
+        return;
+      }
+      showAlert(
+        t('เชื่อมต่อข้อมูลไม่สำเร็จ', 'Sync Failed'),
+        err instanceof Error ? err.message : t('ไม่สามารถโหลดข้อมูลจากเซิร์ฟเวอร์ได้', 'Unable to load data from server'),
+        'error'
+      );
+    } finally {
+      syncInFlightRef.current = false;
+      setSyncing(false);
+      setInitialDataLoaded(true);
+    }
+  }, [user, applyLatestSnapshot, resetToLoggedOutState, showAlert, handleGoogleError, t]);
+
+  const refreshAfterMutationIfNoWs = useCallback(async () => {
+    if (!user || isGasBackendActive()) return;
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      try {
+        const snap = await fetchSyncSnapshot(user.username);
+        applyLatestSnapshot(snap);
+      } catch {
+        // ignore fallback refresh error
+      }
+    }
+  }, [user, applyLatestSnapshot]);
+
+  // Real-time WebSocket connection (or fast delta-hash polling inside Google Apps Script)
+  useEffect(() => {
+    if (!user) {
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      setWsConnected(false);
+      return;
+    }
+
+    if (isGasBackendActive()) {
+      let cancelled = false;
+      void syncData();
+
+      const pollGasOnce = async () => {
+        if (
+          cancelled ||
+          document.visibilityState !== 'visible' ||
+          gasPollInFlightRef.current ||
+          syncInFlightRef.current
+        ) {
+          return;
+        }
+        gasPollInFlightRef.current = true;
+        try {
+          const snap = await fetchSyncSnapshot(
+            user.username,
+            false,
+            knownHashesRef.current
+          );
+          if (cancelled) return;
+          applyLatestSnapshot(snap);
+          setWsConnected(true);
+          if (!isEditingQuotationRef.current && !snap.nextQuoteNumber) {
+            const latestQuotes =
+              !snap.quotationsUnchanged && Array.isArray(snap.quotations)
+                ? snap.quotations
+                : quotationsRef.current;
+            const nextQ = getNextQuoteNumber(latestQuotes.map((q) => q.quoteNumber));
+            setDraft((prev) => {
+              const collides = latestQuotes.some((q) => q.quoteNumber === prev.quoteNumber);
+              return (prev.items.length === 0 && !prev.customerName) || collides
+                ? { ...prev, quoteNumber: nextQ }
+                : prev;
+            });
+          }
+          const activeRole = snap.currentUser?.role || user.role;
+          if (activeRole === 'Super Admin' && !snap.usersUnchanged && !Array.isArray(snap.users)) {
+            const usersRes = await fetchUsersRequest(user.username);
+            if (!cancelled) setUsers(usersRes.users);
+          }
+        } catch (err) {
+          if (err instanceof ApiRequestError && err.status === 401 && !err.needsGoogleAuth && !cancelled) {
+            resetToLoggedOutState(
+              t('เซสชันหมดอายุหรือไม่พบสิทธิ์ผู้ใช้งาน', 'Session Expired or Account Unavailable'),
+              err.message || t('บัญชีผู้ใช้งานถูกระงับหรือลบออกจากระบบ', 'Account suspended or removed')
+            );
+          }
+          // keep last state on transient GAS poll error
+        } finally {
+          gasPollInFlightRef.current = false;
+        }
+      };
+
+      const handleVisibilityChange = () => {
+        if (document.visibilityState === 'visible') {
+          void pollGasOnce();
+        }
+      };
+
+      const timer = window.setInterval(pollGasOnce, 8000);
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      return () => {
+        cancelled = true;
+        gasPollInFlightRef.current = false;
+        window.clearInterval(timer);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      };
+    }
+
+    let cancelled = false;
+    let attempt = 0;
+
+    const connect = () => {
+      if (cancelled) return;
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const params = new URLSearchParams({
+        username: user.username,
+        name: user.name,
+        role: user.role,
+      });
+      const wsUrl = `${protocol}//${window.location.host}/ws?${params.toString()}`;
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (cancelled) return;
+        attempt = 0;
+        setWsConnected(true);
+      };
+
+      ws.onmessage = (event) => {
+        if (cancelled) return;
+        try {
+          const msg = JSON.parse(event.data) as ServerWsMessage;
+          if (msg.type === 'snapshot') {
+            setProducts(msg.payload.products);
+            setCustomers(msg.payload.customers);
+            setQuotations(msg.payload.quotations);
+            setBackorders(
+              canViewBackorderRecords(user.role)
+                ? mergeBackordersWithFallback(msg.payload.backorders, user.username)
+                : []
+            );
+            setNotifications(msg.payload.notifications);
+            processIncomingNotifications(msg.payload.notifications);
+            setOnlineUsers(msg.payload.onlineUsers);
+            setSheetsConfig(msg.payload.sheetsConfig ?? null);
+            setLastSyncedAt(new Date().toISOString());
+            setInitialDataLoaded(true);
+            if (!isEditingQuotationRef.current) {
+              const nextQ = getNextQuoteNumber(
+                msg.payload.quotations.map((q) => q.quoteNumber)
+              );
+              setDraft((prev) => {
+                const collides = msg.payload.quotations.some(
+                  (q) => q.quoteNumber === prev.quoteNumber
+                );
+                return (prev.items.length === 0 && !prev.customerName) || collides
+                  ? { ...prev, quoteNumber: nextQ }
+                  : prev;
+              });
+            }
+          } else if (msg.type === 'products:updated') {
+            setProducts(msg.payload);
+            setLastSyncedAt(new Date().toISOString());
+          } else if (msg.type === 'customers:updated') {
+            setCustomers(msg.payload);
+            setLastSyncedAt(new Date().toISOString());
+          } else if (msg.type === 'quotations:updated') {
+            setQuotations(msg.payload);
+            setLastSyncedAt(new Date().toISOString());
+            if (!isEditingQuotationRef.current) {
+              const nextQ = getNextQuoteNumber(
+                msg.payload.map((q) => q.quoteNumber)
+              );
+              setDraft((prev) => {
+                const collides = msg.payload.some(
+                  (q) => q.quoteNumber === prev.quoteNumber
+                );
+                return (prev.items.length === 0 && !prev.customerName) || collides
+                  ? { ...prev, quoteNumber: nextQ }
+                  : prev;
+              });
+            }
+          } else if (msg.type === 'backorders:updated') {
+            if (canViewBackorderRecords(user.role)) {
+              setBackorders(msg.payload);
+              setLastSyncedAt(new Date().toISOString());
+            }
+          } else if (msg.type === 'users:updated') {
+            const selfUpdated = msg.payload.find(
+              (u) => u.username.trim().toLowerCase() === user.username.trim().toLowerCase()
+            );
+            if (!selfUpdated || selfUpdated.status === 'Inactive') {
+              resetToLoggedOutState(
+                t('บัญชีผู้ใช้งานถูกระงับหรือเปลี่ยนแปลง', 'Account Disabled or Changed'),
+                t('กรุณาเข้าสู่ระบบใหม่อีกครั้ง', 'Please sign in again')
+              );
+              return;
+            }
+            if (selfUpdated.role !== user.role || selfUpdated.name !== user.name) {
+              const updatedUser: UserAccount = { ...user, ...selfUpdated };
+              setUser(updatedUser);
+              if (!isEditingQuotationRef.current) {
+                const nextContact = resolveSalesContactForUser(updatedUser);
+                setDraft((prev) =>
+                  prev.salesContact === nextContact ? prev : { ...prev, salesContact: nextContact }
+                );
+              }
+              if (!canViewBackorderRecords(selfUpdated.role)) {
+                setBackorders([]);
+                setActivePage((prev) =>
+                  prev === 'backorders' || prev === 'backorder-records' ? 'products' : prev
+                );
+              } else if (!canAccessBackorders(selfUpdated.role)) {
+                setIsEditingBackorder(false);
+                setActivePage((prev) => (prev === 'backorders' ? 'backorder-records' : prev));
+              }
+              try {
+                localStorage.setItem('sskUser', JSON.stringify(updatedUser));
+              } catch {
+                // ignore
+              }
+            }
+            if (selfUpdated.role === 'Super Admin') {
+              fetchUsersRequest(user.username)
+                .then((res) => setUsers(res.users))
+                .catch(() => setUsers(msg.payload));
+            }
+            setLastSyncedAt(new Date().toISOString());
+          } else if (msg.type === 'notification:new') {
+            setNotifications((prev) =>
+              prev.some((n) => n.id === msg.payload.id)
+                ? prev
+                : [msg.payload, ...prev].slice(0, 60)
+            );
+            processIncomingNotifications([msg.payload]);
+          } else if (msg.type === 'notifications:updated') {
+            setNotifications(msg.payload);
+          } else if (msg.type === 'presence:updated') {
+            setOnlineUsers(msg.payload);
+          } else if (msg.type === 'sheets:status') {
+            setSheetsConfig(msg.payload);
+            setLastSyncedAt(new Date().toISOString());
+          }
+        } catch {
+          // ignore malformed ws message
+        }
+      };
+
+      ws.onclose = () => {
+        if (cancelled) return;
+        setWsConnected(false);
+        const delay = Math.min(8000, 1000 * Math.pow(1.5, attempt));
+        attempt += 1;
+        reconnectTimerRef.current = window.setTimeout(connect, delay);
+      };
+
+      ws.onerror = () => {
+        ws.close();
+      };
+    };
+
+    syncData();
+    connect();
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimerRef.current !== null) {
+        clearTimeout(reconnectTimerRef.current);
+      }
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [user, syncData, processIncomingNotifications, resetToLoggedOutState, t]);
+
+  // Real-Time Google Sheets -> App auto-polling (every 12 seconds when browser OAuth is used;
+  // when server Service Account or GAS is used, backend performs this automatically)
+  useEffect(() => {
+    if (
+      isGasBackendActive() ||
+      !user ||
+      !sheetsConfig?.autoSyncEnabled ||
+      serviceAccountStatus.configured ||
+      !googleToken ||
+      needsGoogleAuth
+    ) {
+      return;
+    }
+
+    const pollOnce = async () => {
+      if (document.visibilityState !== 'visible') return;
+      if (sheetsPollInFlightRef.current) return;
+      const token = getGoogleAccessToken();
+      if (!token) return;
+      sheetsPollInFlightRef.current = true;
+      try {
+        const res = await pullFromGoogleSheetsRequest(user.username, token, false);
+        setSheetsConfig(res.sheetsConfig);
+        setLastSyncedAt(new Date().toISOString());
+        if (res.changed) {
+          const snap = await fetchSyncSnapshot(user.username);
+          applyLatestSnapshot(snap);
+        }
+      } catch (err) {
+        handleGoogleError(err);
+      } finally {
+        sheetsPollInFlightRef.current = false;
+      }
+    };
+
+    const timer = window.setInterval(pollOnce, 12000);
+    return () => window.clearInterval(timer);
+  }, [
+    user,
+    sheetsConfig?.autoSyncEnabled,
+    serviceAccountStatus.configured,
+    googleToken,
+    needsGoogleAuth,
+    handleGoogleError,
+    applyLatestSnapshot,
+  ]);
+
+  // Helper: Real-Time App -> Google Sheets push when browser OAuth is used
+  // (when server Service Account or GAS is used, writes go straight to Sheets)
+  const autoPushToSheets = useCallback(
+    async (
+      targets: Array<'products' | 'customers' | 'quotations' | 'backorders' | 'users'>
+    ) => {
+      if (
+        isGasBackendActive() ||
+        !user ||
+        !sheetsConfig?.autoSyncEnabled ||
+        serviceAccountStatus.configured
+      ) {
+        return;
+      }
+      const token = getGoogleAccessToken();
+      if (!token) return;
+      setSheetsSyncing(true);
+      try {
+        const res = await pushToGoogleSheetsRequest(
+          targets,
+          user.username,
+          token,
+          false
+        );
+        setSheetsConfig(res.sheetsConfig);
+        setLastSyncedAt(new Date().toISOString());
+      } catch (err) {
+        handleGoogleError(err);
+      } finally {
+        setSheetsSyncing(false);
+      }
+    },
+    [
+      user,
+      sheetsConfig?.autoSyncEnabled,
+      serviceAccountStatus.configured,
+      handleGoogleError,
+    ]
+  );
+
+  // Google Sheets Modal Handlers
+  const handleGoogleSignInAction = async () => {
+    setGoogleSigningIn(true);
+    try {
+      const res = await googleSignIn();
+      setGoogleUser(res.user);
+      setGoogleToken(res.accessToken);
+      setNeedsGoogleAuth(false);
+      if (user && sheetsConfig?.autoSyncEnabled) {
+        setSheetsSyncing(true);
+        try {
+          const pullRes = await pullFromGoogleSheetsRequest(
+            user.username,
+            res.accessToken,
+            false
+          );
+          setSheetsConfig(pullRes.sheetsConfig);
+        } finally {
+          setSheetsSyncing(false);
+        }
+      }
+    } catch (err) {
+      showAlert(
+        t('เข้าสู่ระบบ Google ไม่สำเร็จ', 'Google Sign-In Failed'),
+        err instanceof Error ? err.message : t('ไม่สามารถยืนยันตัวตน Google ได้', 'Unable to authenticate with Google'),
+        'error'
+      );
+    } finally {
+      setGoogleSigningIn(false);
+    }
+  };
+
+  const handleGoogleSignOutAction = async () => {
+    await googleSignOut();
+    setGoogleUser(null);
+    setGoogleToken(null);
+    setNeedsGoogleAuth(true);
+  };
+
+  const handleInspectSheetAction = async (spreadsheetInput: string) => {
+    if (!user) throw new Error(t('กรุณาเข้าสู่ระบบ', 'Please sign in first'));
+    const token = getGoogleAccessToken();
+    if (!token && !serviceAccountStatus.configured) {
+      setNeedsGoogleAuth(true);
+      throw new Error(t('กรุณากด Sign in with Google ก่อนตรวจสอบสเปรดชีต', 'Please sign in with Google before inspecting the spreadsheet'));
+    }
+    try {
+      return await inspectGoogleSheetRequest(spreadsheetInput, user.username, token);
+    } catch (err) {
+      handleGoogleError(err);
+      throw err;
+    }
+  };
+
+  const handleConnectSheetAction = async (params: {
+    spreadsheetInput: string;
+    tabMapping: SheetsTabMapping;
+    autoSyncEnabled: boolean;
+    initialDirection: 'pull' | 'push';
+  }) => {
+    if (!user) return;
+    const token = getGoogleAccessToken();
+    if (!token && !serviceAccountStatus.configured) {
+      setNeedsGoogleAuth(true);
+      showAlert(
+        t('ต้องยืนยันตัวตน Google', 'Google Sign-In Required'),
+        t('กรุณากด Sign in with Google ก่อนเชื่อมต่อสเปรดชีต', 'Please sign in with Google before connecting a spreadsheet'),
+        'warning'
+      );
+      return;
+    }
+
+    const executeConnect = async () => {
+      setSheetsSyncing(true);
+      try {
+        const res = await connectGoogleSheetRequest(params, user.username, token);
+        setSheetsConfig(res.sheetsConfig);
+        const snap = await fetchSyncSnapshot(user.username, true);
+        applyLatestSnapshot(snap);
+        showAlert(t('เชื่อมต่อสำเร็จ', 'Connected'), t('เชื่อมต่อ Google Sheets เรียบร้อยแล้ว', 'Google Sheets connected successfully'), 'success');
+      } catch (err) {
+        handleGoogleError(err);
+        showAlert(
+          t('เชื่อมต่อไม่สำเร็จ', 'Connection Failed'),
+          err instanceof Error ? err.message : t('ไม่สามารถเชื่อมต่อ Google Sheets ได้', 'Unable to connect Google Sheets'),
+          'error'
+        );
+      } finally {
+        setSheetsSyncing(false);
+      }
+    };
+
+    if (params.initialDirection === 'push') {
+      showConfirm(
+        t('ยืนยันเขียนข้อมูลลง Google Sheets', 'Confirm Push to Google Sheets'),
+        t(
+          `ระบบจะอัปเดตข้อมูลใน Google Sheets (สินค้า ${products.length.toLocaleString('en-US')} รายการ, ลูกค้า ${customers.length} รายการ, ใบเสนอราคา ${quotations.length} ใบ) และเปิดซิงค์อัตโนมัติสองทาง ยืนยันหรือไม่?`,
+          `This will push app data (${products.length.toLocaleString('en-US')} products, ${customers.length} customers, ${quotations.length} quotes) to Google Sheets and enable two-way auto-sync. Continue?`
+        ),
+        executeConnect
+      );
+    } else {
+      showConfirm(
+        t('ยืนยันเชื่อมต่อและเปิดซิงค์อัตโนมัติ', 'Confirm Connect & Auto-Sync'),
+        t(
+          'ระบบจะดึงข้อมูลล่าสุดจาก Google Sheets เข้าสู่แอพ และเปิดซิงค์ข้อมูลสองทางอัตโนมัติ (แอพ ↔ Google Sheets) ยืนยันหรือไม่?',
+          'This will pull the latest data from Google Sheets and enable two-way auto-sync. Continue?'
+        ),
+        executeConnect
+      );
+    }
+  };
+
+  const handleCreateNewSheetAction = async (title: string) => {
+    if (!user) return;
+    const token = getGoogleAccessToken();
+    if (!token && !serviceAccountStatus.configured) {
+      setNeedsGoogleAuth(true);
+      showAlert(
+        t('ต้องยืนยันตัวตน Google', 'Google Sign-In Required'),
+        t('กรุณากด Sign in with Google ก่อนสร้างสเปรดชีต', 'Please sign in with Google before creating a spreadsheet'),
+        'warning'
+      );
+      return;
+    }
+
+    showConfirm(
+      t('สร้าง Google Sheet ใหม่', 'Create New Google Sheet'),
+      t(
+        `ต้องการสร้างไฟล์ "${title}" ในบัญชี Google Sheets ของคุณ พร้อมนำเข้าข้อมูลสินค้า ${products.length.toLocaleString('en-US')} รายการ, ลูกค้า ${customers.length} รายการ และใบเสนอราคา ${quotations.length} ใบ ใช่หรือไม่?`,
+        `Create "${title}" in your Google Sheets account and populate ${products.length.toLocaleString('en-US')} products, ${customers.length} customers, and ${quotations.length} quotes?`
+      ),
+      async () => {
+        setSheetsSyncing(true);
+        try {
+          const res = await createGoogleSheetRequest(title, user.username, token);
+          setSheetsConfig(res.sheetsConfig);
+          showAlert(
+            t('สร้างและเชื่อมต่อสำเร็จ', 'Created & Connected'),
+            t(
+              `สร้างสเปรดชีต "${res.sheetsConfig.spreadsheetTitle}" และเปิดซิงค์เรียบร้อยแล้ว`,
+              `Created spreadsheet "${res.sheetsConfig.spreadsheetTitle}" and enabled auto-sync.`
+            ),
+            'success'
+          );
+        } catch (err) {
+          handleGoogleError(err);
+          showAlert(
+            t('สร้าง Google Sheet ไม่สำเร็จ', 'Creation Failed'),
+            err instanceof Error ? err.message : t('ไม่สามารถสร้างสเปรดชีตได้', 'Unable to create spreadsheet'),
+            'error'
+          );
+        } finally {
+          setSheetsSyncing(false);
+        }
+      }
+    );
+  };
+
+  const handleToggleAutoSyncAction = (enabled: boolean) => {
+    if (!user) return;
+    if (enabled) {
+      showConfirm(
+        t('เปิดใช้งานซิงค์อัตโนมัติสองทาง', 'Enable Two-Way Auto-Sync'),
+        t(
+          'เมื่อเปิดใช้งาน การเพิ่ม/แก้ไข/ลบข้อมูลในแอพจะอัปเดตไปยัง Google Sheets อัตโนมัติ และข้อมูลที่แก้ไขใน Google Sheets จะดึงกลับมาหน้าแอพทุก 12 วินาที ยืนยันเปิดใช้งานหรือไม่?',
+          'When enabled, changes in the app sync automatically to Google Sheets, and spreadsheet edits sync back every 12 seconds. Enable now?'
+        ),
+        async () => {
+          try {
+            const res = await updateSheetsSettingsRequest({ autoSyncEnabled: true }, user.username);
+            setSheetsConfig(res.sheetsConfig);
+          } catch (err) {
+            showAlert(t('ข้อผิดพลาด', 'Error'), err instanceof Error ? err.message : t('อัปเดตการตั้งค่าไม่สำเร็จ', 'Failed to update settings'), 'error');
+          }
+        }
+      );
+    } else {
+      updateSheetsSettingsRequest({ autoSyncEnabled: false }, user.username)
+        .then((res) => setSheetsConfig(res.sheetsConfig))
+        .catch((err) =>
+          showAlert(t('ข้อผิดพลาด', 'Error'), err instanceof Error ? err.message : t('อัปเดตการตั้งค่าไม่สำเร็จ', 'Failed to update settings'), 'error')
+        );
+    }
+  };
+
+  const handlePullFromSheetsNow = async () => {
+    if (!user) return;
+    const token = getGoogleAccessToken();
+    if (!token && !serviceAccountStatus.configured) {
+      setNeedsGoogleAuth(true);
+      showAlert(
+        t('ต้องยืนยันตัวตน Google', 'Google Sign-In Required'),
+        t('กรุณากด Sign in with Google ก่อนดึงข้อมูล', 'Please sign in with Google before pulling data'),
+        'warning'
+      );
+      return;
+    }
+    setSheetsSyncing(true);
+    try {
+      const res = await pullFromGoogleSheetsRequest(user.username, token, true);
+      setSheetsConfig(res.sheetsConfig);
+      if (res.changed || isGasBackendActive()) {
+        const snap = await fetchSyncSnapshot(user.username, true);
+        applyLatestSnapshot(snap);
+      }
+      showAlert(t('ซิงค์ข้อมูลสำเร็จ', 'Sync Complete'), res.summary, 'success');
+    } catch (err) {
+      handleGoogleError(err);
+      showAlert(
+        t('ดึงข้อมูลไม่สำเร็จ', 'Pull Failed'),
+        err instanceof Error ? err.message : t('ไม่สามารถดึงข้อมูลจาก Google Sheets ได้', 'Unable to pull from Google Sheets'),
+        'error'
+      );
+    } finally {
+      setSheetsSyncing(false);
+    }
+  };
+
+  const handlePushToSheetsNow = () => {
+    if (!user) return;
+    const token = getGoogleAccessToken();
+    if (!token && !serviceAccountStatus.configured) {
+      setNeedsGoogleAuth(true);
+      showAlert(
+        t('ต้องยืนยันตัวตน Google', 'Google Sign-In Required'),
+        t('กรุณากด Sign in with Google ก่อนส่งข้อมูล', 'Please sign in with Google before pushing data'),
+        'warning'
+      );
+      return;
+    }
+    showConfirm(
+      t('ส่งข้อมูลไปอัปเดต Google Sheets', 'Push Data to Google Sheets'),
+      t(
+        `ต้องการอัปเดตข้อมูลใน Google Sheets ด้วยข้อมูลล่าสุดจากแอพ (สินค้า ${products.length.toLocaleString('en-US')} รายการ, ลูกค้า ${customers.length} รายการ, ใบเสนอราคา ${quotations.length} ใบ${canAccessBackorders(user.role) ? `, ค้างส่ง ${backorders.length} รายการ` : ''}${user.role === 'Super Admin' ? `, ผู้ใช้งาน ${users.length} บัญชี` : ''}) ใช่หรือไม่?`,
+        `Push current app records (${products.length.toLocaleString('en-US')} products, ${customers.length} customers, ${quotations.length} quotes${canAccessBackorders(user.role) ? `, ${backorders.length} backorders` : ''}${user.role === 'Super Admin' ? `, ${users.length} users` : ''}) to Google Sheets?`
+      ),
+      async () => {
+        setSheetsSyncing(true);
+        try {
+          const targets: Array<
+            'products' | 'customers' | 'quotations' | 'backorders' | 'users'
+          > =
+            user.role === 'Super Admin'
+              ? ['products', 'customers', 'quotations', 'backorders', 'users']
+              : canAccessBackorders(user.role)
+                ? ['products', 'customers', 'quotations', 'backorders']
+                : ['products', 'customers', 'quotations'];
+          const res = await pushToGoogleSheetsRequest(targets, user.username, token, true);
+          setSheetsConfig(res.sheetsConfig);
+          showAlert(t('อัปเดต Google Sheets สำเร็จ', 'Updated Google Sheets'), res.summary, 'success');
+        } catch (err) {
+          handleGoogleError(err);
+          showAlert(
+            t('ส่งข้อมูลไม่สำเร็จ', 'Push Failed'),
+            err instanceof Error ? err.message : t('ไม่สามารถอัปเดต Google Sheets ได้', 'Unable to push to Google Sheets'),
+            'error'
+          );
+        } finally {
+          setSheetsSyncing(false);
+        }
+      }
+    );
+  };
+
+  const handleDisconnectSheetAction = () => {
+    if (!user) return;
+    showConfirm(
+      t('ตัดการเชื่อมต่อ Google Sheets', 'Disconnect Google Sheets'),
+      t(
+        'ต้องการยกเลิกการเชื่อมต่อกับ Google Sheet นี้ใช่หรือไม่? (ไฟล์ใน Google Drive ของคุณจะไม่ถูกลบ)',
+        'Disconnect from this Google Sheet? (Your spreadsheet file in Google Drive will not be deleted.)'
+      ),
+      async () => {
+        try {
+          await disconnectGoogleSheetRequest(user.username);
+          setSheetsConfig(null);
+          showAlert(t('สำเร็จ', 'Done'), t('ตัดการเชื่อมต่อ Google Sheets แล้ว', 'Google Sheets disconnected'), 'info');
+        } catch (err) {
+          showAlert(t('ข้อผิดพลาด', 'Error'), err instanceof Error ? err.message : t('ไม่สามารถตัดการเชื่อมต่อได้', 'Failed to disconnect'), 'error');
+        }
+      }
+    );
+  };
+
+  const handleImportBundledCsvAction = () => {
+    if (!user) return;
+    showConfirm(
+      t('นำเข้า Price List 11,777 รายการ', 'Import Bundled 11,777-Item Price List'),
+      t(
+        'ต้องการนำเข้าข้อมูลสินค้าทั้งหมดจากไฟล์ Price List ที่แนบไว้ใช่หรือไม่? (หากเปิด Auto-Sync อยู่ ระบบจะอัปเดตไปยัง Google Sheets ด้วย)',
+        'Import all products from the bundled Price List? (If Auto-Sync is enabled, Google Sheets will also update.)'
+      ),
+      async () => {
+        setSheetsSyncing(true);
+        try {
+          const res = await importProductsCsvRequest({ useBundled: true }, user.username);
+          setProducts(res.products);
+          knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+          applyMutationMeta(res);
+          await autoPushToSheets(['products']);
+          showAlert(
+            t('นำเข้าสำเร็จ', 'Import Complete'),
+            t(
+              `นำเข้ารายการสินค้า ${res.count.toLocaleString('en-US')} รายการเรียบร้อยแล้ว`,
+              `Successfully imported ${res.count.toLocaleString('en-US')} products.`
+            ),
+            'success'
+          );
+        } catch (err) {
+          showAlert(t('นำเข้าไม่สำเร็จ', 'Import Failed'), err instanceof Error ? err.message : t('ไม่สามารถนำเข้า CSV ได้', 'Failed to import CSV'), 'error');
+        } finally {
+          setSheetsSyncing(false);
+        }
+      }
+    );
+  };
+
+  const handleImportCsvFileAction = (csvText: string, fileName: string) => {
+    if (!user) return;
+    showConfirm(
+      t('นำเข้าสินค้าจากไฟล์ CSV', 'Import Products from CSV'),
+      t(
+        `ต้องการนำเข้ารายการสินค้าจากไฟล์ "${fileName}" แทนรายการสินค้าเดิมใช่หรือไม่?`,
+        `Replace the current catalog with products from "${fileName}"?`
+      ),
+      async () => {
+        setSheetsSyncing(true);
+        try {
+          const res = await importProductsCsvRequest({ csvText }, user.username);
+          setProducts(res.products);
+          knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+          applyMutationMeta(res);
+          await autoPushToSheets(['products']);
+          showAlert(
+            t('นำเข้าสำเร็จ', 'Import Complete'),
+            t(
+              `นำเข้ารายการสินค้า ${res.count.toLocaleString('en-US')} รายการจาก "${fileName}" เรียบร้อยแล้ว`,
+              `Imported ${res.count.toLocaleString('en-US')} products from "${fileName}".`
+            ),
+            'success'
+          );
+        } catch (err) {
+          showAlert(t('นำเข้าไม่สำเร็จ', 'Import Failed'), err instanceof Error ? err.message : t('ไม่สามารถนำเข้า CSV ได้', 'Failed to import CSV'), 'error');
+        } finally {
+          setSheetsSyncing(false);
+        }
+      }
+    );
+  };
+
+  const handleLoginSuccess = (loggedInUser: UserAccount) => {
+    setUser(loggedInUser);
+    if (!isEditingQuotation) {
+      setDraft((prev) => ({
+        ...prev,
+        salesContact: resolveSalesContactForUser(loggedInUser),
+      }));
+    }
+    try {
+      localStorage.setItem('sskUser', JSON.stringify(loggedInUser));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleLogout = () => {
+    if (!user) return;
+    const currentUsername = user.username;
+    showConfirm(t('ออกจากระบบ', 'Sign Out'), t('ต้องการออกจากระบบใช่หรือไม่?', 'Sign out of your account?'), () => {
+      void logoutRequest(currentUsername).catch(() => undefined);
+      try {
+        localStorage.removeItem('sskUser');
+      } catch {
+        // ignore
+      }
+      knownHashesRef.current = {};
+      seenNotificationIdsRef.current.clear();
+      notificationsInitializedRef.current = false;
+      Object.values(undoTimersRef.current).forEach((timerId) => window.clearTimeout(timerId));
+      undoTimersRef.current = {};
+      setOnlineUsers([]);
+      setNotifications([]);
+      setToasts([]);
+      setUndoToasts([]);
+      setInitialDataLoaded(false);
+      setNotifDrawerOpen(false);
+      void syncAppBadgeSafe(0);
+      setUser(null);
+      setBackorders([]);
+      setIsEditingQuotation(false);
+      setDraft(createBlankDraft('', lang, ''));
+      setIsEditingBackorder(false);
+      setBackorderDraft(createBlankBackorderDraft());
+      setActivePage('products');
+    });
+  };
+
+  const selectedProductIds = useMemo(
+    () => new Set(draft.items.map((it) => it.productId)),
+    [draft.items]
+  );
+
+  const handleToggleProductSelection = (product: Product, checked: boolean) => {
+    if (isEditingQuotation) {
+      showAlert(
+        t('โหมดแก้ไขใบเสนอราคา', 'Quotation Edit Mode'),
+        t(
+          `ขณะนี้อยู่ในโหมดแก้ไขใบเสนอราคาเลขที่ ${draft.quoteNumber} ระบบจะไม่ซิงค์รายการจากตารางหลัก หากต้องการเพิ่มสินค้าให้เพิ่มภายในหน้าใบเสนอราคา`,
+          `Currently editing quotation ${draft.quoteNumber}. Main catalog checkboxes are locked; add items directly on the Quotation page.`
+        ),
+        'info'
+      );
+      return;
+    }
+
+    if (checked) {
+      setDraft((prev) => {
+        if (prev.items.some((it) => it.productId === product.id)) return prev;
+        return {
+          ...prev,
+          items: [
+            ...prev.items,
+            createQuotationItemFromProduct(product, prev.paymentTerm, 1),
+          ],
+        };
+      });
+      return;
+    }
+
+    const snap = removeItemWithSnapshot(draft.items, (it) => it.productId === product.id);
+    if (!snap.removed) return;
+    const removedItem = snap.removed;
+    const removedIdx = snap.removedIndex;
+    setDraft((prev) => ({
+      ...prev,
+      items: prev.items.filter((it) => it.productId !== product.id),
+    }));
+    pushUndoToast({
+      message: t(`เอาสินค้า "${product.name}" ออกแล้ว`, `Unselected "${product.name}"`),
+      durationMs: 6000,
+      onUndo: () => {
+        setDraft((prev) => {
+          if (prev.items.some((it) => it.productId === product.id)) return prev;
+          return {
+            ...prev,
+            items: insertItemAtIndex(prev.items, removedItem, removedIdx),
+          };
+        });
+      },
+    });
+  };
+
+  const handleCreateProduct = async (data: Partial<Product>) => {
+    if (!user) return;
+    try {
+      const res = await createProductRequest(data, user.username);
+      setProducts((prev) => [...prev, res.product]);
+      knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+      applyMutationMeta(res);
+      await autoPushToSheets(['products']);
+      await refreshAfterMutationIfNoWs();
+      showAlert(t('บันทึกสำเร็จ', 'Saved'), t('เพิ่มรายการสินค้าเรียบร้อยแล้ว', 'Product added successfully'), 'success');
+    } catch (err) {
+      showAlert(
+        t('ข้อผิดพลาด', 'Error'),
+        err instanceof Error ? err.message : t('ไม่สามารถเพิ่มสินค้าได้', 'Failed to create product'),
+        'error'
+      );
+    }
+  };
+
+  const handleUpdateProduct = async (id: string, data: Partial<Product>) => {
+    if (!user) return;
+    try {
+      const res = await updateProductRequest(id, data, user.username);
+      setProducts((prev) => prev.map((p) => (p.id === id ? res.product : p)));
+      knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+      applyMutationMeta(res);
+      await autoPushToSheets(['products']);
+      await refreshAfterMutationIfNoWs();
+      showAlert(t('บันทึกสำเร็จ', 'Saved'), t('แก้ไขรายการสินค้าเรียบร้อยแล้ว', 'Product updated successfully'), 'success');
+    } catch (err) {
+      showAlert(
+        t('ข้อผิดพลาด', 'Error'),
+        err instanceof Error ? err.message : t('ไม่สามารถแก้ไขสินค้าได้', 'Failed to update product'),
+        'error'
+      );
+    }
+  };
+
+  const handleDeleteProduct = (product: Product) => {
+    if (!user) return;
+    showConfirm(
+      t('ลบรายการสินค้า', 'Delete Product'),
+      t(
+        `ต้องการลบสินค้า "${product.name}" (${product.code}) ใช่หรือไม่?`,
+        `Delete product "${product.name}" (${product.code})?`
+      ),
+      async () => {
+        try {
+          const res = await deleteProductRequest(product.id, user.username);
+          setProducts((prev) => prev.filter((p) => p.id !== product.id));
+          knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+          applyMutationMeta(res);
+          await autoPushToSheets(['products']);
+          await refreshAfterMutationIfNoWs();
+          showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบรายการสินค้าเรียบร้อยแล้ว', 'Product deleted successfully'), 'success');
+        } catch (err) {
+          showAlert(
+            t('ข้อผิดพลาด', 'Error'),
+            err instanceof Error ? err.message : t('ไม่สามารถลบสินค้าได้', 'Failed to delete product'),
+            'error'
+          );
+        }
+      }
+    );
+  };
+
+  const handleCreateCustomProduct = async (
+    data: Partial<Product>
+  ): Promise<Product | null> => {
+    if (!user) return null;
+    try {
+      const res = await createProductRequest(data, user.username);
+      setProducts((prev) => [...prev, res.product]);
+      knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+      applyMutationMeta(res);
+      await autoPushToSheets(['products']);
+      await refreshAfterMutationIfNoWs();
+      return res.product;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleSaveQuotation = async () => {
+    if (!user) return;
+    const totals = calculateQuotationTotals(draft.items, draft.includeVat);
+    try {
+      const res = await saveQuotationRequest(
+        {
+          ...draft,
+          grandTotal: totals.grandTotal,
+        },
+        user.username,
+        !isEditingQuotation
+      );
+      const nextQuotations = Array.isArray(res.quotations)
+        ? res.quotations
+        : upsertQuotationList(quotationsRef.current, res.quotation);
+      setQuotations(nextQuotations);
+      if (Array.isArray(res.customers)) {
+        setCustomers(res.customers);
+      }
+      applyMutationMeta(res);
+      await autoPushToSheets(['quotations', 'customers']);
+      await refreshAfterMutationIfNoWs();
+      if (isEditingQuotation) {
+        showAlert(
+          t('บันทึกการแก้ไขสำเร็จ', 'Changes Saved'),
+          t(
+            `บันทึกการแก้ไขใบเสนอราคาเลขที่ ${draft.quoteNumber} เรียบร้อยแล้ว`,
+            `Updated quotation ${draft.quoteNumber} successfully.`
+          ),
+          'success'
+        );
+      } else {
+        const nextNum =
+          res.nextQuoteNumber ||
+          getNextQuoteNumber(nextQuotations.map((q) => q.quoteNumber));
+        setDraft(createBlankDraft(nextNum, lang, resolveSalesContactForUser(user)));
+        showAlert(
+          t('บันทึกสำเร็จ', 'Saved'),
+          t(
+            `บันทึกใบเสนอราคาเลขที่ ${res.quotation.quoteNumber} เรียบร้อยแล้ว และเตรียมเลขที่ใหม่ให้แล้ว`,
+            `Saved quotation ${res.quotation.quoteNumber} and prepared the next number.`
+          ),
+          'success'
+        );
+      }
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.conflict && err.nextQuoteNumber) {
+        setDraft((prev) => ({ ...prev, quoteNumber: err.nextQuoteNumber! }));
+        showAlert(t('อัปเดตเลขที่ใบเสนอราคา', 'Quotation Number Updated'), err.message, 'warning');
+        return;
+      }
+      showAlert(
+        t('ข้อผิดพลาด', 'Error'),
+        err instanceof Error ? err.message : t('ไม่สามารถบันทึกใบเสนอราคาได้', 'Failed to save quotation'),
+        'error'
+      );
+    }
+  };
+
+  const handleClearQuotation = () => {
+    const prevSnapshot: QuotationDraft = {
+      ...draft,
+      items: [...draft.items],
+    };
+    const hasContent =
+      prevSnapshot.items.length > 0 ||
+      Boolean(prevSnapshot.customerName.trim()) ||
+      Boolean(prevSnapshot.note.trim());
+
+    if (!hasContent) return;
+
+    if (isEditingQuotation) {
+      setDraft((prev) => ({ ...prev, items: [] }));
+    } else {
+      const nextNum = getNextQuoteNumber(quotations.map((q) => q.quoteNumber));
+      setDraft(createBlankDraft(nextNum, lang, resolveSalesContactForUser(user)));
+    }
+
+    pushUndoToast({
+      message: t('ล้างข้อมูลในใบเสนอราคาแล้ว', 'Cleared quotation draft'),
+      durationMs: 6500,
+      onUndo: () => {
+        setDraft(prevSnapshot);
+      },
+    });
+  };
+
+  const handleExitEditMode = () => {
+    showConfirm(
+      t('ออกจากโหมดแก้ไข', 'Exit Edit Mode'),
+      t(
+        `ต้องการออกจากโหมดแก้ไขใบเสนอราคาเลขที่ ${draft.quoteNumber} และสร้างใบใหม่ใช่หรือไม่?`,
+        `Exit editing quotation ${draft.quoteNumber} and start a new draft?`
+      ),
+      () => {
+        setIsEditingQuotation(false);
+        const nextNum = getNextQuoteNumber(quotations.map((q) => q.quoteNumber));
+        setDraft(createBlankDraft(nextNum, lang, resolveSalesContactForUser(user)));
+      }
+    );
+  };
+
+  const handleEditQuotationFromHistory = (record: QuotationRecord) => {
+    setIsEditingQuotation(true);
+    setDraft({
+      quoteNumber: record.quoteNumber,
+      date: record.date,
+      customerId: record.customerId,
+      customerName: record.customerName,
+      customerAddress: record.customerAddress,
+      customerTaxId: record.customerTaxId,
+      customerContact: record.customerContact,
+      customerShipping: record.customerShipping,
+      validDays: normalizeValidDaysValue(record.validDays || '30'),
+      paymentTerm: normalizePaymentTermValue(record.paymentTerm),
+      salesContact: String(record.salesContact || '').trim(),
+      note: record.note || '',
+      includeVat: Boolean(record.includeVat),
+      items: JSON.parse(JSON.stringify(record.items || [])),
+    });
+    setActivePage('quotation');
+  };
+
+  const handleDeleteQuotation = (record: QuotationRecord) => {
+    if (!user) return;
+    showConfirm(
+      t('ลบประวัติใบเสนอราคา', 'Delete Quotation'),
+      t(`ต้องการลบประวัติใบเสนอราคาเลขที่ ${record.quoteNumber} ใช่หรือไม่?`, `Delete quotation ${record.quoteNumber} from history?`),
+      async () => {
+        try {
+          const res = await deleteQuotationRequest(record.quoteNumber, user.username);
+          if (Array.isArray(res.quotations)) {
+            setQuotations(res.quotations);
+          } else {
+            setQuotations((prev) => prev.filter((q) => q.quoteNumber !== record.quoteNumber));
+          }
+          applyMutationMeta(res);
+          await autoPushToSheets(['quotations']);
+          await refreshAfterMutationIfNoWs();
+          if (isEditingQuotation && draft.quoteNumber === record.quoteNumber) {
+            setIsEditingQuotation(false);
+            setDraft(
+              createBlankDraft(
+                getNextQuoteNumber(
+                  (Array.isArray(res.quotations)
+                    ? res.quotations
+                    : quotations.filter((q) => q.quoteNumber !== record.quoteNumber)
+                  ).map((q) => q.quoteNumber)
+                ),
+                lang,
+                resolveSalesContactForUser(user)
+              )
+            );
+          }
+          showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบประวัติใบเสนอราคาเรียบร้อยแล้ว', 'Quotation record deleted'), 'success');
+          pushUndoToast({
+            message: t(`ลบใบเสนอราคา ${record.quoteNumber} แล้ว`, `Deleted quotation ${record.quoteNumber}`),
+            durationMs: 7000,
+            onUndo: async () => {
+              const restored = await saveQuotationRequest(
+                { ...record },
+                user.username,
+                true
+              );
+              const nextList = Array.isArray(restored.quotations)
+                ? restored.quotations
+                : upsertQuotationList(quotationsRef.current, restored.quotation);
+              setQuotations(nextList);
+              applyMutationMeta(restored);
+              await autoPushToSheets(['quotations']);
+              await refreshAfterMutationIfNoWs();
+            },
+          });
+        } catch (err) {
+          showAlert(
+            t('ข้อผิดพลาด', 'Error'),
+            err instanceof Error ? err.message : t('ไม่สามารถลบใบเสนอราคาได้', 'Failed to delete quotation'),
+            'error'
+          );
+        }
+      }
+    );
+  };
+
+  const handleSaveCustomer = async (customer: Partial<Customer>) => {
+    if (!user) return;
+    try {
+      const res = await upsertCustomerRequest(customer, user.username);
+      if (Array.isArray(res.customers)) {
+        setCustomers(res.customers);
+      } else if (res.customer) {
+        setCustomers((prev) => {
+          const exists = prev.some((c) => c.id === res.customer.id);
+          return exists
+            ? prev.map((c) => (c.id === res.customer.id ? res.customer : c))
+            : [...prev, res.customer];
+        });
+      }
+      applyMutationMeta(res);
+      await autoPushToSheets(['customers']);
+      await refreshAfterMutationIfNoWs();
+      showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer saved successfully'), 'success');
+    } catch (err) {
+      showAlert(
+        t('ข้อผิดพลาด', 'Error'),
+        err instanceof Error ? err.message : t('ไม่สามารถบันทึกข้อมูลลูกค้าได้', 'Failed to save customer'),
+        'error'
+      );
+    }
+  };
+
+  const handleDeleteCustomer = (customer: Customer) => {
+    if (!user) return;
+    showConfirm(
+      t('ลบข้อมูลลูกค้า', 'Delete Customer'),
+      t(`ต้องการลบลูกค้า "${customer.name}" (${customer.code}) ใช่หรือไม่?`, `Delete customer "${customer.name}" (${customer.code})?`),
+      async () => {
+        try {
+          const res = await deleteCustomerRequest(customer.id, user.username);
+          if (Array.isArray(res.customers)) {
+            setCustomers(res.customers);
+          } else {
+            setCustomers((prev) => prev.filter((c) => c.id !== customer.id));
+          }
+          applyMutationMeta(res);
+          await autoPushToSheets(['customers']);
+          await refreshAfterMutationIfNoWs();
+          showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer deleted successfully'), 'success');
+          pushUndoToast({
+            message: t(`ลบลูกค้า "${customer.name}" แล้ว`, `Deleted customer "${customer.name}"`),
+            durationMs: 7000,
+            onUndo: async () => {
+              const restored = await upsertCustomerRequest(
+                {
+                  id: customer.id,
+                  code: customer.code,
+                  name: customer.name,
+                  address: customer.address,
+                  taxId: customer.taxId,
+                  phone: customer.phone,
+                  shipping: customer.shipping,
+                  paymentTerm: customer.paymentTerm,
+                },
+                user.username
+              );
+              if (Array.isArray(restored.customers)) {
+                setCustomers(restored.customers);
+              } else if (restored.customer) {
+                setCustomers((prev) => [...prev, restored.customer]);
+              }
+              applyMutationMeta(restored);
+              await autoPushToSheets(['customers']);
+              await refreshAfterMutationIfNoWs();
+            },
+          });
+        } catch (err) {
+          showAlert(
+            t('ข้อผิดพลาด', 'Error'),
+            err instanceof Error ? err.message : t('ไม่สามารถลบลูกค้าได้', 'Failed to delete customer'),
+            'error'
+          );
+        }
+      }
+    );
+  };
+
+  const handleStartQuoteForCustomer = (customer: Customer) => {
+    setIsEditingQuotation(false);
+    const nextNum = getNextQuoteNumber(quotations.map((q) => q.quoteNumber));
+    const blank = createBlankDraft(nextNum, lang, resolveSalesContactForUser(user));
+    setDraft({
+      ...blank,
+      customerId: customer.code,
+      customerName: customer.name,
+      customerAddress: customer.address,
+      customerTaxId: customer.taxId,
+      customerContact: customer.phone,
+      customerShipping: customer.shipping,
+      paymentTerm: normalizePaymentTermValue(customer.paymentTerm),
+    });
+    setActivePage('quotation');
+  };
+
+  const handleSaveBackorder = async () => {
+    if (!user || !canAccessBackorders(user.role)) return;
+    const grandTotal = computeBackorderGrandTotal(backorderDraft.items);
+    try {
+      const res = await saveBackorderRequest(
+        {
+          id: backorderDraft.id,
+          date: backorderDraft.date,
+          poNumber: backorderDraft.poNumber,
+          customerId: backorderDraft.customerId,
+          customerName: backorderDraft.customerName,
+          customerAddress: backorderDraft.customerAddress,
+          customerShipping: backorderDraft.customerShipping,
+          note: backorderDraft.note,
+          grandTotal,
+          items: backorderDraft.items,
+        },
+        user.username
+      );
+      if (Array.isArray(res.backorders)) {
+        setBackorders(res.backorders);
+      } else if (res.backorder) {
+        setBackorders((prev) => {
+          const exists = prev.some((b) => b.id === res.backorder.id);
+          return exists
+            ? prev.map((b) => (b.id === res.backorder.id ? res.backorder : b))
+            : [res.backorder, ...prev];
+        });
+      }
+      applyMutationMeta(res);
+      await autoPushToSheets(['backorders']);
+      await refreshAfterMutationIfNoWs();
+
+      if (isEditingBackorder) {
+        showAlert(
+          t('บันทึกการแก้ไขสำเร็จ', 'Changes Saved'),
+          t(
+            `อัปเดตรายการค้างส่ง (${res.backorder?.id || backorderDraft.id || ''}) เรียบร้อยแล้ว`,
+            `Updated backorder (${res.backorder?.id || backorderDraft.id || ''}) successfully.`
+          ),
+          'success'
+        );
+        setIsEditingBackorder(false);
+        setBackorderDraft(createBlankBackorderDraft());
+      } else {
+        setBackorderDraft(createBlankBackorderDraft());
+        showAlert(
+          t('บันทึกสำเร็จ', 'Saved'),
+          t(
+            `บันทึกรายการค้างส่งของ "${res.backorder?.customerName || backorderDraft.customerName}" เรียบร้อยแล้ว`,
+            `Saved backorder for "${res.backorder?.customerName || backorderDraft.customerName}".`
+          ),
+          'success'
+        );
+      }
+    } catch (err) {
+      showAlert(
+        t('ข้อผิดพลาด', 'Error'),
+        err instanceof Error
+          ? err.message
+          : t('ไม่สามารถบันทึกรายการค้างส่งได้', 'Failed to save backorder'),
+        'error'
+      );
+    }
+  };
+
+  const handleDeleteBackorder = (record: BackorderRecord) => {
+    if (!user || !canAccessBackorders(user.role)) return;
+    showConfirm(
+      t('ลบรายการค้างส่ง', 'Delete Backorder'),
+      t(
+        `ต้องการลบรายการค้างส่งของ "${record.customerName}" (${record.id}) ใช่หรือไม่?`,
+        `Delete backorder "${record.customerName}" (${record.id})?`
+      ),
+      async () => {
+        try {
+          const res = await deleteBackorderRequest(record.id, user.username);
+          if (Array.isArray(res.backorders)) {
+            setBackorders(res.backorders);
+          } else {
+            setBackorders((prev) => prev.filter((b) => b.id !== record.id));
+          }
+          applyMutationMeta(res);
+          await autoPushToSheets(['backorders']);
+          await refreshAfterMutationIfNoWs();
+          if (isEditingBackorder && backorderDraft.id === record.id) {
+            setIsEditingBackorder(false);
+            setBackorderDraft(createBlankBackorderDraft());
+          }
+          showAlert(
+            t('ลบสำเร็จ', 'Deleted'),
+            t('ลบรายการค้างส่งเรียบร้อยแล้ว', 'Backorder deleted successfully'),
+            'success'
+          );
+          pushUndoToast({
+            message: t(`ลบรายการค้างส่ง "${record.customerName}" แล้ว`, `Deleted backorder "${record.customerName}"`),
+            durationMs: 7000,
+            onUndo: async () => {
+              const restored = await saveBackorderRequest(record, user.username);
+              if (Array.isArray(restored.backorders)) {
+                setBackorders(restored.backorders);
+              } else if (restored.backorder) {
+                setBackorders((prev) => [restored.backorder, ...prev.filter((b) => b.id !== restored.backorder.id)]);
+              }
+              applyMutationMeta(restored);
+              await autoPushToSheets(['backorders']);
+              await refreshAfterMutationIfNoWs();
+            },
+          });
+        } catch (err) {
+          showAlert(
+            t('ข้อผิดพลาด', 'Error'),
+            err instanceof Error
+              ? err.message
+              : t('ไม่สามารถลบรายการค้างส่งได้', 'Failed to delete backorder'),
+            'error'
+          );
+        }
+      }
+    );
+  };
+
+  const handleEditBackorderFromRecords = (record: BackorderRecord) => {
+    if (!user || !canAccessBackorders(user.role)) return;
+    setIsEditingBackorder(true);
+    setBackorderDraft({
+      id: record.id,
+      date: toIsoDateInputValue(record.date) || record.date || getTodayIsoDate(),
+      poNumber: record.poNumber || '',
+      customerId: record.customerId || '',
+      customerName: record.customerName || '',
+      customerAddress: record.customerAddress || '',
+      customerShipping: record.customerShipping || '',
+      note: record.note || '',
+      items: JSON.parse(JSON.stringify(record.items || [])),
+    });
+    setActivePage('backorders');
+  };
+
+  const handleStartBackorderForCustomer = (customerInfo: {
+    customerId: string;
+    customerName: string;
+    customerAddress: string;
+    customerShipping: string;
+  }) => {
+    if (!user || !canAccessBackorders(user.role)) return;
+    setIsEditingBackorder(false);
+    setBackorderDraft(createBlankBackorderDraft(customerInfo));
+    setActivePage('backorders');
+  };
+
+  const handleClearBackorder = () => {
+    const prevSnapshot: BackorderDraft = {
+      ...backorderDraft,
+      items: [...backorderDraft.items],
+    };
+    const hasContent =
+      prevSnapshot.items.length > 0 ||
+      Boolean(prevSnapshot.customerName.trim()) ||
+      Boolean(prevSnapshot.poNumber.trim()) ||
+      Boolean(prevSnapshot.note.trim());
+
+    if (!hasContent) return;
+
+    if (isEditingBackorder) {
+      setBackorderDraft((prev) => ({ ...prev, items: [] }));
+    } else {
+      setBackorderDraft(createBlankBackorderDraft());
+    }
+
+    pushUndoToast({
+      message: t('ล้างรายการค้างส่งแล้ว', 'Cleared backorder draft'),
+      durationMs: 6500,
+      onUndo: () => {
+        setBackorderDraft(prevSnapshot);
+      },
+    });
+  };
+
+  const handleExitBackorderEditMode = () => {
+    showConfirm(
+      t('ยกเลิกการแก้ไข', 'Exit Edit Mode'),
+      t(
+        'ต้องการออกจากโหมดแก้ไขและเริ่มสร้างรายการค้างส่งใหม่ใช่หรือไม่?',
+        'Exit editing mode and start a new backorder draft?'
+      ),
+      () => {
+        setIsEditingBackorder(false);
+        setBackorderDraft(createBlankBackorderDraft());
+      }
+    );
+  };
+
+  const handleNavigate = useCallback(
+    (nextPage: PageId) => {
+      if (nextPage === 'backorders' && !canAccessBackorders(user?.role)) {
+        return;
+      }
+      if (nextPage === 'backorder-records' && !canViewBackorderRecords(user?.role)) {
+        return;
+      }
+      if (nextPage === 'users' && user?.role !== 'Super Admin') {
+        return;
+      }
+      setActivePage(nextPage);
+    },
+    [user?.role]
+  );
+
+  const handleSaveUser = async (data: Partial<UserAccount>) => {
+    if (!user) return;
+    try {
+      const res = await saveUserRequest(data, user.username);
+      setUsers(res.users);
+      applyMutationMeta(res);
+      await autoPushToSheets(['users']);
+      showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลผู้ใช้งานเรียบร้อยแล้ว', 'User account saved successfully'), 'success');
+    } catch (err) {
+      showAlert(
+        t('ข้อผิดพลาด', 'Error'),
+        err instanceof Error ? err.message : t('ไม่สามารถบันทึกผู้ใช้งานได้', 'Failed to save user'),
+        'error'
+      );
+    }
+  };
+
+  const handleToggleUserStatus = async (targetUser: UserAccount) => {
+    if (!user) return;
+    const prevStatus: UserStatus = targetUser.status;
+    const nextStatus: UserStatus = prevStatus === 'Active' ? 'Inactive' : 'Active';
+    try {
+      const res = await saveUserRequest(
+        {
+          id: targetUser.id,
+          username: targetUser.username,
+          password: targetUser.password,
+          role: targetUser.role,
+          name: targetUser.name,
+          status: nextStatus,
+        },
+        user.username
+      );
+      setUsers(res.users);
+      applyMutationMeta(res);
+      await autoPushToSheets(['users']);
+      pushUndoToast({
+        message: t(
+          `เปลี่ยนสถานะ ${targetUser.username} เป็น ${nextStatus} แล้ว`,
+          `Set ${targetUser.username} to ${nextStatus}`
+        ),
+        durationMs: 6000,
+        onUndo: async () => {
+          const revertRes = await saveUserRequest(
+            {
+              id: targetUser.id,
+              username: targetUser.username,
+              password: targetUser.password,
+              role: targetUser.role,
+              name: targetUser.name,
+              status: prevStatus,
+            },
+            user.username
+          );
+          setUsers(revertRes.users);
+          applyMutationMeta(revertRes);
+          await autoPushToSheets(['users']);
+        },
+      });
+    } catch (err) {
+      showAlert(
+        t('ข้อผิดพลาด', 'Error'),
+        err instanceof Error ? err.message : t('ไม่สามารถเปลี่ยนสถานะผู้ใช้ได้', 'Failed to toggle user status'),
+        'error'
+      );
+    }
+  };
+
+  const handleDeleteUser = (targetUser: UserAccount) => {
+    if (!user) return;
+    showConfirm(
+      t('ลบบัญชีผู้ใช้งาน', 'Delete User Account'),
+      t(`ต้องการลบบัญชี "${targetUser.username}" ใช่หรือไม่?`, `Delete account "${targetUser.username}"?`),
+      async () => {
+        try {
+          const res = await deleteUserRequest(targetUser.id, user.username);
+          setUsers(res.users);
+          applyMutationMeta(res);
+          await autoPushToSheets(['users']);
+          showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบบัญชีผู้ใช้งานเรียบร้อยแล้ว', 'User account deleted'), 'success');
+        } catch (err) {
+          showAlert(
+            t('ข้อผิดพลาด', 'Error'),
+            err instanceof Error ? err.message : t('ไม่สามารถลบบัญชีผู้ใช้งานได้', 'Failed to delete user'),
+            'error'
+          );
+        }
+      }
+    );
+  };
+
+  const unreadNotifications = useMemo(() => {
+    if (!user) return 0;
+    return computeUnreadCount(notifications, user.username);
+  }, [notifications, user]);
+
+  useEffect(() => {
+    const count = user ? unreadNotifications : 0;
+    if (typeof document !== 'undefined') {
+      document.title = formatDocumentTitleWithBadge(baseDocumentTitleRef.current, count);
+    }
+    void syncAppBadgeSafe(count);
+  }, [unreadNotifications, user]);
+
+  const handleMarkAllRead = useCallback(async () => {
+    if (!user) return;
+    setNotifications((prev) => markNotificationsReadOptimistic(prev, user.username));
+    try {
+      const res = await markAllNotificationsReadRequest(user.username);
+      setNotifications(res.notifications);
+    } catch {
+      // ignore transient errors; optimistic state keeps badge cleared
+    }
+  }, [user]);
+
+  const handleMarkOneRead = useCallback(
+    async (notificationId: string) => {
+      if (!user) return;
+      setNotifications((prev) =>
+        markNotificationsReadOptimistic(prev, user.username, notificationId)
+      );
+      try {
+        const res = await markNotificationReadRequest(notificationId, user.username);
+        setNotifications(res.notifications);
+      } catch {
+        // ignore transient errors
+      }
+    },
+    [user]
+  );
+
+  const handleOpenNotifications = useCallback(
+    (targetNotificationId?: string) => {
+      setNotifDrawerOpen(true);
+      if (targetNotificationId) {
+        setToasts((prev) => prev.filter((item) => item.id !== targetNotificationId));
+      } else {
+        setToasts([]);
+      }
+      if (!user) return;
+      const hasUnread = computeUnreadCount(notifications, user.username) > 0;
+      if (hasUnread || targetNotificationId) {
+        void handleMarkAllRead();
+      }
+    },
+    [handleMarkAllRead, notifications, user]
+  );
+  openNotificationsRef.current = handleOpenNotifications;
+
+  const handleClearNotifications = async () => {
+    if (!user) return;
+    try {
+      const res = await clearNotificationsRequest(user.username);
+      setNotifications(res.notifications);
+    } catch {
+      // ignore
+    }
+  };
+
+  if (!user) {
+    return (
+      <>
+        <LoginView
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((d) => !d)}
+          onLoginSuccess={handleLoginSuccess}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <AppShell
+        user={user}
+        activePage={activePage}
+        cartCount={draft.items.length}
+        backordersCount={canViewBackorderRecords(user.role) ? backorders.length : 0}
+        unreadNotifications={unreadNotifications}
+        wsConnected={wsConnected}
+        syncing={syncing}
+        lastSyncedAt={lastSyncedAt}
+        sheetsConfig={sheetsConfig}
+        sheetsSyncing={sheetsSyncing}
+        serviceAccountConfigured={serviceAccountStatus.configured}
+        serviceAccountMode={serviceAccountStatus.mode}
+        syncCounts={{
+          products: products.length,
+          customers: customers.length,
+          quotations: quotations.length,
+          backorders: canViewBackorderRecords(user.role) ? backorders.length : undefined,
+        }}
+        isDark={isDark}
+        onNavigate={handleNavigate}
+        onToggleTheme={() => setIsDark((d) => !d)}
+        onOpenNotifications={() => handleOpenNotifications()}
+        onOpenSheetsModal={() => setSheetsModalOpen(true)}
+        onManualSync={syncData}
+        onLogout={handleLogout}
+      >
+        {!initialDataLoaded && syncing && activePage !== 'guide' ? (
+          <PageLoadingSkeleton activePage={activePage} />
+        ) : (
+          <div className="animate-data-reveal md:flex md:flex-col md:flex-1 md:min-h-0 print:block">
+            {activePage === 'products' && (
+              <ProductsPage
+                products={products}
+                selectedProductIds={selectedProductIds}
+                isEditingQuotation={isEditingQuotation}
+                editingQuoteNumber={isEditingQuotation ? draft.quoteNumber : null}
+                userRole={user.role}
+                onToggleSelect={handleToggleProductSelection}
+                onCreateProduct={handleCreateProduct}
+                onUpdateProduct={handleUpdateProduct}
+                onDeleteProduct={handleDeleteProduct}
+                onOpenQuotationPage={() => setActivePage('quotation')}
+              />
+            )}
+
+            {activePage === 'quotation' && (
+              <QuotationPage
+                draft={draft}
+                isEditingMode={isEditingQuotation}
+                products={products}
+                customers={customers}
+                quotations={quotations}
+                userRole={user.role}
+                onUpdateDraft={setDraft}
+                onSaveQuotation={handleSaveQuotation}
+                onClearQuotation={handleClearQuotation}
+                onExitEditMode={handleExitEditMode}
+                onCreateCustomProduct={handleCreateCustomProduct}
+                onAlert={showAlert}
+                onPushUndo={pushUndoToast}
+              />
+            )}
+
+            {activePage === 'history' && (
+              <HistoryPage
+                quotations={quotations}
+                userRole={user.role}
+                onEditQuotation={handleEditQuotationFromHistory}
+                onDeleteQuotation={handleDeleteQuotation}
+                onAlert={showAlert}
+              />
+            )}
+
+            {activePage === 'customers' && (
+              <CustomersPage
+                customers={customers}
+                userRole={user.role}
+                onSaveCustomer={handleSaveCustomer}
+                onDeleteCustomer={handleDeleteCustomer}
+                onStartQuoteForCustomer={handleStartQuoteForCustomer}
+              />
+            )}
+
+            {activePage === 'backorders' && canAccessBackorders(user.role) && (
+              <BackorderEntryPage
+                draft={backorderDraft}
+                isEditingMode={isEditingBackorder}
+                products={products}
+                customers={customers}
+                userRole={user.role}
+                savedRecordsCount={backorders.length}
+                onUpdateDraft={setBackorderDraft}
+                onSaveBackorder={handleSaveBackorder}
+                onClearBackorder={handleClearBackorder}
+                onExitEditMode={handleExitBackorderEditMode}
+                onCreateCustomProduct={handleCreateCustomProduct}
+                onOpenRecordsPage={() => handleNavigate('backorder-records')}
+                onAlert={showAlert}
+                onPushUndo={pushUndoToast}
+              />
+            )}
+
+            {activePage === 'backorder-records' && canViewBackorderRecords(user.role) && (
+              <BackorderRecordsPage
+                backorders={backorders}
+                readOnly={!canAccessBackorders(user.role)}
+                onOpenEntryPage={() => handleNavigate('backorders')}
+                onEditBackorder={handleEditBackorderFromRecords}
+                onDeleteBackorder={handleDeleteBackorder}
+                onStartBackorderForCustomer={handleStartBackorderForCustomer}
+              />
+            )}
+
+            {activePage === 'users' && user.role === 'Super Admin' && (
+              <UsersPage
+                users={users}
+                currentUsername={user.username}
+                onSaveUser={handleSaveUser}
+                onToggleUserStatus={handleToggleUserStatus}
+                onDeleteUser={handleDeleteUser}
+              />
+            )}
+
+            {activePage === 'guide' && <GuidePage />}
+          </div>
+        )}
+      </AppShell>
+
+      <UndoToastStack toasts={undoToasts} onDismiss={dismissUndoToast} />
+
+      {!notifDrawerOpen && (
+        <NotificationToasts
+          toasts={toasts}
+          onDismiss={(id) =>
+            setToasts((prev) => prev.filter((t) => t.id !== id))
+          }
+          onSelectNotification={(id) => handleOpenNotifications(id)}
+        />
+      )}
+
+      <NotificationDrawer
+        open={notifDrawerOpen}
+        onClose={() => setNotifDrawerOpen(false)}
+        notifications={notifications}
+        onlineUsers={onlineUsers}
+        currentUsername={user.username}
+        currentRole={user.role}
+        wsConnected={wsConnected}
+        onMarkOneRead={handleMarkOneRead}
+        onMarkAllRead={handleMarkAllRead}
+        onClearAll={handleClearNotifications}
+      />
+
+      <GoogleSheetsModal
+        open={sheetsModalOpen}
+        onClose={() => setSheetsModalOpen(false)}
+        userRole={user.role}
+        googleUser={googleUser}
+        needsGoogleAuth={needsGoogleAuth}
+        googleSigningIn={googleSigningIn}
+        serviceAccount={serviceAccountStatus}
+        sheetsConfig={sheetsConfig}
+        sheetsSyncing={sheetsSyncing}
+        counts={{
+          products: products.length,
+          customers: customers.length,
+          quotations: quotations.length,
+          backorders: canAccessBackorders(user.role) ? backorders.length : undefined,
+          users: users.length,
+        }}
+        onGoogleSignIn={handleGoogleSignInAction}
+        onGoogleSignOut={handleGoogleSignOutAction}
+        onInspectSheet={handleInspectSheetAction}
+        onConnectSheet={handleConnectSheetAction}
+        onCreateNewSheet={handleCreateNewSheetAction}
+        onToggleAutoSync={handleToggleAutoSyncAction}
+        onPullNow={handlePullFromSheetsNow}
+        onPushNow={handlePushToSheetsNow}
+        onDisconnect={handleDisconnectSheetAction}
+        onImportBundledCsv={handleImportBundledCsvAction}
+        onImportCsvFile={handleImportCsvFileAction}
+      />
+
+      <ConfirmDialog
+        dialog={dialog}
+        onClose={() => setDialog((d) => ({ ...d, open: false }))}
+      />
+
+      <OfflineIndicator />
+    </>
+  );
+}

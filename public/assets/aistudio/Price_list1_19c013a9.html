@@ -1,0 +1,1114 @@
+/**
+ * ============================================================================
+ * Web App Entry Point
+ * ให้บริการหน้าเว็บแอปพลิเคชันจากไฟล์ index.html พร้อมกำหนดค่า Viewport และ XFrameOptions
+ * ============================================================================
+ */
+function doGet(e) {
+  try {
+    return HtmlService.createHtmlOutputFromFile('index')
+      .setTitle('รายการสินค้าและใบเสนอราคา - PRICE LIST')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+      .addMetaTag(
+        'viewport',
+        'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover'
+      );
+  } catch (err) {
+    return HtmlService.createHtmlOutput(
+      '<h3>เกิดข้อผิดพลาดในการโหลดหน้าเว็บ: ' + String(err.message || err) + '</h3>'
+    );
+  }
+}
+
+/**
+ * รายชื่อชีททั้งหมดในระบบ Google Sheets
+ */
+const SHEET_NAMES = {
+  PRODUCTS: 'Price list',
+  HISTORY: 'QuotationHistory',
+  CUSTOMERS: 'ลูกค้า',
+  USERS: 'Users'
+};
+
+/**
+ * ใช้ LockService เพื่อป้องกันการเขียนข้อมูลชนกันเมื่อมีผู้ใช้งานหลายคนพร้อมกัน
+ */
+function withScriptLock(fn, timeoutMs) {
+  const lock = LockService.getScriptLock();
+  const waitTime = timeoutMs || 10000;
+  let acquired = false;
+  try {
+    acquired = lock.tryLock(waitTime);
+    if (!acquired) {
+      throw new Error('ระบบกำลังประมวลผลคำสั่งอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+    }
+    return fn();
+  } finally {
+    if (acquired) {
+      try {
+        lock.releaseLock();
+      } catch (releaseErr) {
+        // ข้ามข้อผิดพลาดหาก Lock ถูกปล่อยไปแล้ว
+      }
+    }
+  }
+}
+
+/**
+ * ตรวจสอบและสร้างชีทพร้อมหัวตารางหากยังไม่มีชีทหรือแถวหัวตารางว่าง
+ */
+function ensureSheet(sheetName, headers) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) {
+    throw new Error('ไม่พบไฟล์ Google Sheets ที่เชื่อมต่ออยู่');
+  }
+
+  let sheet = ss.getSheetByName(sheetName);
+  if (!sheet && sheetName === SHEET_NAMES.PRODUCTS) {
+    sheet = ss.getSheetByName('Products');
+  }
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+  }
+
+  if (Array.isArray(headers) && headers.length > 0) {
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 1) {
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
+      sheet.setFrozenRows(1);
+    } else {
+      const currentCols = Math.max(sheet.getLastColumn(), headers.length);
+      const currentHeaderRow = sheet.getRange(1, 1, 1, currentCols).getDisplayValues()[0];
+      const isHeaderEmpty = currentHeaderRow
+        .slice(0, headers.length)
+        .every(cell => String(cell || '').trim() === '');
+
+      if (isHeaderEmpty) {
+        sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
+        sheet.setFrozenRows(1);
+      } else if (sheet.getLastColumn() < headers.length) {
+        for (let c = sheet.getLastColumn(); c < headers.length; c++) {
+          sheet.getRange(1, c + 1).setValue(headers[c]).setFontWeight('bold');
+        }
+      }
+    }
+  }
+
+  return sheet;
+}
+
+/**
+ * ตรวจสอบประเภทข้อมูล (Data Type) ของแต่ละคอลัมน์ในชีทเพื่อใช้ประกอบการแสดงผล
+ */
+function inferColumnTypes(rowsValues, headers) {
+  const colCount = headers.length;
+  const types = [];
+
+  for (let col = 0; col < colCount; col++) {
+    let numberCount = 0;
+    let percentOrTextCount = 0;
+    let dateCount = 0;
+    let nonEmptyCount = 0;
+
+    for (let r = 0; r < rowsValues.length; r++) {
+      const val = rowsValues[r][col];
+      if (val === null || val === undefined || String(val).trim() === '') continue;
+      nonEmptyCount++;
+
+      if (val instanceof Date) {
+        dateCount++;
+        continue;
+      }
+
+      const str = String(val).trim();
+      if (str.includes('%') || str.toLowerCase() === 'net' || str === '-') {
+        percentOrTextCount++;
+        continue;
+      }
+
+      const cleanedNum = str.replace(/,/g, '');
+      if (!isNaN(Number(cleanedNum)) && /^-?\d+(\.\d+)?$/.test(cleanedNum)) {
+        numberCount++;
+      }
+    }
+
+    let inferredType = 'text';
+    if (nonEmptyCount > 0) {
+      if (dateCount / nonEmptyCount >= 0.6) {
+        inferredType = 'date';
+      } else if (numberCount / nonEmptyCount >= 0.7) {
+        inferredType = 'number';
+      } else if (percentOrTextCount / nonEmptyCount >= 0.5) {
+        inferredType = 'discount_or_code';
+      }
+    }
+
+    types.push({
+      index: col,
+      header: headers[col],
+      type: inferredType
+    });
+  }
+
+  return types;
+}
+
+/**
+ * จัดหมวดหมู่สินค้าอัตโนมัติจากรหัสสินค้าและชื่อสินค้า
+ */
+function detectCategoryCode(code, name) {
+  const prefix = String(code || '').trim().split('-')[0];
+  const desc = String(name || '').toLowerCase();
+
+  if (
+    ['04', '05', '09'].includes(prefix) ||
+    /(คีม|ค้อน|ไขควง|ประแจ|ตลับเมตร|เลื่อย|สว่าน|ใบตัด|ใบเจียร|กระดาษทราย|ถุงมือ|แว่นตา|เซฟตี้|วัดระดับ)/.test(
+      desc
+    )
+  ) {
+    return 'TOOLS';
+  }
+
+  if (
+    ['06', '07', '08', '18'].includes(prefix) ||
+    /(เกรียง|ปูน|ก่อสร้าง|บันได|ซิลิโคน|กาว|สี|สเปรย์|ก๊อก|วาล์ว|ท่อ|ประปา|สายไฟ|ปลั๊ก|สวิตช์|หลอดไฟ|เอ็น)/.test(
+      desc
+    )
+  ) {
+    return 'CONSTRUCTION';
+  }
+
+  return 'HARDWARE';
+}
+
+/**
+ * จัดรูปแบบคอลัมน์ "ส่วนลด" ให้รองรับข้อความ (เช่น net, -) และเปอร์เซ็นต์ (%)
+ */
+function normalizeDiscountColumn(val) {
+  const raw = String(val === undefined || val === null ? '' : val).trim();
+  if (!raw) return '0%';
+
+  const cleaned = raw.replace(/,/g, '').trim();
+  if (/^-?\d+(\.\d+)?%$/.test(cleaned)) {
+    const num = parseFloat(cleaned.replace('%', ''));
+    return isNaN(num) ? cleaned : `${Math.round(num * 10000) / 10000}%`;
+  }
+  if (/^-?\d+(\.\d+)?$/.test(cleaned)) {
+    const num = parseFloat(cleaned);
+    if (isNaN(num)) return raw;
+    if (cleaned.indexOf('.') !== -1 && Math.abs(num) > 0 && Math.abs(num) < 1) {
+      const pct = Math.round(num * 10000) / 100;
+      return `${pct}%`;
+    }
+    return `${num}%`;
+  }
+  return raw;
+}
+
+/**
+ * จัดรูปแบบคอลัมน์ "เงินสด" ให้เป็นเปอร์เซ็นต์ (%)
+ */
+function normalizeCashPercentColumn(val) {
+  const raw = String(val === undefined || val === null ? '' : val).trim();
+  if (!raw) return '3%';
+
+  const cleaned = raw.replace(/,/g, '').trim();
+  if (/^-?\d+(\.\d+)?%$/.test(cleaned)) {
+    const num = parseFloat(cleaned.replace('%', ''));
+    return isNaN(num) ? cleaned : `${num}%`;
+  }
+
+  const num = parseFloat(cleaned);
+  if (!isNaN(num)) {
+    if (cleaned.indexOf('.') !== -1 && Math.abs(num) > 0 && Math.abs(num) < 1) {
+      const pct = Math.round(num * 10000) / 100;
+      return `${pct}%`;
+    }
+    return `${num}%`;
+  }
+
+  return '3%';
+}
+
+/**
+ * ============================================================================
+ * 1. ระบบผู้ใช้งานและสิทธิ์การเข้าถึง (Users)
+ * ============================================================================
+ */
+function normalizeRoleName(roleVal) {
+  const r = String(roleVal || 'Users').trim().toLowerCase();
+  if (r === 'super admin' || r === 'superadmin') return 'Super Admin';
+  if (r === 'admin') return 'Admin';
+  return 'Users';
+}
+
+function loginUser(username, password) {
+  try {
+    const userHeaders = ['Username', 'Password', 'Role', 'Name', 'Status'];
+    const sheet = ensureSheet(SHEET_NAMES.USERS, userHeaders);
+    const lastRow = sheet.getLastRow();
+    const inputUser = String(username || '').trim();
+    const inputPass = String(password || '').trim();
+
+    if (!inputUser || !inputPass) {
+      return { success: false, message: 'กรุณากรอกชื่อผู้ใช้งานและรหัสผ่าน' };
+    }
+
+    if (lastRow <= 1) {
+      if (inputUser === 'admin' && inputPass === '1234') {
+        withScriptLock(() => {
+          sheet.appendRow(['admin', '1234', 'Super Admin', 'ผู้ดูแลระบบสูงสุด', 'Active']);
+        });
+        return {
+          success: true,
+          user: {
+            username: 'admin',
+            role: 'Super Admin',
+            name: 'ผู้ดูแลระบบสูงสุด',
+            status: 'Active'
+          }
+        };
+      }
+      return { success: false, message: 'ไม่พบข้อมูลผู้ใช้งานในระบบ' };
+    }
+
+    const values = sheet.getRange(2, 1, lastRow - 1, Math.max(sheet.getLastColumn(), 5)).getValues();
+    for (let i = 0; i < values.length; i++) {
+      const uName = String(values[i][0] || '').trim();
+      const uPass = String(values[i][1] || '').trim();
+      const uRole = normalizeRoleName(values[i][2]);
+      const uFullName = String(values[i][3] || uName).trim();
+      const uStatus = String(values[i][4] || 'Active').trim();
+
+      if (uName.toLowerCase() === inputUser.toLowerCase() && uPass === inputPass) {
+        if (uStatus.toLowerCase() === 'inactive') {
+          return { success: false, message: 'บัญชีผู้ใช้งานนี้ถูกระงับการใช้งาน (Inactive)' };
+        }
+        return {
+          success: true,
+          user: {
+            username: uName,
+            role: uRole,
+            name: uFullName,
+            status: uStatus
+          }
+        };
+      }
+    }
+
+    return { success: false, message: 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง' };
+  } catch (err) {
+    return { success: false, message: 'เกิดข้อผิดพลาดในการเข้าสู่ระบบ: ' + String(err.message || err) };
+  }
+}
+
+function getUserRoleByUsername(username) {
+  if (!username) return null;
+  const userHeaders = ['Username', 'Password', 'Role', 'Name', 'Status'];
+  const sheet = ensureSheet(SHEET_NAMES.USERS, userHeaders);
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return null;
+
+  const target = String(username).trim().toLowerCase();
+  const data = sheet.getRange(2, 1, lastRow - 1, Math.max(sheet.getLastColumn(), 5)).getValues();
+  for (let i = 0; i < data.length; i++) {
+    if (String(data[i][0] || '').trim().toLowerCase() === target) {
+      const status = String(data[i][4] || 'Active').trim().toLowerCase();
+      if (status === 'inactive') return null;
+      return normalizeRoleName(data[i][2]);
+    }
+  }
+  return null;
+}
+
+function getUsersData(requestUsername) {
+  try {
+    const role = getUserRoleByUsername(requestUsername);
+    if (role !== 'Super Admin') {
+      return { success: false, message: 'ไม่มีสิทธิ์เข้าถึงข้อมูลผู้ใช้งาน (เฉพาะ Super Admin เท่านั้น)' };
+    }
+
+    const userHeaders = ['Username', 'Password', 'Role', 'Name', 'Status'];
+    const sheet = ensureSheet(SHEET_NAMES.USERS, userHeaders);
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) {
+      return { success: true, users: [] };
+    }
+
+    const values = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+    const users = [];
+    for (let i = 0; i < values.length; i++) {
+      const uName = String(values[i][0] || '').trim();
+      if (!uName) continue;
+      users.push({
+        rowIndex: i + 2,
+        username: uName,
+        password: String(values[i][1] || '').trim(),
+        role: normalizeRoleName(values[i][2]),
+        name: String(values[i][3] || '').trim(),
+        status: String(values[i][4] || 'Active').trim()
+      });
+    }
+
+    return { success: true, users: users };
+  } catch (err) {
+    return { success: false, message: 'ไม่สามารถโหลดข้อมูลผู้ใช้งานได้: ' + String(err.message || err) };
+  }
+}
+
+function saveUserAccount(rowIndex, userData, requestUsername) {
+  try {
+    const role = getUserRoleByUsername(requestUsername);
+    if (role !== 'Super Admin') {
+      return { success: false, message: 'ไม่มีสิทธิ์บันทึกข้อมูลผู้ใช้งาน (เฉพาะ Super Admin เท่านั้น)' };
+    }
+
+    const uName = String(userData.username || '').trim();
+    const uPass = String(userData.password || '').trim();
+    const uRole = normalizeRoleName(userData.role);
+    const uFullName = String(userData.name || '').trim();
+    const uStatus = String(userData.status || 'Active').trim() === 'Inactive' ? 'Inactive' : 'Active';
+
+    if (!uName || !uPass || !uFullName) {
+      return { success: false, message: 'กรุณากรอก Username, Password และชื่อ-นามสกุลให้ครบถ้วน' };
+    }
+
+    return withScriptLock(() => {
+      const userHeaders = ['Username', 'Password', 'Role', 'Name', 'Status'];
+      const sheet = ensureSheet(SHEET_NAMES.USERS, userHeaders);
+      const lastRow = sheet.getLastRow();
+      const targetRow = Number(rowIndex) || 0;
+
+      if (lastRow > 1) {
+        const existingUsers = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = 0; i < existingUsers.length; i++) {
+          const currentRowNum = i + 2;
+          const existingName = String(existingUsers[i][0] || '').trim().toLowerCase();
+          if (existingName === uName.toLowerCase() && currentRowNum !== targetRow) {
+            return { success: false, message: 'Username "' + uName + '" มีอยู่ในระบบแล้ว' };
+          }
+        }
+      }
+
+      const rowValues = [uName, uPass, uRole, uFullName, uStatus];
+      let savedRowIndex = targetRow;
+
+      if (targetRow >= 2 && targetRow <= lastRow) {
+        sheet.getRange(targetRow, 1, 1, 5).setValues([rowValues]);
+      } else {
+        sheet.appendRow(rowValues);
+        savedRowIndex = sheet.getLastRow();
+      }
+
+      SpreadsheetApp.flush();
+      return { success: true, rowIndex: savedRowIndex };
+    });
+  } catch (err) {
+    return { success: false, message: 'เกิดข้อผิดพลาดในการบันทึกผู้ใช้งาน: ' + String(err.message || err) };
+  }
+}
+
+function deleteUserAccount(rowIndex, requestUsername) {
+  try {
+    const role = getUserRoleByUsername(requestUsername);
+    if (role !== 'Super Admin') {
+      return { success: false, message: 'ไม่มีสิทธิ์ลบบัญชีผู้ใช้งาน (เฉพาะ Super Admin เท่านั้น)' };
+    }
+
+    const targetRow = Number(rowIndex) || 0;
+    if (targetRow < 2) {
+      return { success: false, message: 'ไม่พบแถวผู้ใช้งานที่ต้องการลบ' };
+    }
+
+    return withScriptLock(() => {
+      const userHeaders = ['Username', 'Password', 'Role', 'Name', 'Status'];
+      const sheet = ensureSheet(SHEET_NAMES.USERS, userHeaders);
+      if (targetRow > sheet.getLastRow()) {
+        return { success: false, message: 'ไม่พบข้อมูลผู้ใช้งานในแถวที่ระบุ' };
+      }
+
+      const targetUsername = String(sheet.getRange(targetRow, 1).getValue() || '').trim();
+      if (targetUsername.toLowerCase() === String(requestUsername || '').trim().toLowerCase()) {
+        return { success: false, message: 'ไม่สามารถลบบัญชีที่กำลังเข้าสู่ระบบอยู่ได้' };
+      }
+
+      sheet.deleteRow(targetRow);
+      SpreadsheetApp.flush();
+      return { success: true };
+    });
+  } catch (err) {
+    return { success: false, message: 'เกิดข้อผิดพลาดในการลบผู้ใช้งาน: ' + String(err.message || err) };
+  }
+}
+
+/**
+ * ============================================================================
+ * 2. ระบบจัดการรายการสินค้า (Price list)
+ * ============================================================================
+ */
+function getProductsData() {
+  try {
+    const defaultHeaders = [
+      'รหัสสินค้า',
+      'ชื่อสินค้า',
+      'บรรจุ/ลัง',
+      'หน่วยนับ',
+      'ราคา',
+      'ส่วนลด',
+      'เงินสด',
+      'หมายเหตุ'
+    ];
+    const sheet = ensureSheet(SHEET_NAMES.PRODUCTS, defaultHeaders);
+    const lastRow = sheet.getLastRow();
+    const lastCol = Math.max(sheet.getLastColumn(), 8);
+
+    const rawHeaderRow = sheet.getRange(1, 1, 1, Math.min(lastCol, 8)).getDisplayValues()[0];
+    const headers = defaultHeaders.map((h, idx) => {
+      const cellVal = String(rawHeaderRow[idx] || '').trim();
+      return cellVal || h;
+    });
+
+    if (lastRow <= 1) {
+      return {
+        success: true,
+        headers: headers,
+        columnTypes: inferColumnTypes([], headers),
+        rows: []
+      };
+    }
+
+    const totalDataCols = Math.max(lastCol, 9);
+    const rawValues = sheet.getRange(2, 1, lastRow - 1, totalDataCols).getValues();
+    const displayValues = sheet.getRange(2, 1, lastRow - 1, totalDataCols).getDisplayValues();
+    const rows = [];
+    const sampleRowsForInference = [];
+
+    for (let i = 0; i < rawValues.length; i++) {
+      const rRaw = rawValues[i];
+      const rDisp = displayValues[i];
+
+      const code = String(rDisp[0] || rRaw[0] || '').trim();
+      const name = String(rDisp[1] || rRaw[1] || '').trim();
+      if (!code && !name) continue;
+
+      const pkg = String(rDisp[2] || rRaw[2] || '-').trim() || '-';
+      const unit = String(rDisp[3] || rRaw[3] || '').trim();
+
+      let numericPrice = 0;
+      if (typeof rRaw[4] === 'number' && !isNaN(rRaw[4])) {
+        numericPrice = rRaw[4];
+      } else {
+        const cleanedPrice = String(rDisp[4] || rRaw[4] || '0').replace(/,/g, '').trim();
+        numericPrice = parseFloat(cleanedPrice) || 0;
+      }
+      const priceStr = Number(numericPrice).toFixed(2);
+
+      const rawDiscountCandidate =
+        String(rDisp[5] || '').trim() !== '' ? rDisp[5] : rRaw[5];
+      const discountStr = normalizeDiscountColumn(rawDiscountCandidate);
+
+      const rawCashCandidate =
+        String(rDisp[6] || '').trim() !== '' ? rDisp[6] : rRaw[6];
+      const cashStr = normalizeCashPercentColumn(rawCashCandidate);
+
+      const note = String(rDisp[7] || rRaw[7] || '-').trim() || '-';
+      const explicitCat = String(rDisp[8] || rRaw[8] || '').trim();
+      const category = explicitCat || detectCategoryCode(code, name);
+
+      const formattedRow = [code, name, pkg, unit, priceStr, discountStr, cashStr, note];
+      sampleRowsForInference.push([code, name, pkg, unit, numericPrice, discountStr, cashStr, note]);
+
+      rows.push({
+        rowIndex: i + 2,
+        data: formattedRow,
+        category: category
+      });
+    }
+
+    const columnTypes = inferColumnTypes(sampleRowsForInference, headers);
+
+    return {
+      success: true,
+      headers: headers,
+      columnTypes: columnTypes,
+      rows: rows
+    };
+  } catch (err) {
+    return {
+      success: false,
+      message: 'ไม่สามารถโหลดรายการสินค้าได้: ' + String(err.message || err)
+    };
+  }
+}
+
+function addProduct(rowData, requestUsername) {
+  try {
+    const role = getUserRoleByUsername(requestUsername);
+    if (role !== 'Super Admin' && role !== 'Admin') {
+      return { success: false, message: 'ไม่มีสิทธิ์เพิ่มรายการสินค้า' };
+    }
+
+    const d = Array.isArray(rowData) ? rowData : [];
+    const code = String(d[0] || '').trim();
+    const name = String(d[1] || '').trim();
+    if (!code || !name) {
+      return { success: false, message: 'กรุณาระบุรหัสสินค้าและชื่อสินค้าให้ครบถ้วน' };
+    }
+
+    const pkg = String(d[2] || '-').trim() || '-';
+    const unit = String(d[3] || '').trim();
+    const priceNum = parseFloat(String(d[4] || '0').replace(/,/g, '')) || 0;
+    const discountStr = normalizeDiscountColumn(d[5]);
+    const cashStr = normalizeCashPercentColumn(d[6]);
+    const note = String(d[7] || '-').trim() || '-';
+    const category = String(d[8] || '').trim() || detectCategoryCode(code, name);
+
+    return withScriptLock(() => {
+      const defaultHeaders = [
+        'รหัสสินค้า',
+        'ชื่อสินค้า',
+        'บรรจุ/ลัง',
+        'หน่วยนับ',
+        'ราคา',
+        'ส่วนลด',
+        'เงินสด',
+        'หมายเหตุ',
+        'หมวดหมู่'
+      ];
+      const sheet = ensureSheet(SHEET_NAMES.PRODUCTS, defaultHeaders);
+      const nextRow = sheet.getLastRow() + 1;
+
+      const valuesToWrite = [code, name, pkg, unit, priceNum, discountStr, cashStr, note, category];
+      const range = sheet.getRange(nextRow, 1, 1, 9);
+      sheet.getRange(nextRow, 1, 1, 4).setNumberFormat('@');
+      sheet.getRange(nextRow, 5).setNumberFormat('#,##0.00');
+      sheet.getRange(nextRow, 6, 1, 4).setNumberFormat('@');
+      range.setValues([valuesToWrite]);
+
+      SpreadsheetApp.flush();
+      return { success: true, rowIndex: nextRow };
+    });
+  } catch (err) {
+    return { success: false, message: 'เกิดข้อผิดพลาดในการเพิ่มสินค้า: ' + String(err.message || err) };
+  }
+}
+
+function updateProduct(rowIndex, rowData, requestUsername) {
+  try {
+    const role = getUserRoleByUsername(requestUsername);
+    if (role !== 'Super Admin' && role !== 'Admin') {
+      return { success: false, message: 'ไม่มีสิทธิ์แก้ไขรายการสินค้า' };
+    }
+
+    const targetRow = Number(rowIndex) || 0;
+    if (targetRow < 2) {
+      return { success: false, message: 'ไม่พบแถวสินค้าที่ต้องการแก้ไข' };
+    }
+
+    const d = Array.isArray(rowData) ? rowData : [];
+    const code = String(d[0] || '').trim();
+    const name = String(d[1] || '').trim();
+    if (!code || !name) {
+      return { success: false, message: 'กรุณาระบุรหัสสินค้าและชื่อสินค้าให้ครบถ้วน' };
+    }
+
+    const pkg = String(d[2] || '-').trim() || '-';
+    const unit = String(d[3] || '').trim();
+    const priceNum = parseFloat(String(d[4] || '0').replace(/,/g, '')) || 0;
+    const discountStr = normalizeDiscountColumn(d[5]);
+    const cashStr = normalizeCashPercentColumn(d[6]);
+    const note = String(d[7] || '-').trim() || '-';
+    const category = String(d[8] || '').trim() || detectCategoryCode(code, name);
+
+    return withScriptLock(() => {
+      const defaultHeaders = [
+        'รหัสสินค้า',
+        'ชื่อสินค้า',
+        'บรรจุ/ลัง',
+        'หน่วยนับ',
+        'ราคา',
+        'ส่วนลด',
+        'เงินสด',
+        'หมายเหตุ',
+        'หมวดหมู่'
+      ];
+      const sheet = ensureSheet(SHEET_NAMES.PRODUCTS, defaultHeaders);
+      if (targetRow > sheet.getLastRow()) {
+        return { success: false, message: 'ไม่พบข้อมูลสินค้าในแถวที่ระบุ' };
+      }
+
+      const valuesToWrite = [code, name, pkg, unit, priceNum, discountStr, cashStr, note, category];
+      sheet.getRange(targetRow, 1, 1, 4).setNumberFormat('@');
+      sheet.getRange(targetRow, 5).setNumberFormat('#,##0.00');
+      sheet.getRange(targetRow, 6, 1, 4).setNumberFormat('@');
+      sheet.getRange(targetRow, 1, 1, 9).setValues([valuesToWrite]);
+
+      SpreadsheetApp.flush();
+      return { success: true };
+    });
+  } catch (err) {
+    return { success: false, message: 'เกิดข้อผิดพลาดในการแก้ไขสินค้า: ' + String(err.message || err) };
+  }
+}
+
+function deleteProduct(rowIndex, requestUsername) {
+  try {
+    const role = getUserRoleByUsername(requestUsername);
+    if (role !== 'Super Admin' && role !== 'Admin') {
+      return { success: false, message: 'ไม่มีสิทธิ์ลบรายการสินค้า' };
+    }
+
+    const targetRow = Number(rowIndex) || 0;
+    if (targetRow < 2) {
+      return { success: false, message: 'ไม่พบแถวสินค้าที่ต้องการลบ' };
+    }
+
+    return withScriptLock(() => {
+      const sheet = ensureSheet(SHEET_NAMES.PRODUCTS, [
+        'รหัสสินค้า',
+        'ชื่อสินค้า',
+        'บรรจุ/ลัง',
+        'หน่วยนับ',
+        'ราคา',
+        'ส่วนลด',
+        'เงินสด',
+        'หมายเหตุ'
+      ]);
+      if (targetRow > sheet.getLastRow()) {
+        return { success: false, message: 'ไม่พบข้อมูลสินค้าในแถวที่ระบุ' };
+      }
+
+      sheet.deleteRow(targetRow);
+      SpreadsheetApp.flush();
+      return { success: true };
+    });
+  } catch (err) {
+    return { success: false, message: 'เกิดข้อผิดพลาดในการลบสินค้า: ' + String(err.message || err) };
+  }
+}
+
+/**
+ * ============================================================================
+ * 3. ระบบจัดการฐานข้อมูลลูกค้า (ลูกค้า)
+ * ============================================================================
+ */
+function getCustomersData() {
+  try {
+    const custHeaders = [
+      'รหัสลูกค้า',
+      'ชื่อลูกค้า',
+      'ที่อยู่',
+      'เลขประจำตัวผู้เสียภาษี',
+      'เบอร์โทร',
+      'การขนส่ง',
+      'เงื่อนไขชำระ'
+    ];
+    const sheet = ensureSheet(SHEET_NAMES.CUSTOMERS, custHeaders);
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) {
+      return { success: true, customers: [] };
+    }
+
+    const lastCol = Math.max(sheet.getLastColumn(), 7);
+    const values = sheet.getRange(2, 1, lastRow - 1, lastCol).getDisplayValues();
+    const customers = [];
+
+    for (let i = 0; i < values.length; i++) {
+      const cId = String(values[i][0] || '').trim();
+      const cName = String(values[i][1] || '').trim();
+      if (!cId && !cName) continue;
+
+      customers.push({
+        rowIndex: i + 2,
+        id: cId,
+        name: cName,
+        address: String(values[i][2] || '').trim(),
+        taxId: String(values[i][3] || '').trim(),
+        phone: String(values[i][4] || '').trim(),
+        shipping: String(values[i][5] || '').trim(),
+        paymentTerm: String(values[i][6] || '30').trim() || '30'
+      });
+    }
+
+    return { success: true, customers: customers };
+  } catch (err) {
+    return { success: false, message: 'ไม่สามารถโหลดข้อมูลลูกค้าได้: ' + String(err.message || err) };
+  }
+}
+
+function saveCustomerData(customerObj) {
+  try {
+    if (!customerObj) return { success: false, message: 'ไม่มีข้อมูลลูกค้า' };
+    const cId = String(customerObj.id || '').trim();
+    const cName = String(customerObj.name || '').trim();
+    if (!cName && !cId) {
+      return { success: false, message: 'กรุณาระบุชื่อลูกค้าหรือรหัสลูกค้า' };
+    }
+
+    const cAddress = String(customerObj.address || '').trim();
+    const cTaxId = String(customerObj.taxId || '').trim();
+    const cPhone = String(customerObj.phone || '').trim();
+    const cShipping = String(customerObj.shipping || '').trim();
+    const cPaymentTerm = String(customerObj.paymentTerm || '30').trim() || '30';
+
+    return withScriptLock(() => {
+      const custHeaders = [
+        'รหัสลูกค้า',
+        'ชื่อลูกค้า',
+        'ที่อยู่',
+        'เลขประจำตัวผู้เสียภาษี',
+        'เบอร์โทร',
+        'การขนส่ง',
+        'เงื่อนไขชำระ'
+      ];
+      const sheet = ensureSheet(SHEET_NAMES.CUSTOMERS, custHeaders);
+      const lastRow = sheet.getLastRow();
+      let matchedRow = 0;
+
+      if (lastRow > 1) {
+        const existing = sheet.getRange(2, 1, lastRow - 1, 7).getDisplayValues();
+        for (let i = 0; i < existing.length; i++) {
+          const rowId = String(existing[i][0] || '').trim().toLowerCase();
+          const rowName = String(existing[i][1] || '').trim().toLowerCase();
+          if ((cId && rowId === cId.toLowerCase()) || (cName && rowName === cName.toLowerCase())) {
+            matchedRow = i + 2;
+            break;
+          }
+        }
+      }
+
+      const rowValues = [cId, cName, cAddress, cTaxId, cPhone, cShipping, cPaymentTerm];
+      if (matchedRow >= 2) {
+        sheet.getRange(matchedRow, 1, 1, 7).setNumberFormat('@').setValues([rowValues]);
+      } else {
+        const targetRow = sheet.getLastRow() + 1;
+        sheet.getRange(targetRow, 1, 1, 7).setNumberFormat('@').setValues([rowValues]);
+      }
+
+      SpreadsheetApp.flush();
+      return { success: true };
+    });
+  } catch (err) {
+    return { success: false, message: 'เกิดข้อผิดพลาดในการบันทึกข้อมูลลูกค้า: ' + String(err.message || err) };
+  }
+}
+
+/**
+ * ฟังก์ชันภายในสำหรับบันทึกหรืออัปเดตข้อมูลลูกค้าโดยไม่ซ้อน LockService
+ */
+function upsertCustomerRecordInternal(customerObj) {
+  if (!customerObj) return false;
+  const cId = String(customerObj.id || '').trim();
+  const cName = String(customerObj.name || '').trim();
+  if (!cName && !cId) return false;
+
+  const cAddress = String(customerObj.address || '').trim();
+  const cTaxId = String(customerObj.taxId || '').trim();
+  const cPhone = String(customerObj.phone || '').trim();
+  const cShipping = String(customerObj.shipping || '').trim();
+  const cPaymentTerm = String(customerObj.paymentTerm || '30').trim() || '30';
+
+  const custHeaders = [
+    'รหัสลูกค้า',
+    'ชื่อลูกค้า',
+    'ที่อยู่',
+    'เลขประจำตัวผู้เสียภาษี',
+    'เบอร์โทร',
+    'การขนส่ง',
+    'เงื่อนไขชำระ'
+  ];
+  const sheet = ensureSheet(SHEET_NAMES.CUSTOMERS, custHeaders);
+  const lastRow = sheet.getLastRow();
+  let matchedRow = 0;
+
+  if (lastRow > 1) {
+    const existing = sheet.getRange(2, 1, lastRow - 1, 7).getDisplayValues();
+    for (let i = 0; i < existing.length; i++) {
+      const rowId = String(existing[i][0] || '').trim().toLowerCase();
+      const rowName = String(existing[i][1] || '').trim().toLowerCase();
+      if ((cId && rowId === cId.toLowerCase()) || (cName && rowName === cName.toLowerCase())) {
+        matchedRow = i + 2;
+        break;
+      }
+    }
+  }
+
+  const rowValues = [cId, cName, cAddress, cTaxId, cPhone, cShipping, cPaymentTerm];
+  if (matchedRow >= 2) {
+    sheet.getRange(matchedRow, 1, 1, 7).setNumberFormat('@').setValues([rowValues]);
+  } else {
+    const targetRow = sheet.getLastRow() + 1;
+    sheet.getRange(targetRow, 1, 1, 7).setNumberFormat('@').setValues([rowValues]);
+  }
+  return true;
+}
+
+/**
+ * ============================================================================
+ * 4. ระบบจัดการใบเสนอราคาและประวัติใบเสนอราคา (QuotationHistory)
+ * ============================================================================
+ */
+function getHistoryHeaders() {
+  return [
+    'เลขที่ใบเสนอราคา',
+    'วันที่',
+    'รหัสลูกค้า',
+    'ชื่อลูกค้า',
+    'ที่อยู่',
+    'เลขประจำตัวผู้เสียภาษี',
+    'เบอร์โทร',
+    'การขนส่ง',
+    'ยืนราคา',
+    'เงื่อนไขชำระ',
+    'หมายเหตุ',
+    'คิดVAT',
+    'ยอดสุทธิ',
+    'รายการสินค้าJSON'
+  ];
+}
+
+function getNextQuoteRunningNumber(yearStr, monthStr) {
+  try {
+    const sheet = ensureSheet(SHEET_NAMES.HISTORY, getHistoryHeaders());
+    const lastRow = sheet.getLastRow();
+    const prefix = 'QT' + String(yearStr || '').trim() + String(monthStr || '').trim();
+    let maxNum = 0;
+
+    if (lastRow > 1) {
+      const quoteCols = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues();
+      for (let i = 0; i < quoteCols.length; i++) {
+        const q = String(quoteCols[i][0] || '').trim();
+        if (q.startsWith(prefix)) {
+          const suffix = q.substring(prefix.length).replace(/[^0-9]/g, '');
+          const n = parseInt(suffix, 10);
+          if (!isNaN(n) && n > maxNum) {
+            maxNum = n;
+          }
+        }
+      }
+    }
+
+    return {
+      success: true,
+      runningNumber: String(maxNum + 1).padStart(3, '0')
+    };
+  } catch (err) {
+    return {
+      success: false,
+      runningNumber: '001',
+      message: String(err.message || err)
+    };
+  }
+}
+
+function readAllQuotationHistoryRecords(sheet) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return [];
+
+  const lastCol = Math.max(sheet.getLastColumn(), 14);
+  const displayValues = sheet.getRange(2, 1, lastRow - 1, lastCol).getDisplayValues();
+  const rawValues = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  const historyList = [];
+
+  for (let i = displayValues.length - 1; i >= 0; i--) {
+    const dRow = displayValues[i];
+    const rRow = rawValues[i];
+    const quoteNumber = String(dRow[0] || rRow[0] || '').trim();
+    if (!quoteNumber) continue;
+
+    let cart = [];
+    const cartRaw = String(rRow[13] || dRow[13] || '').trim();
+    if (cartRaw) {
+      try {
+        const parsed = JSON.parse(cartRaw);
+        if (Array.isArray(parsed)) cart = parsed;
+      } catch (parseErr) {
+        cart = [];
+      }
+    }
+
+    const vatRaw = String(dRow[11] || rRow[11] || '').trim().toLowerCase();
+    const includeVat = vatRaw === 'true' || vatRaw === 'yes' || vatRaw === '1' || vatRaw === 'vat 7%';
+
+    let grandTotalNum = 0;
+    if (typeof rRow[12] === 'number' && !isNaN(rRow[12])) {
+      grandTotalNum = rRow[12];
+    } else {
+      grandTotalNum = parseFloat(String(dRow[12] || rRow[12] || '0').replace(/,/g, '')) || 0;
+    }
+
+    historyList.push({
+      rowIndex: i + 2,
+      quoteNumber: quoteNumber,
+      date: String(dRow[1] || '').trim(),
+      customerId: String(dRow[2] || '').trim(),
+      customerName: String(dRow[3] || '').trim(),
+      customerAddress: String(dRow[4] || '').trim(),
+      customerTaxId: String(dRow[5] || '').trim(),
+      customerContact: String(dRow[6] || '').trim(),
+      customerShipping: String(dRow[7] || '').trim(),
+      validDays: String(dRow[8] || '30').trim() || '30',
+      paymentTerm: String(dRow[9] || '30').trim() || '30',
+      note: String(dRow[10] || '').trim(),
+      includeVat: includeVat,
+      grandTotal: Math.round(grandTotalNum * 100) / 100,
+      cart: cart
+    });
+  }
+
+  return historyList;
+}
+
+function getQuotationHistoryData() {
+  try {
+    const sheet = ensureSheet(SHEET_NAMES.HISTORY, getHistoryHeaders());
+    const historyList = readAllQuotationHistoryRecords(sheet);
+    return { success: true, history: historyList };
+  } catch (err) {
+    return {
+      success: false,
+      history: [],
+      message: 'ไม่สามารถโหลดประวัติใบเสนอราคาได้: ' + String(err.message || err)
+    };
+  }
+}
+
+function saveQuotationRecordToSheet(record) {
+  try {
+    if (!record) {
+      return { success: false, message: 'ไม่พบข้อมูลใบเสนอราคา' };
+    }
+
+    const quoteNumber = String(record.quoteNumber || '').trim();
+    const customerName = String(record.customerName || '').trim();
+    if (!quoteNumber || !customerName) {
+      return { success: false, message: 'กรุณาระบุเลขที่ใบเสนอราคาและชื่อลูกค้าให้ครบถ้วน' };
+    }
+
+    const dateStr = String(record.date || '').trim();
+    const customerId = String(record.customerId || '').trim();
+    const customerAddress = String(record.customerAddress || '').trim();
+    const customerTaxId = String(record.customerTaxId || '').trim();
+    const customerContact = String(record.customerContact || '').trim();
+    const customerShipping = String(record.customerShipping || '').trim();
+    const validDays = String(record.validDays || '30').trim() || '30';
+    const paymentTerm = String(record.paymentTerm || '30').trim() || '30';
+    const note = String(record.note || '').trim();
+    const includeVat = Boolean(record.includeVat);
+    const grandTotalNum =
+      typeof record.grandTotal === 'number'
+        ? record.grandTotal
+        : parseFloat(String(record.grandTotal || '0').replace(/,/g, '')) || 0;
+    const cartArray = Array.isArray(record.cart) ? record.cart : [];
+    const cartJson = JSON.stringify(cartArray);
+
+    const saveResult = withScriptLock(() => {
+      const sheet = ensureSheet(SHEET_NAMES.HISTORY, getHistoryHeaders());
+      const lastRow = sheet.getLastRow();
+      let existingRow = 0;
+
+      if (lastRow > 1) {
+        const existingQuotes = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues();
+        for (let i = 0; i < existingQuotes.length; i++) {
+          if (String(existingQuotes[i][0] || '').trim() === quoteNumber) {
+            existingRow = i + 2;
+            break;
+          }
+        }
+      }
+
+      const rowValues = [
+        quoteNumber,
+        dateStr,
+        customerId,
+        customerName,
+        customerAddress,
+        customerTaxId,
+        customerContact,
+        customerShipping,
+        validDays,
+        paymentTerm,
+        note,
+        includeVat ? 'TRUE' : 'FALSE',
+        Math.round(grandTotalNum * 100) / 100,
+        cartJson
+      ];
+
+      const targetRow = existingRow >= 2 ? existingRow : lastRow + 1;
+      sheet.getRange(targetRow, 1, 1, 12).setNumberFormat('@');
+      sheet.getRange(targetRow, 13).setNumberFormat('#,##0.00');
+      sheet.getRange(targetRow, 14).setNumberFormat('@');
+      sheet.getRange(targetRow, 1, 1, 14).setValues([rowValues]);
+
+      try {
+        upsertCustomerRecordInternal({
+          id: customerId,
+          name: customerName,
+          address: customerAddress,
+          taxId: customerTaxId,
+          phone: customerContact,
+          shipping: customerShipping,
+          paymentTerm: paymentTerm
+        });
+      } catch (custErr) {
+        // ข้ามหากอัปเดตลูกค้าไม่สำเร็จ แต่ยังคงบันทึกใบเสนอราคาไว้
+      }
+
+      SpreadsheetApp.flush();
+      return {
+        success: true,
+        history: readAllQuotationHistoryRecords(sheet)
+      };
+    });
+
+    return saveResult;
+  } catch (err) {
+    return {
+      success: false,
+      message: 'เกิดข้อผิดพลาดในการบันทึกใบเสนอราคา: ' + String(err.message || err)
+    };
+  }
+}
+
+function deleteQuotationRecord(quoteNumber, requestUsername) {
+  try {
+    const role = getUserRoleByUsername(requestUsername);
+    if (role !== 'Super Admin' && role !== 'Admin') {
+      return { success: false, message: 'สิทธิ์ Users ไม่สามารถลบประวัติใบเสนอราคาได้' };
+    }
+
+    const targetQuote = String(quoteNumber || '').trim();
+    if (!targetQuote) {
+      return { success: false, message: 'ไม่พบเลขที่ใบเสนอราคาที่ต้องการลบ' };
+    }
+
+    return withScriptLock(() => {
+      const sheet = ensureSheet(SHEET_NAMES.HISTORY, getHistoryHeaders());
+      const lastRow = sheet.getLastRow();
+      if (lastRow <= 1) {
+        return { success: false, message: 'ไม่พบข้อมูลใบเสนอราคาในระบบ' };
+      }
+
+      const quoteCols = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues();
+      let deleted = false;
+      for (let i = quoteCols.length - 1; i >= 0; i--) {
+        if (String(quoteCols[i][0] || '').trim() === targetQuote) {
+          sheet.deleteRow(i + 2);
+          deleted = true;
+        }
+      }
+
+      if (!deleted) {
+        return { success: false, message: 'ไม่พบใบเสนอราคาเลขที่ ' + targetQuote };
+      }
+
+      SpreadsheetApp.flush();
+      return { success: true };
+    });
+  } catch (err) {
+    return {
+      success: false,
+      message: 'เกิดข้อผิดพลาดในการลบใบเสนอราคา: ' + String(err.message || err)
+    };
+  }
+}

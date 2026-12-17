@@ -1,0 +1,1291 @@
+import 'dotenv/config';
+import http from 'node:http';
+import path from 'node:path';
+import express from 'express';
+import { WebSocketServer, WebSocket } from 'ws';
+import {
+  ServiceAccountTokenProvider,
+  sanitizeSheetsErrorMessage,
+} from './server/googleServiceAccount.ts';
+import {
+  SheetsApiError,
+  createNewSpreadsheetWithData,
+  inspectSpreadsheet,
+  pullDataFromSpreadsheet,
+  pushDataToSpreadsheet,
+  type SyncTargetKey,
+} from './server/sheetsSync.ts';
+import { store } from './server/store.ts';
+import { canAccessBackorders, canViewBackorderRecords } from './src/shared/backorderUtils.ts';
+import { resolveTabMapping } from './src/shared/sheetsSchema.ts';
+import type {
+  ActiveUserPresence,
+  ServerWsMessage,
+  SheetsSyncConfig,
+  SheetsTabMapping,
+  UserRole,
+} from './src/shared/types.ts';
+
+const PORT = Number(process.env.PORT) || 3000;
+const isProd = process.env.NODE_ENV === 'production';
+
+interface TrackedClient {
+  ws: WebSocket;
+  username: string;
+  name: string;
+  role: UserRole;
+  connectedAt: string;
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '25mb' }));
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (req, socket, head) => {
+    const pathname = (req.url || '').split('?')[0];
+    if (pathname === '/ws') {
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
+    }
+  });
+  const clients = new Set<TrackedClient>();
+  const serviceAccountProvider = new ServiceAccountTokenProvider();
+  let serverPullInFlight = false;
+  let serverPushChain: Promise<void> = Promise.resolve();
+
+  function getOnlineUsers(): ActiveUserPresence[] {
+    const byUsername = new Map<string, ActiveUserPresence>();
+    for (const c of clients) {
+      if (c.ws.readyState === WebSocket.OPEN && c.username) {
+        byUsername.set(c.username.toLowerCase(), {
+          username: c.username,
+          name: c.name,
+          role: c.role,
+          connectedAt: c.connectedAt,
+        });
+      }
+    }
+    return Array.from(byUsername.values());
+  }
+
+  function broadcast(message: ServerWsMessage) {
+    const encoded = JSON.stringify(message);
+    for (const client of clients) {
+      if (client.ws.readyState === WebSocket.OPEN) {
+        client.ws.send(encoded);
+      }
+    }
+  }
+
+  function broadcastToBackorderRoles(message: ServerWsMessage) {
+    const encoded = JSON.stringify(message);
+    for (const client of clients) {
+      if (client.ws.readyState === WebSocket.OPEN && canViewBackorderRecords(client.role)) {
+        client.ws.send(encoded);
+      }
+    }
+  }
+
+  wss.on('connection', (ws, req) => {
+    const url = new URL(req.url || '/ws', `http://${req.headers.host || 'localhost'}`);
+    const username = url.searchParams.get('username') || '';
+    const storeUser = store.getSafeUserByUsername(username);
+    const name = storeUser?.name || url.searchParams.get('name') || username || 'Guest';
+    const role: UserRole = storeUser?.role || 'Users';
+
+    const tracked: TrackedClient = {
+      ws,
+      username,
+      name,
+      role,
+      connectedAt: new Date().toISOString(),
+    };
+    clients.add(tracked);
+
+    const { backorders, ...restSnapshot } = store.getSnapshot();
+    const initMsg: ServerWsMessage = {
+      type: 'snapshot',
+      payload: {
+        ...restSnapshot,
+        ...(canViewBackorderRecords(role) ? { backorders } : {}),
+        onlineUsers: getOnlineUsers(),
+      },
+    };
+    ws.send(JSON.stringify(initMsg));
+
+    broadcast({ type: 'presence:updated', payload: getOnlineUsers() });
+
+    ws.on('close', () => {
+      clients.delete(tracked);
+      broadcast({ type: 'presence:updated', payload: getOnlineUsers() });
+    });
+
+    ws.on('error', () => {
+      clients.delete(tracked);
+    });
+  });
+
+  function getActor(req: express.Request): { username: string; role: UserRole } | null {
+    const username = String(req.header('x-username') || '').trim();
+    if (!username) return null;
+    const role = store.getUserRole(username);
+    if (!role) return null;
+    return { username, role };
+  }
+
+  // Health check
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok' });
+  });
+
+  // Auth
+  app.post('/api/auth/login', (req, res) => {
+    const { username, password } = req.body || {};
+    const result = store.authenticate(username, password);
+    if (!result.success) {
+      res.status(401).json(result);
+      return;
+    }
+    res.json(result);
+  });
+
+  app.post('/api/auth/logout', (_req, res) => {
+    res.json({ success: true, onlineUsers: getOnlineUsers() });
+  });
+
+  // Initial sync / snapshot
+  app.get('/api/sync', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    if (
+      req.query.fresh === '1' &&
+      serviceAccountProvider.getPublicStatus().configured &&
+      store.getSheetsConfig()?.autoSyncEnabled
+    ) {
+      await runServerSheetsPullCycle(actor.username, false);
+    }
+    const { backorders, ...restSnap } = store.getSnapshot();
+    const payload: Record<string, unknown> = {
+      success: true,
+      ...restSnap,
+      serviceAccount: serviceAccountProvider.getPublicStatus(),
+      currentUser: store.getSafeUserByUsername(actor.username),
+      onlineUsers: getOnlineUsers(),
+    };
+    if (canViewBackorderRecords(actor.role)) {
+      payload.backorders = backorders;
+    }
+    if (actor.role === 'Super Admin') {
+      payload.users = store.getUsersForAdmin();
+    }
+    res.json(payload);
+  });
+
+  // Products
+  app.post('/api/products', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({ success: false, message: 'ไม่มีสิทธิ์เพิ่มรายการสินค้า' });
+      return;
+    }
+    const result = store.addProduct(req.body || {}, actor.username);
+    if (!result.success) {
+      res.status(400).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcast({ type: 'products:updated', payload: snap.products });
+    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    queueServerAutoPush(['products'], actor.role);
+    res.json(result);
+  });
+
+  app.put('/api/products/:id', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({ success: false, message: 'ไม่มีสิทธิ์แก้ไขรายการสินค้า' });
+      return;
+    }
+    const result = store.updateProduct(req.params.id, req.body || {}, actor.username);
+    if (!result.success) {
+      res.status(400).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcast({ type: 'products:updated', payload: snap.products });
+    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    queueServerAutoPush(['products'], actor.role);
+    res.json(result);
+  });
+
+  app.delete('/api/products/:id', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({ success: false, message: 'ไม่มีสิทธิ์ลบรายการสินค้า' });
+      return;
+    }
+    const result = store.deleteProduct(req.params.id, actor.username);
+    if (!result.success) {
+      res.status(404).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcast({ type: 'products:updated', payload: snap.products });
+    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    queueServerAutoPush(['products'], actor.role);
+    res.json(result);
+  });
+
+  // Customers
+  app.post('/api/customers', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const result = store.upsertCustomer(req.body || {}, actor.username, false);
+    if (!result.success) {
+      res.status(400).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcast({ type: 'customers:updated', payload: snap.customers });
+    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    queueServerAutoPush(['customers'], actor.role);
+    res.json(result);
+  });
+
+  app.delete('/api/customers/:id', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({ success: false, message: 'ไม่มีสิทธิ์ลบข้อมูลลูกค้า' });
+      return;
+    }
+    const result = store.deleteCustomer(req.params.id, actor.username);
+    if (!result.success) {
+      res.status(404).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcast({ type: 'customers:updated', payload: snap.customers });
+    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    queueServerAutoPush(['customers'], actor.role);
+    res.json(result);
+  });
+
+  // Quotations
+  app.get('/api/quotations/next-number', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    res.json({ success: true, quoteNumber: store.getNextQuoteNumber() });
+  });
+
+  app.post('/api/quotations', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const { expectNew, ...quotePayload } = req.body || {};
+    const result = store.saveQuotation(quotePayload, actor.username, {
+      expectNew: Boolean(expectNew),
+    });
+    if (!result.success) {
+      res.status(result.conflict ? 409 : 400).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcast({ type: 'quotations:updated', payload: snap.quotations });
+    broadcast({ type: 'customers:updated', payload: snap.customers });
+    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    queueServerAutoPush(['quotations', 'customers'], actor.role);
+    res.json({
+      success: true,
+      quotation: result.quotation,
+      quotations: snap.quotations,
+      customers: snap.customers,
+    });
+  });
+
+  app.delete('/api/quotations/:quoteNumber', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res
+        .status(403)
+        .json({ success: false, message: 'สิทธิ์ Users ไม่สามารถลบประวัติใบเสนอราคาได้' });
+      return;
+    }
+    const result = store.deleteQuotation(req.params.quoteNumber, actor.username);
+    if (!result.success) {
+      res.status(404).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcast({ type: 'quotations:updated', payload: snap.quotations });
+    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    queueServerAutoPush(['quotations'], actor.role);
+    res.json(result);
+  });
+
+  // Backorders (Super Admin & Admin only)
+  app.post('/api/backorders', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || !canAccessBackorders(actor.role)) {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Super Admin และ Admin เท่านั้นที่ใช้งานรายการค้างส่งได้',
+      });
+      return;
+    }
+    const result = store.saveBackorder(req.body || {}, actor.username);
+    if (!result.success) {
+      res.status(400).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcastToBackorderRoles({ type: 'backorders:updated', payload: snap.backorders });
+    broadcastToBackorderRoles({ type: 'notification:new', payload: snap.notifications[0] });
+    queueServerAutoPush(['backorders'], actor.role);
+    res.json({
+      success: true,
+      backorder: result.backorder,
+      backorders: snap.backorders,
+    });
+  });
+
+  app.delete('/api/backorders/:id', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || !canAccessBackorders(actor.role)) {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Super Admin และ Admin เท่านั้นที่ลบรายการค้างส่งได้',
+      });
+      return;
+    }
+    const result = store.deleteBackorder(req.params.id, actor.username);
+    if (!result.success) {
+      res.status(404).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcastToBackorderRoles({ type: 'backorders:updated', payload: snap.backorders });
+    broadcastToBackorderRoles({ type: 'notification:new', payload: snap.notifications[0] });
+    queueServerAutoPush(['backorders'], actor.role);
+    res.json({ success: true, backorders: snap.backorders });
+  });
+
+  // Users (Super Admin only)
+  app.get('/api/users', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || actor.role !== 'Super Admin') {
+      res.status(403).json({
+        success: false,
+        message: 'ไม่มีสิทธิ์เข้าถึงข้อมูลผู้ใช้งาน (เฉพาะ Super Admin เท่านั้น)',
+      });
+      return;
+    }
+    res.json({ success: true, users: store.getUsersForAdmin() });
+  });
+
+  app.post('/api/users', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || actor.role !== 'Super Admin') {
+      res.status(403).json({
+        success: false,
+        message: 'ไม่มีสิทธิ์จัดการผู้ใช้งาน (เฉพาะ Super Admin เท่านั้น)',
+      });
+      return;
+    }
+    const result = store.saveUser(req.body || {}, actor.username);
+    if (!result.success) {
+      res.status(400).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    queueServerAutoPush(['users'], actor.role);
+    res.json({ success: true, user: result.user, users: store.getUsersForAdmin() });
+  });
+
+  app.delete('/api/users/:id', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || actor.role !== 'Super Admin') {
+      res.status(403).json({
+        success: false,
+        message: 'ไม่มีสิทธิ์ลบบัญชีผู้ใช้งาน (เฉพาะ Super Admin เท่านั้น)',
+      });
+      return;
+    }
+    const result = store.deleteUser(req.params.id, actor.username);
+    if (!result.success) {
+      res.status(400).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    queueServerAutoPush(['users'], actor.role);
+    res.json({ success: true, users: store.getUsersForAdmin() });
+  });
+
+  // Notifications
+  app.post('/api/notifications/read-all', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const notifications = store.markAllNotificationsRead(actor.username);
+    broadcast({ type: 'notifications:updated', payload: notifications });
+    res.json({ success: true, notifications });
+  });
+
+  app.post('/api/notifications/:id/read', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const notifications = store.markNotificationRead(req.params.id, actor.username);
+    broadcast({ type: 'notifications:updated', payload: notifications });
+    res.json({ success: true, notifications });
+  });
+
+  app.delete('/api/notifications', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({ success: false, message: 'ไม่มีสิทธิ์ล้างการแจ้งเตือน' });
+      return;
+    }
+    const notifications = store.clearNotifications();
+    broadcast({ type: 'notifications:updated', payload: notifications });
+    res.json({ success: true, notifications });
+  });
+
+  // CSV Price List Import
+  app.post('/api/products/import-csv', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({
+        success: false,
+        message: 'ไม่มีสิทธิ์นำเข้าไฟล์รายการสินค้า',
+      });
+      return;
+    }
+    const { csvText, useBundled } = req.body || {};
+    const result = useBundled
+      ? store.importBundledCsvProducts(actor.username)
+      : store.importProductsFromCsv(String(csvText || ''), actor.username);
+    if (!result.success) {
+      res.status(400).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcast({ type: 'products:updated', payload: snap.products });
+    broadcast({ type: 'notification:new', payload: result.notification });
+    queueServerAutoPush(['products'], actor.role);
+    res.json({
+      success: true,
+      count: result.count,
+      products: snap.products,
+    });
+  });
+
+  // Helper to extract client Bearer token (never persisted to disk) or use server Service Account
+  function getBearerToken(req: express.Request): string | null {
+    const authHeader = String(req.header('authorization') || '');
+    if (!authHeader.startsWith('Bearer ')) return null;
+    const token = authHeader.slice(7).trim();
+    return token || null;
+  }
+
+  async function resolveSheetsToken(req?: express.Request): Promise<{
+    token: string | null;
+    fromServiceAccount: boolean;
+  }> {
+    if (serviceAccountProvider.getPublicStatus().configured) {
+      const saToken = await serviceAccountProvider.getAccessToken();
+      if (saToken) {
+        return { token: saToken, fromServiceAccount: true };
+      }
+    }
+    const bearer = req ? getBearerToken(req) : null;
+    return { token: bearer, fromServiceAccount: false };
+  }
+
+  function filterAllowedTargetsForRole(
+    requestedTargets: SyncTargetKey[],
+    role: UserRole
+  ): SyncTargetKey[] {
+    return requestedTargets.filter((target) => {
+      if (target === 'users') return role === 'Super Admin';
+      if (target === 'products' || target === 'backorders') {
+        return role === 'Super Admin' || role === 'Admin';
+      }
+      return target === 'customers' || target === 'quotations';
+    });
+  }
+
+  function queueServerAutoPush(targets: SyncTargetKey[], actorRole: UserRole) {
+    if (!serviceAccountProvider.getPublicStatus().configured) return;
+    const config = store.getSheetsConfig();
+    if (!config || !config.autoSyncEnabled) return;
+    const allowedTargets = filterAllowedTargetsForRole(targets, actorRole);
+    if (allowedTargets.length === 0) return;
+
+    serverPushChain = serverPushChain
+      .then(async () => {
+        const latestConfig = store.getSheetsConfig();
+        if (!latestConfig || !latestConfig.autoSyncEnabled) return;
+        const token = await serviceAccountProvider.getAccessToken();
+        if (!token) return;
+        const snap = store.getSnapshot();
+        const pushRes = await pushDataToSpreadsheet(
+          latestConfig,
+          token,
+          {
+            products: snap.products,
+            customers: snap.customers,
+            quotations: snap.quotations,
+            backorders: snap.backorders,
+            users: store.getUsersForAdmin(),
+          },
+          allowedTargets,
+          actorRole === 'Super Admin'
+        );
+        const saved = store.setSheetsConfig({
+          ...latestConfig,
+          tabMapping: pushRes.tabMapping,
+          availableTabs: pushRes.availableTabs,
+          lastSyncedAt: pushRes.syncedAt,
+          lastSyncDirection: 'app-to-sheets',
+          lastSyncSummary: pushRes.summary,
+          lastError: null,
+        });
+        broadcast({ type: 'sheets:status', payload: saved });
+      })
+      .catch((err) => {
+        if (err instanceof SheetsApiError && err.status === 401) {
+          serviceAccountProvider.invalidate();
+        }
+        const latestConfig = store.getSheetsConfig();
+        if (latestConfig) {
+          const saved = store.setSheetsConfig({
+            ...latestConfig,
+            lastError: sanitizeSheetsErrorMessage(err),
+          });
+          broadcast({ type: 'sheets:status', payload: saved });
+        }
+      });
+  }
+
+  async function runServerSheetsPullCycle(actorLabel = 'System Auto-Sync', forceApply = false) {
+    if (serverPullInFlight) return null;
+    if (!serviceAccountProvider.getPublicStatus().configured) return null;
+    const config = store.getSheetsConfig();
+    if (!config || (!forceApply && !config.autoSyncEnabled)) return null;
+
+    serverPullInFlight = true;
+    try {
+      const token = await serviceAccountProvider.getAccessToken();
+      if (!token) return null;
+      const snap = store.getSnapshot();
+      const pullRes = await pullDataFromSpreadsheet(
+        config,
+        token,
+        {
+          products: snap.products,
+          customers: snap.customers,
+          quotations: snap.quotations,
+          backorders: snap.backorders,
+          users: store.getUsersForAdmin(),
+        },
+        true,
+        forceApply
+      );
+
+      if (pullRes.changed) {
+        const applied = store.applySheetsPull({
+          products: pullRes.products,
+          customers: pullRes.customers,
+          quotations: pullRes.quotations,
+          backorders: pullRes.backorders,
+          users: pullRes.users,
+          summary: pullRes.summary,
+          actorUsername: actorLabel,
+        });
+        const nextSnap = store.getSnapshot();
+        if (applied.productsUpdated) {
+          broadcast({ type: 'products:updated', payload: nextSnap.products });
+        }
+        if (applied.customersUpdated) {
+          broadcast({ type: 'customers:updated', payload: nextSnap.customers });
+        }
+        if (applied.quotationsUpdated) {
+          broadcast({ type: 'quotations:updated', payload: nextSnap.quotations });
+        }
+        if (applied.backordersUpdated) {
+          broadcastToBackorderRoles({
+            type: 'backorders:updated',
+            payload: nextSnap.backorders,
+          });
+        }
+        if (applied.usersUpdated) {
+          broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+        }
+        broadcast({ type: 'notification:new', payload: applied.notification });
+      }
+
+      const saved = store.setSheetsConfig({
+        ...config,
+        tabMapping: pullRes.tabMapping,
+        availableTabs: pullRes.availableTabs,
+        lastSyncedAt: pullRes.syncedAt,
+        lastSyncDirection: pullRes.changed ? 'sheets-to-app' : config.lastSyncDirection,
+        lastSyncSummary: pullRes.changed ? pullRes.summary : config.lastSyncSummary,
+        lastError: null,
+      });
+      broadcast({ type: 'sheets:status', payload: saved });
+      return pullRes;
+    } catch (err) {
+      if (err instanceof SheetsApiError && err.status === 401) {
+        serviceAccountProvider.invalidate();
+      }
+      const latestConfig = store.getSheetsConfig();
+      if (latestConfig) {
+        const saved = store.setSheetsConfig({
+          ...latestConfig,
+          lastError: sanitizeSheetsErrorMessage(err),
+        });
+        broadcast({ type: 'sheets:status', payload: saved });
+      }
+      return null;
+    } finally {
+      serverPullInFlight = false;
+    }
+  }
+
+  function handleSheetsError(res: express.Response, err: unknown) {
+    if (err instanceof SheetsApiError) {
+      res.status(err.status).json({
+        success: false,
+        message: sanitizeSheetsErrorMessage(err),
+        needsGoogleAuth: err.needsGoogleAuth,
+      });
+      return;
+    }
+    res.status(500).json({
+      success: false,
+      message: sanitizeSheetsErrorMessage(
+        err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการเชื่อมต่อ Google Sheets'
+      ),
+    });
+  }
+
+  // Google Sheets Sync API
+  app.get('/api/sheets/status', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    res.json({
+      success: true,
+      sheetsConfig: store.getSheetsConfig(),
+      serviceAccount: serviceAccountProvider.getPublicStatus(),
+    });
+  });
+
+  app.post('/api/sheets/inspect', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่ตั้งค่า Google Sheets ได้',
+      });
+      return;
+    }
+    let token: string | null = null;
+    try {
+      ({ token } = await resolveSheetsToken(req));
+    } catch (err) {
+      handleSheetsError(res, err);
+      return;
+    }
+    if (!token) {
+      res.status(401).json({
+        success: false,
+        message: 'กรุณากด Sign in with Google ก่อนเชื่อมต่อสเปรดชีต',
+        needsGoogleAuth: true,
+      });
+      return;
+    }
+    try {
+      const info = await inspectSpreadsheet(
+        String(req.body?.spreadsheetInput || ''),
+        token
+      );
+      res.json({ success: true, ...info });
+    } catch (err) {
+      handleSheetsError(res, err);
+    }
+  });
+
+  app.post('/api/sheets/create', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่สร้าง Google Sheet ได้',
+      });
+      return;
+    }
+    let token: string | null = null;
+    try {
+      ({ token } = await resolveSheetsToken(req));
+    } catch (err) {
+      handleSheetsError(res, err);
+      return;
+    }
+    if (!token) {
+      res.status(401).json({
+        success: false,
+        message: 'กรุณากด Sign in with Google ก่อนสร้างสเปรดชีต',
+        needsGoogleAuth: true,
+      });
+      return;
+    }
+    try {
+      const snap = store.getSnapshot();
+      const rawUsers = store.getUsersForAdmin();
+      const { config, summary } = await createNewSpreadsheetWithData(
+        String(req.body?.title || 'SSK Price List & Quotation Database'),
+        token,
+        {
+          products: snap.products,
+          customers: snap.customers,
+          quotations: snap.quotations,
+          backorders: snap.backorders,
+          users: rawUsers,
+        },
+        actor.role === 'Super Admin'
+      );
+      const saved = store.setSheetsConfig(config);
+      const notif = store.addNotification({
+        category: 'system',
+        action: 'created',
+        title: 'เชื่อมต่อ Google Sheets สำเร็จ',
+        message: `${actor.username}: ${summary}`,
+        actor: actor.username,
+      });
+      broadcast({ type: 'sheets:status', payload: saved });
+      broadcast({ type: 'notification:new', payload: notif });
+      res.json({ success: true, sheetsConfig: saved });
+    } catch (err) {
+      handleSheetsError(res, err);
+    }
+  });
+
+  app.post('/api/sheets/connect', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่เชื่อมต่อ Google Sheet ได้',
+      });
+      return;
+    }
+    let token: string | null = null;
+    try {
+      ({ token } = await resolveSheetsToken(req));
+    } catch (err) {
+      handleSheetsError(res, err);
+      return;
+    }
+    if (!token) {
+      res.status(401).json({
+        success: false,
+        message: 'กรุณากด Sign in with Google ก่อนเชื่อมต่อสเปรดชีต',
+        needsGoogleAuth: true,
+      });
+      return;
+    }
+    try {
+      const { spreadsheetInput, tabMapping, autoSyncEnabled = true, initialDirection = 'pull' } =
+        req.body || {};
+      const info = await inspectSpreadsheet(String(spreadsheetInput || ''), token);
+      const resolvedMapping: SheetsTabMapping = {
+        products: tabMapping?.products || info.suggestedMapping.products,
+        quotations: tabMapping?.quotations || info.suggestedMapping.quotations,
+        customers: tabMapping?.customers || info.suggestedMapping.customers,
+        backorders: tabMapping?.backorders || info.suggestedMapping.backorders,
+        users: tabMapping?.users || info.suggestedMapping.users,
+      };
+
+      const config: SheetsSyncConfig = {
+        spreadsheetId: info.spreadsheetId,
+        spreadsheetTitle: info.spreadsheetTitle,
+        spreadsheetUrl: info.spreadsheetUrl,
+        tabMapping: resolvedMapping,
+        availableTabs: info.availableTabs,
+        autoSyncEnabled: Boolean(autoSyncEnabled),
+        lastSyncedAt: null,
+        lastSyncDirection: null,
+        lastSyncSummary: null,
+        lastError: null,
+      };
+
+      if (initialDirection === 'push') {
+        const snap = store.getSnapshot();
+        const pushRes = await pushDataToSpreadsheet(
+          config,
+          token,
+          {
+            products: snap.products,
+            customers: snap.customers,
+            quotations: snap.quotations,
+            backorders: snap.backorders,
+            users: store.getUsersForAdmin(),
+          },
+          actor.role === 'Super Admin'
+            ? ['products', 'customers', 'quotations', 'backorders', 'users']
+            : ['products', 'customers', 'quotations', 'backorders'],
+          actor.role === 'Super Admin'
+        );
+        config.tabMapping = pushRes.tabMapping;
+        config.availableTabs = pushRes.availableTabs;
+        config.lastSyncedAt = pushRes.syncedAt;
+        config.lastSyncDirection = 'app-to-sheets';
+        config.lastSyncSummary = pushRes.summary;
+        const notif = store.addNotification({
+          category: 'system',
+          action: 'updated',
+          title: 'เชื่อมต่อและส่งข้อมูลไป Google Sheets สำเร็จ',
+          message: `${actor.username}: ${pushRes.summary}`,
+          actor: actor.username,
+        });
+        broadcast({ type: 'notification:new', payload: notif });
+      } else {
+        const snap = store.getSnapshot();
+        const pullRes = await pullDataFromSpreadsheet(
+          config,
+          token,
+          {
+            products: snap.products,
+            customers: snap.customers,
+            quotations: snap.quotations,
+            backorders: snap.backorders,
+            users: store.getUsersForAdmin(),
+          },
+          actor.role === 'Super Admin',
+          true
+        );
+        config.tabMapping = pullRes.tabMapping;
+        config.availableTabs = pullRes.availableTabs;
+        config.lastSyncedAt = pullRes.syncedAt;
+        config.lastSyncDirection = 'sheets-to-app';
+        config.lastSyncSummary = pullRes.summary;
+        const applied = store.applySheetsPull({
+          products: pullRes.products,
+          customers: pullRes.customers,
+          quotations: pullRes.quotations,
+          backorders: pullRes.backorders,
+          users: pullRes.users,
+          summary: pullRes.summary,
+          actorUsername: actor.username,
+        });
+        const nextSnap = store.getSnapshot();
+        if (applied.productsUpdated) {
+          broadcast({ type: 'products:updated', payload: nextSnap.products });
+        }
+        if (applied.customersUpdated) {
+          broadcast({ type: 'customers:updated', payload: nextSnap.customers });
+        }
+        if (applied.quotationsUpdated) {
+          broadcast({ type: 'quotations:updated', payload: nextSnap.quotations });
+        }
+        if (applied.backordersUpdated) {
+          broadcastToBackorderRoles({
+            type: 'backorders:updated',
+            payload: nextSnap.backorders,
+          });
+        }
+        if (applied.usersUpdated) {
+          broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+        }
+        broadcast({ type: 'notification:new', payload: applied.notification });
+      }
+
+      const saved = store.setSheetsConfig(config);
+      broadcast({ type: 'sheets:status', payload: saved });
+      res.json({ success: true, sheetsConfig: saved });
+    } catch (err) {
+      handleSheetsError(res, err);
+    }
+  });
+
+  app.post('/api/sheets/settings', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({
+        success: false,
+        message: 'ไม่มีสิทธิ์เปลี่ยนการตั้งค่า Google Sheets',
+      });
+      return;
+    }
+    const existing = store.getSheetsConfig();
+    if (!existing) {
+      res.status(404).json({
+        success: false,
+        message: 'ยังไม่ได้เชื่อมต่อ Google Sheet',
+      });
+      return;
+    }
+    const updated: SheetsSyncConfig = {
+      ...existing,
+      autoSyncEnabled:
+        typeof req.body?.autoSyncEnabled === 'boolean'
+          ? req.body.autoSyncEnabled
+          : existing.autoSyncEnabled,
+      tabMapping: req.body?.tabMapping
+        ? { ...existing.tabMapping, ...req.body.tabMapping }
+        : existing.tabMapping,
+    };
+    const saved = store.setSheetsConfig(updated);
+    broadcast({ type: 'sheets:status', payload: saved });
+    res.json({ success: true, sheetsConfig: saved });
+  });
+
+  app.delete('/api/sheets/disconnect', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({
+        success: false,
+        message: 'ไม่มีสิทธิ์ยกเลิกการเชื่อมต่อ Google Sheets',
+      });
+      return;
+    }
+    store.setSheetsConfig(null);
+    const notif = store.addNotification({
+      category: 'system',
+      action: 'status',
+      title: 'ตัดการเชื่อมต่อ Google Sheets',
+      message: `${actor.username} ยกเลิกการเชื่อมต่อ Google Sheets อัตโนมัติ`,
+      actor: actor.username,
+    });
+    broadcast({ type: 'sheets:status', payload: null });
+    broadcast({ type: 'notification:new', payload: notif });
+    res.json({ success: true });
+  });
+
+  app.post('/api/sheets/pull', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const config = store.getSheetsConfig();
+    if (!config) {
+      res.status(404).json({
+        success: false,
+        message: 'ยังไม่ได้เชื่อมต่อ Google Sheet',
+      });
+      return;
+    }
+    let token: string | null = null;
+    let fromServiceAccount = false;
+    try {
+      ({ token, fromServiceAccount } = await resolveSheetsToken(req));
+    } catch (err) {
+      handleSheetsError(res, err);
+      return;
+    }
+    if (!token) {
+      res.status(401).json({
+        success: false,
+        message: 'กรุณากด Sign in with Google เพื่อดึงข้อมูลล่าสุด',
+        needsGoogleAuth: true,
+      });
+      return;
+    }
+    try {
+      const snap = store.getSnapshot();
+      const forceApply = Boolean(req.body?.force);
+      const pullRes = await pullDataFromSpreadsheet(
+        config,
+        token,
+        {
+          products: snap.products,
+          customers: snap.customers,
+          quotations: snap.quotations,
+          backorders: snap.backorders,
+          users: store.getUsersForAdmin(),
+        },
+        actor.role === 'Super Admin' || fromServiceAccount,
+        forceApply
+      );
+
+      if (pullRes.changed) {
+        const applied = store.applySheetsPull({
+          products: pullRes.products,
+          customers: pullRes.customers,
+          quotations: pullRes.quotations,
+          backorders: pullRes.backorders,
+          users: pullRes.users,
+          summary: pullRes.summary,
+          actorUsername: actor.username,
+        });
+        const nextSnap = store.getSnapshot();
+        if (applied.productsUpdated) {
+          broadcast({ type: 'products:updated', payload: nextSnap.products });
+        }
+        if (applied.customersUpdated) {
+          broadcast({ type: 'customers:updated', payload: nextSnap.customers });
+        }
+        if (applied.quotationsUpdated) {
+          broadcast({ type: 'quotations:updated', payload: nextSnap.quotations });
+        }
+        if (applied.backordersUpdated) {
+          broadcastToBackorderRoles({
+            type: 'backorders:updated',
+            payload: nextSnap.backorders,
+          });
+        }
+        if (applied.usersUpdated) {
+          broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+        }
+        broadcast({ type: 'notification:new', payload: applied.notification });
+      }
+
+      const nextConfig: SheetsSyncConfig = {
+        ...config,
+        tabMapping: pullRes.tabMapping,
+        availableTabs: pullRes.availableTabs,
+        lastSyncedAt: pullRes.syncedAt,
+        lastSyncDirection: pullRes.changed
+          ? 'sheets-to-app'
+          : config.lastSyncDirection,
+        lastSyncSummary: pullRes.changed
+          ? pullRes.summary
+          : config.lastSyncSummary,
+        lastError: null,
+      };
+      const saved = store.setSheetsConfig(nextConfig);
+      broadcast({ type: 'sheets:status', payload: saved });
+      res.json({
+        success: true,
+        changed: pullRes.changed,
+        summary: pullRes.summary,
+        sheetsConfig: saved,
+      });
+    } catch (err) {
+      const errMsg = sanitizeSheetsErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถดึงข้อมูลจาก Google Sheets ได้'
+      );
+      const saved = store.setSheetsConfig({ ...config, lastError: errMsg });
+      broadcast({ type: 'sheets:status', payload: saved });
+      handleSheetsError(res, err);
+    }
+  });
+
+  app.post('/api/sheets/push', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const config = store.getSheetsConfig();
+    if (!config) {
+      res.status(404).json({
+        success: false,
+        message: 'ยังไม่ได้เชื่อมต่อ Google Sheet',
+      });
+      return;
+    }
+    let token: string | null = null;
+    try {
+      ({ token } = await resolveSheetsToken(req));
+    } catch (err) {
+      handleSheetsError(res, err);
+      return;
+    }
+    if (!token) {
+      res.status(401).json({
+        success: false,
+        message: 'กรุณากด Sign in with Google เพื่ออัปเดต Google Sheets',
+        needsGoogleAuth: true,
+      });
+      return;
+    }
+
+    const requestedTargets: SyncTargetKey[] = Array.isArray(req.body?.targets)
+      ? req.body.targets
+      : ['products', 'customers', 'quotations'];
+
+    // Enforce RBAC per tab
+    const allowedTargets = filterAllowedTargetsForRole(requestedTargets, actor.role);
+
+    if (allowedTargets.length === 0) {
+      res.status(403).json({
+        success: false,
+        message: 'บัญชีของคุณไม่มีสิทธิ์อัปเดตแท็บนี้ใน Google Sheets',
+      });
+      return;
+    }
+
+    try {
+      const snap = store.getSnapshot();
+      const pushRes = await pushDataToSpreadsheet(
+        config,
+        token,
+        {
+          products: snap.products,
+          customers: snap.customers,
+          quotations: snap.quotations,
+          backorders: snap.backorders,
+          users: store.getUsersForAdmin(),
+        },
+        allowedTargets,
+        actor.role === 'Super Admin'
+      );
+
+      const saved = store.setSheetsConfig({
+        ...config,
+        tabMapping: pushRes.tabMapping,
+        availableTabs: pushRes.availableTabs,
+        lastSyncedAt: pushRes.syncedAt,
+        lastSyncDirection: 'app-to-sheets',
+        lastSyncSummary: pushRes.summary,
+        lastError: null,
+      });
+      broadcast({ type: 'sheets:status', payload: saved });
+
+      if (req.body?.notify) {
+        const notif = store.addNotification({
+          category: 'system',
+          action: 'updated',
+          title: 'อัปเดตข้อมูลไป Google Sheets สำเร็จ',
+          message: `${actor.username}: ${pushRes.summary}`,
+          actor: actor.username,
+        });
+        broadcast({ type: 'notification:new', payload: notif });
+      }
+
+      res.json({
+        success: true,
+        summary: pushRes.summary,
+        sheetsConfig: saved,
+      });
+    } catch (err) {
+      const errMsg = sanitizeSheetsErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถส่งข้อมูลไป Google Sheets ได้'
+      );
+      const saved = store.setSheetsConfig({ ...config, lastError: errMsg });
+      broadcast({ type: 'sheets:status', payload: saved });
+      handleSheetsError(res, err);
+    }
+  });
+
+  // Vite or static serving
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: hmrDisabled ? false : { server, path: '/vite-ws' },
+        ws: { server, path: '/vite-ws' },
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api')) {
+        next();
+        return;
+      }
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  async function bootstrapServiceAccountSync() {
+    if (!serviceAccountProvider.getPublicStatus().configured) return;
+    const envSheetId = String(process.env.GOOGLE_SHEETS_SPREADSHEET_ID || '').trim();
+    const existingConfig = store.getSheetsConfig();
+
+    try {
+      const token = await serviceAccountProvider.getAccessToken();
+      if (!token) return;
+
+      if (envSheetId && (!existingConfig || existingConfig.spreadsheetId !== envSheetId)) {
+        const info = await inspectSpreadsheet(envSheetId, token);
+        const preferredTabs: Partial<SheetsTabMapping> = {
+          products: String(process.env.GOOGLE_SHEETS_PRODUCTS_TAB || '').trim() || undefined,
+          quotations: String(process.env.GOOGLE_SHEETS_QUOTATIONS_TAB || '').trim() || undefined,
+          customers: String(process.env.GOOGLE_SHEETS_CUSTOMERS_TAB || '').trim() || undefined,
+          backorders: String(process.env.GOOGLE_SHEETS_BACKORDERS_TAB || '').trim() || undefined,
+          users: String(process.env.GOOGLE_SHEETS_USERS_TAB || '').trim() || undefined,
+        };
+        const tabMapping = resolveTabMapping(info.availableTabs, preferredTabs);
+        store.setSheetsConfig({
+          spreadsheetId: info.spreadsheetId,
+          spreadsheetTitle: info.spreadsheetTitle,
+          spreadsheetUrl: info.spreadsheetUrl,
+          tabMapping,
+          availableTabs: info.availableTabs,
+          autoSyncEnabled: true,
+          lastSyncedAt: null,
+          lastSyncDirection: null,
+          lastSyncSummary: null,
+          lastError: null,
+        });
+        await runServerSheetsPullCycle('System Boot', true);
+      } else if (existingConfig?.autoSyncEnabled) {
+        await runServerSheetsPullCycle('System Boot', false);
+      }
+    } catch (err) {
+      const latestConfig = store.getSheetsConfig();
+      if (latestConfig) {
+        store.setSheetsConfig({
+          ...latestConfig,
+          lastError: sanitizeSheetsErrorMessage(err),
+        });
+      }
+      console.warn('Service Account initial Google Sheets sync skipped:', sanitizeSheetsErrorMessage(err));
+    }
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server listening on http://0.0.0.0:${PORT}`);
+    void bootstrapServiceAccountSync();
+  });
+
+  if (serviceAccountProvider.getPublicStatus().configured) {
+    const syncIntervalMs = Math.max(
+      5000,
+      Number(process.env.GOOGLE_SHEETS_POLL_INTERVAL_MS) || 12000
+    );
+    setInterval(() => {
+      void runServerSheetsPullCycle('System Auto-Sync', false);
+    }, syncIntervalMs);
+  }
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

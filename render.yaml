@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: ssk-quote-app
+    runtime: node
+    plan: free
+    healthCheckPath: /api/health
+    buildCommand: if [ -f package-lock.json ]; then npm ci --include=dev; else npm install --include=dev --no-audit --no-fund; fi && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.18.0
+      - key: GOOGLE_SHEETS_POLL_INTERVAL_MS
+        value: "12000"
+      - key: GOOGLE_SHEETS_SPREADSHEET_ID
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false

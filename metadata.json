@@ -1,0 +1,6 @@
+{
+  "name": "SSK Price List & Quotation",
+  "description": "ระบบรายการสินค้า ใบเสนอราคา และฐานข้อมูลลูกค้าแบบเรียลไทม์ รองรับทุกหน้าจอและโหมดมืด",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

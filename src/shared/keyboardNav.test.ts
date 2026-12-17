@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  clampIndex,
+  isImeComposingEvent,
+  moveListIndex,
+  shouldAllowHorizontalCellJump,
+} from './keyboardNav.ts';
+
+test('clampIndex clamps out-of-range indices and returns -1 on empty lists', () => {
+  assert.equal(clampIndex(0, 0), -1);
+  assert.equal(clampIndex(-3, 5), 0);
+  assert.equal(clampIndex(2, 5), 2);
+  assert.equal(clampIndex(9, 5), 4);
+});
+
+test('moveListIndex steps up and down safely across list items', () => {
+  assert.equal(moveListIndex(-1, 1, 4), 0);
+  assert.equal(moveListIndex(-1, -1, 4), 3);
+  assert.equal(moveListIndex(0, 1, 4), 1);
+  assert.equal(moveListIndex(3, 1, 4), 3);
+  assert.equal(moveListIndex(0, -1, 4), 0);
+  assert.equal(moveListIndex(2, -1, 4), 1);
+  assert.equal(moveListIndex(0, 1, 0), -1);
+});
+
+test('isImeComposingEvent detects native and synthetic IME composition', () => {
+  assert.equal(isImeComposingEvent({ isComposing: true }), true);
+  assert.equal(isImeComposingEvent({ keyCode: 229 }), true);
+  assert.equal(isImeComposingEvent({ nativeEvent: { isComposing: true } }), true);
+  assert.equal(isImeComposingEvent({ isComposing: false, keyCode: 13 }), false);
+});
+
+test('shouldAllowHorizontalCellJump allows full selection and edge carets while preserving mid-text editing', () => {
+  const prevHtmlElement = globalThis.HTMLElement;
+  const prevHtmlInput = globalThis.HTMLInputElement;
+  const prevHtmlTextArea = globalThis.HTMLTextAreaElement;
+  const prevHtmlSelect = globalThis.HTMLSelectElement;
+
+  class MockHTMLElement extends EventTarget {}
+  class MockHTMLInputElement extends MockHTMLElement {
+    type = 'text';
+    value = '';
+    selectionStart: number | null = 0;
+    selectionEnd: number | null = 0;
+  }
+  class MockHTMLTextAreaElement extends MockHTMLElement {}
+  class MockHTMLSelectElement extends MockHTMLElement {}
+
+  Object.assign(globalThis, {
+    HTMLElement: MockHTMLElement,
+    HTMLInputElement: MockHTMLInputElement,
+    HTMLTextAreaElement: MockHTMLTextAreaElement,
+    HTMLSelectElement: MockHTMLSelectElement,
+  });
+
+  try {
+    const input = new MockHTMLInputElement();
+    input.value = '123';
+    // Full selection (focus select)
+    input.selectionStart = 0;
+    input.selectionEnd = 3;
+    assert.equal(shouldAllowHorizontalCellJump(input, 'right'), true);
+    assert.equal(shouldAllowHorizontalCellJump(input, 'left'), true);
+
+    // Caret in the middle of text
+    input.selectionStart = 1;
+    input.selectionEnd = 1;
+    assert.equal(shouldAllowHorizontalCellJump(input, 'right'), false);
+    assert.equal(shouldAllowHorizontalCellJump(input, 'left'), false);
+
+    // Caret at edges
+    input.selectionStart = 0;
+    input.selectionEnd = 0;
+    assert.equal(shouldAllowHorizontalCellJump(input, 'left'), true);
+    assert.equal(shouldAllowHorizontalCellJump(input, 'right'), false);
+
+    input.selectionStart = 3;
+    input.selectionEnd = 3;
+    assert.equal(shouldAllowHorizontalCellJump(input, 'right'), true);
+    assert.equal(shouldAllowHorizontalCellJump(input, 'left'), false);
+
+    const checkbox = new MockHTMLInputElement();
+    checkbox.type = 'checkbox';
+    assert.equal(shouldAllowHorizontalCellJump(checkbox, 'right'), true);
+  } finally {
+    Object.assign(globalThis, {
+      HTMLElement: prevHtmlElement,
+      HTMLInputElement: prevHtmlInput,
+      HTMLTextAreaElement: prevHtmlTextArea,
+      HTMLSelectElement: prevHtmlSelect,
+    });
+  }
+});

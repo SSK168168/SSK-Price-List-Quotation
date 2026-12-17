@@ -1,0 +1,514 @@
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Clock,
+  Eye,
+  FileImage,
+  FileText,
+  Pencil,
+  Printer,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
+import {
+  buildQuotationExportTitle,
+  printWithQuotationTitle,
+} from '../shared/exportImage';
+import { isImeComposingEvent, moveListIndex } from '../shared/keyboardNav';
+import { formatPrice } from '../shared/quotationMath';
+import { sortQuotationsForHistory } from '../shared/quotationSort';
+import type { QuotationRecord, UserRole } from '../shared/types';
+import { QuotationA4Sheet } from './QuotationA4Sheet';
+import { ResponsiveA4Preview } from './ResponsiveA4Preview';
+import { SaveImageModal } from './SaveImageModal';
+import { SwipeableRow } from './SwipeableRow';
+
+interface HistoryPageProps {
+  quotations: QuotationRecord[];
+  userRole: UserRole;
+  onEditQuotation: (record: QuotationRecord) => void;
+  onDeleteQuotation: (record: QuotationRecord) => void;
+  onAlert?: (
+    title: string,
+    message: string,
+    variant?: 'info' | 'success' | 'warning' | 'error'
+  ) => void;
+}
+
+export const HistoryPage: React.FC<HistoryPageProps> = ({
+  quotations,
+  userRole,
+  onEditQuotation,
+  onDeleteQuotation,
+  onAlert,
+}) => {
+  const { t, lang } = useLanguage();
+  const [searchQuery, setSearchQuery] = useState('');
+  const [previewRecord, setPreviewRecord] = useState<QuotationRecord | null>(null);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
+  const exportRef = useRef<HTMLDivElement | null>(null);
+  const canDelete = userRole === 'Super Admin' || userRole === 'Admin';
+
+  const sortedQuotations = useMemo(
+    () => sortQuotationsForHistory(quotations, 'newest'),
+    [quotations]
+  );
+
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
+  const filtered = useMemo(() => {
+    const kw = deferredSearchQuery.toLowerCase().trim();
+    if (!kw) return sortedQuotations;
+    return sortedQuotations.filter(
+      (q) =>
+        q.quoteNumber.toLowerCase().includes(kw) ||
+        q.customerName.toLowerCase().includes(kw) ||
+        q.customerId.toLowerCase().includes(kw) ||
+        (q.salesContact || '').toLowerCase().includes(kw)
+    );
+  }, [sortedQuotations, deferredSearchQuery]);
+
+  useEffect(() => {
+    if (!previewRecord) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isImeComposingEvent(e)) return;
+      if (exportModalOpen) return;
+      if (document.querySelector('[aria-labelledby="dialog-title"]')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPreviewRecord(null);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (filtered.length <= 1) return;
+        const idx = filtered.findIndex(
+          (q) => q.quoteNumber === previewRecord.quoteNumber
+        );
+        if (idx < 0) return;
+        e.preventDefault();
+        const nextIdx = moveListIndex(
+          idx,
+          e.key === 'ArrowRight' ? 1 : -1,
+          filtered.length
+        );
+        if (nextIdx >= 0 && filtered[nextIdx]) {
+          setPreviewRecord(filtered[nextIdx]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewRecord, filtered, exportModalOpen]);
+
+  const focusRow = (index: number) => {
+    const target = rowRefs.current[index];
+    if (target) {
+      target.focus();
+      target.scrollIntoView({ block: 'nearest' });
+    }
+  };
+
+
+  return (
+    <div className="space-y-4 md:space-y-0 md:flex md:flex-col md:gap-4 md:flex-1 md:min-h-0 print:block print:space-y-0">
+      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 print:hidden">
+        <div>
+          <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
+            {t('ประวัติใบเสนอราคา', 'Quotation History')}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+            {t(
+              `ทั้งหมด ${filtered.length} ฉบับ`,
+              `${filtered.length} quotations`
+            )}
+          </p>
+        </div>
+      </div>
+
+      {/* Search Bar */}
+      <div className="shrink-0 bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl p-4 print:hidden">
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (isImeComposingEvent(e)) return;
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                if (searchQuery) setSearchQuery('');
+                else e.currentTarget.blur();
+              } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+                if (filtered.length > 0) {
+                  e.preventDefault();
+                  focusRow(0);
+                }
+              }
+            }}
+            placeholder={t(
+              'ค้นหาเลขที่ใบเสนอราคา, รหัสลูกค้า หรือชื่อร้าน...',
+              'Search by quotation number, customer code, or name...'
+            )}
+            className="w-full min-h-[44px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-10 pr-4 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-[#16325C] dark:focus:border-sky-500"
+          />
+        </div>
+      </div>
+
+      {/* History List */}
+      <div className="md:flex-1 md:min-h-[260px] md:flex md:flex-col bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden print:hidden">
+        {filtered.length === 0 ? (
+          <div className="py-16 text-center space-y-2">
+            <Clock className="w-9 h-9 text-slate-300 dark:text-slate-700 mx-auto" />
+            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              {t('ไม่พบประวัติใบเสนอราคา', 'No quotation history found')}
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Desktop / Tablet Table */}
+            <div className="hidden md:block flex-1 min-h-0 overflow-auto">
+              <table className="w-full text-center border-collapse text-xs sm:text-sm">
+                <thead className="sticky top-0 z-10">
+                  <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <th className="p-3.5">{t('เลขที่ใบเสนอราคา', 'Quotation No.')}</th>
+                    <th className="p-3.5">{t('วันที่', 'Date')}</th>
+                    <th className="p-3.5">{t('ชื่อร้าน / ลูกค้า', 'Customer Name')}</th>
+                    <th className="p-3.5">{t('ผู้ติดต่อ', 'Contact Person')}</th>
+                    <th className="p-3.5">{t('ยอดสุทธิ (บาท)', 'Grand Total (THB)')}</th>
+                    <th className="p-3.5">{t('ภาษี', 'VAT')}</th>
+                    <th className="p-3.5">{t('จัดการ', 'Actions')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filtered.map((q, rowIdx) => (
+                    <tr
+                      key={q.quoteNumber}
+                      ref={(el) => {
+                        rowRefs.current[rowIdx] = el;
+                      }}
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (isImeComposingEvent(e)) return;
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          if (rowIdx < filtered.length - 1) focusRow(rowIdx + 1);
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          if (rowIdx === 0) searchInputRef.current?.focus();
+                          else focusRow(rowIdx - 1);
+                        } else if (e.key === 'Enter') {
+                          e.preventDefault();
+                          setPreviewRecord(q);
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          searchInputRef.current?.focus();
+                        }
+                      }}
+                      className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400"
+                    >
+                      <td className="p-3.5 font-mono-nums font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                        {q.quoteNumber}
+                      </td>
+                      <td className="p-3.5 text-slate-600 dark:text-slate-400 whitespace-nowrap tabular-nums">
+                        {q.date}
+                      </td>
+                      <td className="p-3.5 font-medium text-slate-900 dark:text-slate-100">
+                        {q.customerName}
+                      </td>
+                      <td className="p-3.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {q.salesContact?.trim() || '-'}
+                      </td>
+                      <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                        {formatPrice(q.grandTotal)}
+                      </td>
+                      <td className="p-3.5 whitespace-nowrap">
+                        <span
+                          className={`text-xs font-semibold ${
+                            q.includeVat
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {q.includeVat ? 'VAT 7%' : t('ไม่คิด VAT', 'No VAT')}
+                        </span>
+                      </td>
+                      <td className="p-3.5 whitespace-nowrap">
+                        <div className="inline-flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewRecord(q)}
+                            aria-label={t(`ดูรายละเอียด ${q.quoteNumber}`, `View ${q.quoteNumber}`)}
+                            className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onEditQuotation(q)}
+                            aria-label={t(
+                              `แก้ไขใบเสนอราคา ${q.quoteNumber}`,
+                              `Edit quotation ${q.quoteNumber}`
+                            )}
+                            className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-[#16325C] dark:text-sky-400 hover:bg-slate-200 dark:hover:bg-slate-700"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteQuotation(q)}
+                              aria-label={t(
+                                `ลบใบเสนอราคา ${q.quoteNumber}`,
+                                `Delete quotation ${q.quoteNumber}`
+                              )}
+                              className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/60"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800">
+              {filtered.map((q) => (
+                <SwipeableRow
+                  key={q.quoteNumber}
+                  actions={[
+                    {
+                      label: t('ดู', 'View'),
+                      icon: <Eye className="w-4 h-4" />,
+                      tone: 'neutral',
+                      onClick: () => setPreviewRecord(q),
+                    },
+                    {
+                      label: t('แก้ไข', 'Edit'),
+                      icon: <Pencil className="w-4 h-4" />,
+                      tone: 'primary',
+                      onClick: () => onEditQuotation(q),
+                    },
+                    ...(canDelete
+                      ? [
+                          {
+                            label: t('ลบ', 'Delete'),
+                            icon: <Trash2 className="w-4 h-4" />,
+                            tone: 'danger' as const,
+                            onClick: () => onDeleteQuotation(q),
+                          },
+                        ]
+                      : []),
+                  ]}
+                >
+                  <div className="p-4 space-y-2 bg-white dark:bg-[#111A29]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-nums text-sm font-bold text-[#16325C] dark:text-sky-400">
+                        {q.quoteNumber}
+                      </span>
+                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                        {formatPrice(q.grandTotal)} ฿
+                      </span>
+                    </div>
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {q.customerName}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      <span>{q.date}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{t(`${q.items.length} รายการ`, `${q.items.length} items`)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{q.includeVat ? 'VAT 7%' : t('ไม่คิด VAT', 'No VAT')}</span>
+                      {q.salesContact?.trim() && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-[#16325C] dark:text-sky-400 font-medium">
+                            {t('ผู้ติดต่อ :', 'Contact :')} {q.salesContact.trim()}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 pt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewRecord(q)}
+                        className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>{t('ดูรายละเอียด', 'View')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEditQuotation(q)}
+                        className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-[#16325C] dark:text-sky-300"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>{t('แก้ไข', 'Edit')}</span>
+                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteQuotation(q)}
+                          className="min-h-[42px] min-w-[56px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg text-xs font-medium bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{t('ลบ', 'Delete')}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </SwipeableRow>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* History Preview Modal */}
+      {previewRecord && (
+        <>
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4 print:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t(
+              `รายละเอียดใบเสนอราคา ${previewRecord.quoteNumber}`,
+              `Quotation ${previewRecord.quoteNumber} Preview`
+            )}
+          >
+            <div className="bg-slate-100 dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+              <div className="px-4 py-3 bg-white dark:bg-[#111A29] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate min-w-0">
+                  {t('ใบเสนอราคา', 'Quotation')} ({previewRecord.quoteNumber})
+                </h3>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setExportModalOpen(true)}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+                  >
+                    <FileImage className="w-3.5 h-3.5" />
+                    <span>{t('บันทึกรูปภาพ', 'Save Image')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printWithQuotationTitle(previewRecord.quoteNumber, previewRecord.customerName)
+                    }
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{t('พิมพ์ / PDF', 'Print / PDF')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rec = previewRecord;
+                      setPreviewRecord(null);
+                      onEditQuotation(rec);
+                    }}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white"
+                  >
+                    {t('แก้ไขใบนี้', 'Edit Quote')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewRecord(null)}
+                    aria-label={t('ปิดรายละเอียดประวัติ', 'Close preview')}
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 overflow-y-auto scroll-touch p-3 sm:p-6 safe-bottom">
+                <ResponsiveA4Preview>
+                  <QuotationA4Sheet
+                    quoteNumber={previewRecord.quoteNumber}
+                    date={previewRecord.date}
+                    customerId={previewRecord.customerId}
+                    customerName={previewRecord.customerName}
+                    customerAddress={previewRecord.customerAddress}
+                    customerTaxId={previewRecord.customerTaxId}
+                    customerContact={previewRecord.customerContact}
+                    customerShipping={previewRecord.customerShipping}
+                    validDays={previewRecord.validDays}
+                    paymentTerm={previewRecord.paymentTerm}
+                    note={previewRecord.note}
+                    salesContact={previewRecord.salesContact}
+                    includeVat={previewRecord.includeVat}
+                    items={previewRecord.items}
+                    lang={lang}
+                  />
+                </ResponsiveA4Preview>
+              </div>
+            </div>
+          </div>
+
+          <div className="hidden print:block">
+            <QuotationA4Sheet
+              id="a4-print-root"
+              quoteNumber={previewRecord.quoteNumber}
+              date={previewRecord.date}
+              customerId={previewRecord.customerId}
+              customerName={previewRecord.customerName}
+              customerAddress={previewRecord.customerAddress}
+              customerTaxId={previewRecord.customerTaxId}
+              customerContact={previewRecord.customerContact}
+              customerShipping={previewRecord.customerShipping}
+              validDays={previewRecord.validDays}
+              paymentTerm={previewRecord.paymentTerm}
+              note={previewRecord.note}
+              salesContact={previewRecord.salesContact}
+              includeVat={previewRecord.includeVat}
+              items={previewRecord.items}
+              lang={lang}
+            />
+          </div>
+
+          <div className="fixed -left-[9999px] top-0 pointer-events-none print:hidden">
+            <div ref={exportRef}>
+              <QuotationA4Sheet
+                quoteNumber={previewRecord.quoteNumber}
+                date={previewRecord.date}
+                customerId={previewRecord.customerId}
+                customerName={previewRecord.customerName}
+                customerAddress={previewRecord.customerAddress}
+                customerTaxId={previewRecord.customerTaxId}
+                customerContact={previewRecord.customerContact}
+                customerShipping={previewRecord.customerShipping}
+                validDays={previewRecord.validDays}
+                paymentTerm={previewRecord.paymentTerm}
+                note={previewRecord.note}
+                salesContact={previewRecord.salesContact}
+                includeVat={previewRecord.includeVat}
+                items={previewRecord.items}
+                lang={lang}
+              />
+            </div>
+          </div>
+
+          <SaveImageModal
+            open={exportModalOpen}
+            defaultFilename={buildQuotationExportTitle(
+              previewRecord.quoteNumber,
+              previewRecord.customerName,
+              'QT'
+            )}
+            exportElementRef={exportRef}
+            onClose={() => setExportModalOpen(false)}
+            onAlert={(title, message, variant) => onAlert?.(title, message, variant)}
+          />
+        </>
+      )}
+    </div>
+  );
+};

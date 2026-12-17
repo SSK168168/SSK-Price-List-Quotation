@@ -1,0 +1,69 @@
+import React, { useState } from 'react';
+import { RotateCcw, X } from 'lucide-react';
+import { UndoToastItem } from '../shared/undoHelpers';
+
+interface UndoToastStackProps {
+  toasts: UndoToastItem[];
+  onDismiss: (id: string) => void;
+}
+
+export const UndoToastStack: React.FC<UndoToastStackProps> = ({ toasts, onDismiss }) => {
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  if (!toasts.length) return null;
+
+  return (
+    <div
+      className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-[85] flex flex-col gap-2 w-[min(92vw,520px)] pointer-events-none no-print"
+      aria-live="polite"
+      aria-atomic="false"
+    >
+      {toasts.map((toast) => {
+        const isBusy = busyId === toast.id;
+        return (
+          <div
+            key={toast.id}
+            role="status"
+            className="pointer-events-auto relative overflow-hidden rounded-xl bg-slate-900 dark:bg-slate-800 text-white shadow-xl border border-slate-700/80 px-3.5 py-2.5 flex items-center gap-3 animate-toast-enter"
+          >
+            <div className="flex-1 min-w-0">
+              <p className="text-xs sm:text-[13px] font-medium text-slate-100 leading-snug line-clamp-2">
+                {toast.message}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={async () => {
+                if (isBusy) return;
+                setBusyId(toast.id);
+                try {
+                  await toast.onUndo();
+                } finally {
+                  setBusyId(null);
+                  onDismiss(toast.id);
+                }
+              }}
+              className="shrink-0 min-h-[34px] px-2.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 active:scale-[0.97] text-amber-300 font-semibold text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+            >
+              <RotateCcw size={13} className={isBusy ? 'animate-spin' : ''} />
+              {toast.actionLabel || 'ย้อนกลับ'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onDismiss(toast.id)}
+              aria-label="ปิดการแจ้งเตือน"
+              className="shrink-0 min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+            <span
+              className="absolute bottom-0 left-0 right-0 h-[2px] bg-amber-400 origin-left animate-undo-progress"
+              style={{ animationDuration: `${toast.durationMs}ms` }}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+};

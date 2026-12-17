@@ -1,0 +1,4264 @@
+/**
+ * SSK Price List & Quotation — Google Apps Script Web App Backend
+ * High-speed two-way sync, surgical row writes, delta-hash polling, and live user presence
+ * Maps directly to Spreadsheet tabs: Price list, QuotationHistory, ลูกค้า, Users
+ */
+
+var PRODUCT_HEADERS = [
+  'รหัสสินค้า',
+  'ชื่อสินค้า',
+  'บรรจุ/ลัง',
+  'หน่วยนับ',
+  'ราคา',
+  'ส่วนลด',
+  'เงินสด',
+  'หมายเหตุ',
+  'ประเภทสินค้า'
+];
+
+var QUOTATION_HEADERS = [
+  'เลขที่ใบเสนอราคา',
+  'วันที่',
+  'รหัสลูกค้า',
+  'ชื่อลูกค้า',
+  'ที่อยู่',
+  'เบอร์โทร',
+  'การขนส่ง',
+  'รวมเป็นเงินสุทธิ',
+  'ข้อมูลสินค้า(JSON)',
+  'เลขผู้เสียภาษี',
+  'คิดVAT',
+  'ยืนราคา(วัน)',
+  'เงื่อนไขชำระ',
+  'หมายเหตุเอกสาร',
+  'ผู้ติดต่อ'
+];
+
+var CUSTOMER_HEADERS = [
+  'รหัสลูกค้า',
+  'ชื่อลูกค้า',
+  'ที่อยู่',
+  'เลขผู้เสียภาษี',
+  'เบอร์โทร',
+  'การขนส่ง',
+  'เงื่อนไขชำระ'
+];
+
+var USER_HEADERS = ['Username', 'Password', 'Role', 'Name', 'Status'];
+
+var BACKORDER_HEADERS = [
+  'รหัสอ้างอิง',
+  'วันที่',
+  'เลขที่ PO',
+  'รหัสลูกค้า',
+  'ชื่อลูกค้า',
+  'ที่อยู่',
+  'การขนส่ง',
+  'ยอดรวม',
+  'ข้อมูลสินค้า(JSON)',
+  'หมายเหตุ',
+  'สถานะ',
+  'ผู้บันทึก',
+  'อัปเดตล่าสุด'
+];
+
+var DEFAULT_MAPPING = {
+  products: 'Price list',
+  quotations: 'QuotationHistory',
+  customers: 'ลูกค้า',
+  backorders: 'รายการค้างส่ง',
+  users: 'Users'
+};
+
+var DEFAULT_SPREADSHEET_ID = '';
+var PROP_SPREADSHEET_ID = 'SPREADSHEET_ID';
+var PROP_SHEETS_CONFIG = 'GAS_SHEETS_CONFIG';
+var PROP_NOTIFICATIONS = 'GAS_NOTIFICATIONS';
+var PROP_FAVICON_URL = 'SSK_FAVICON_URL';
+var PROP_FAVICON_FILE_ID = 'SSK_FAVICON_FILE_ID';
+
+var CACHE_PRODUCTS_PREFIX = 'SSK_PRODUCTS_V2';
+var CACHE_ENTITY_PREFIX = 'SSK_ENTITY_V2';
+var CACHE_HEADER_PREFIX = 'SSK_HDR_V1';
+var CACHE_TABS_PREFIX = 'SSK_TABS_V1';
+var CACHE_PRESENCE_KEY = 'SSK_GAS_ONLINE_USERS_V1';
+var CACHE_FAVICON_KEY = 'SSK_FAVICON_URL_V1';
+
+var PRODUCTS_CACHE_TTL_SEC = 30;
+var SMALL_ENTITY_CACHE_TTL_SEC = 15;
+var METADATA_CACHE_TTL_SEC = 120;
+var PRESENCE_TTL_MS = 45000;
+
+var REQ_MEMO_ = null;
+var FALLBACK_PRESENCE_ = {};
+
+function getAppFaviconUrl_() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var cached = cache.get(CACHE_FAVICON_KEY);
+    if (cached === 'NONE') return '';
+    if (cached && /^https:\/\//i.test(cached)) return cached;
+  } catch (e) {
+    // ignore cache errors
+  }
+
+  var url = '';
+  try {
+    url = String(PropertiesService.getScriptProperties().getProperty(PROP_FAVICON_URL) || '').trim();
+  } catch (e) {
+    url = '';
+  }
+  if (!/^https:\/\//i.test(url)) {
+    url = '';
+  }
+  try {
+    var map = {};
+    map[CACHE_FAVICON_KEY] = url || 'NONE';
+    CacheService.getScriptCache().putAll(map, METADATA_CACHE_TTL_SEC);
+  } catch (e) {
+    // ignore cache errors
+  }
+  return url;
+}
+
+function saveAppFaviconUrl_(url, fileId) {
+  var cleanUrl = String(url || '').trim();
+  var props = PropertiesService.getScriptProperties();
+  var nextProps = {};
+  nextProps[PROP_FAVICON_URL] = cleanUrl;
+  if (fileId !== undefined && fileId !== null) {
+    nextProps[PROP_FAVICON_FILE_ID] = String(fileId).trim();
+  }
+  if (typeof props.setProperties === 'function') {
+    props.setProperties(nextProps);
+  } else {
+    props.setProperty(PROP_FAVICON_URL, cleanUrl);
+    if (fileId !== undefined && fileId !== null) {
+      props.setProperty(PROP_FAVICON_FILE_ID, String(fileId).trim());
+    }
+  }
+  try {
+    var cacheMap = {};
+    cacheMap[CACHE_FAVICON_KEY] = cleanUrl || 'NONE';
+    CacheService.getScriptCache().putAll(cacheMap, METADATA_CACHE_TTL_SEC);
+  } catch (e) {
+    // ignore cache errors
+  }
+}
+
+function extractEmbeddedAppIconBase64_() {
+  try {
+    var html = HtmlService.createHtmlOutputFromFile('index').getContent();
+    if (!html) return null;
+    var match = String(html).match(/data:image\/png;base64,([A-Za-z0-9+/=]+)/);
+    if (match && match[1]) {
+      return { mime: 'image/png', base64: match[1] };
+    }
+  } catch (e) {
+    // ignore missing/unreadable html
+  }
+  return null;
+}
+
+/**
+ * One-click helper (run from Sheet menu or Apps Script Editor) that publishes the
+ * built-in SSK 192x192 PNG app icon to Google Drive with link-view sharing so
+ * HtmlOutput.setFaviconUrl() displays the real SSK logo on browser tabs & installed apps.
+ */
+function installAppLogoOnDrive() {
+  var iconData = extractEmbeddedAppIconBase64_();
+  if (!iconData) {
+    throw new Error('ไม่พบไฟล์โลโก้ SSK (PNG) ในหน้า index.html กรุณาอัปเดต index.html ก่อน');
+  }
+
+  var fileName = 'ssk-quote-app-icon.png';
+  var file = null;
+  var savedFileId = '';
+  try {
+    savedFileId = String(PropertiesService.getScriptProperties().getProperty(PROP_FAVICON_FILE_ID) || '').trim();
+  } catch (e) {
+    savedFileId = '';
+  }
+
+  if (savedFileId) {
+    try {
+      var candidate = DriveApp.getFileById(savedFileId);
+      if (candidate && (!candidate.isTrashed || !candidate.isTrashed())) {
+        file = candidate;
+      }
+    } catch (e) {
+      file = null;
+    }
+  }
+
+  if (!file) {
+    try {
+      var iter = DriveApp.getFilesByName(fileName);
+      while (iter.hasNext()) {
+        var nextFile = iter.next();
+        if (!nextFile.isTrashed || !nextFile.isTrashed()) {
+          file = nextFile;
+          break;
+        }
+      }
+    } catch (e) {
+      file = null;
+    }
+  }
+
+  if (!file) {
+    var bytes = Utilities.base64Decode(iconData.base64);
+    var blob = Utilities.newBlob(bytes, iconData.mime, fileName);
+    file = DriveApp.createFile(blob);
+  }
+
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  var fileId = file.getId();
+  var faviconUrl = 'https://drive.google.com/uc?id=' + fileId + '&export=download&format=png';
+  saveAppFaviconUrl_(faviconUrl, fileId);
+
+  try {
+    SpreadsheetApp.getUi().alert(
+      'ติดตั้งโลโก้แอป SSK บน Google Drive เรียบร้อยแล้ว\n\n' +
+        'หากเคย Deploy เวอร์ชันเว็บแอปไว้แล้ว กรุณากด Deploy → Manage deployments → แก้ไขเป็น New version 1 ครั้งเพื่อให้ลิงก์ /exec อัปเดตโลโก้ทันที'
+    );
+  } catch (err) {
+    // ignore when invoked outside Spreadsheet UI
+  }
+  return { success: true, fileId: fileId, faviconUrl: faviconUrl };
+}
+
+/**
+ * Optional menu helper allowing an admin to paste an external HTTPS .png/.ico URL directly.
+ */
+function setCustomAppLogoUrl() {
+  var ui = SpreadsheetApp.getUi();
+  var current = getAppFaviconUrl_();
+  var res = ui.prompt(
+    'ตั้งค่าลิงก์โลโก้แอป (Favicon / App Icon)',
+    'วางลิงก์ HTTPS ของรูปโลโก้ (.png หรือ .ico) ที่เปิดสาธารณะ' +
+      (current ? '\n\nลิงก์ปัจจุบัน: ' + current : ''),
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (res.getSelectedButton() !== ui.Button.OK) return { success: false, cancelled: true };
+  var input = String(res.getResponseText() || '').trim();
+  if (!/^https:\/\//i.test(input)) {
+    ui.alert('กรุณาระบุลิงก์ที่ขึ้นต้นด้วย https:// เท่านั้น');
+    return { success: false };
+  }
+  saveAppFaviconUrl_(input, '');
+  ui.alert('บันทึกลิงก์โลโก้แอปเรียบร้อยแล้ว กรุณารีเฟรชหน้าเว็บแอปหรือ Deploy เวอร์ชันใหม่');
+  return { success: true, faviconUrl: input };
+}
+
+function buildGasManifest_() {
+  var serviceUrl = '';
+  try {
+    if (typeof ScriptApp !== 'undefined' && typeof ScriptApp.getService === 'function') {
+      serviceUrl = ScriptApp.getService().getUrl() || '';
+    }
+  } catch (e) {
+    serviceUrl = '';
+  }
+  var startUrl = serviceUrl || '/';
+  var manifest = {
+    id: startUrl,
+    name: 'Price list',
+    short_name: 'Price list',
+    description: 'Price list',
+    start_url: startUrl,
+    scope: serviceUrl ? serviceUrl.replace(/[^/]*$/, '') : '/',
+    display: 'standalone',
+    theme_color: '#0F213A',
+    background_color: '#0B111B',
+    lang: 'th'
+  };
+  var faviconUrl = getAppFaviconUrl_();
+  if (faviconUrl) {
+    manifest.icons = [
+      {
+        src: faviconUrl,
+        sizes: '192x192',
+        type: 'image/png',
+        purpose: 'any'
+      }
+    ];
+  }
+  return manifest;
+}
+
+function escapeHtml_(raw) {
+  return String(raw === undefined || raw === null ? '' : raw)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildApiOnlyStatusHtml_() {
+  var serviceUrl = '';
+  try {
+    if (typeof ScriptApp !== 'undefined' && typeof ScriptApp.getService === 'function') {
+      serviceUrl = ScriptApp.getService().getUrl() || '';
+    }
+  } catch (e) {
+    serviceUrl = '';
+  }
+
+  var ssName = '';
+  var ssId = '';
+  try {
+    REQ_MEMO_ = {};
+    var ss = getTargetSpreadsheet_();
+    if (ss) {
+      ssName = ss.getName() || '';
+      ssId = ss.getId() || '';
+    }
+  } catch (e2) {
+    ssName = '';
+    ssId = '';
+  } finally {
+    REQ_MEMO_ = null;
+  }
+
+  var safeUrl = escapeHtml_(serviceUrl);
+  var sheetStatusHtml = ssId
+    ? '<div class="ok-box">เชื่อมต่อ Google Sheet แล้ว: <strong>' +
+      escapeHtml_(ssName || 'Google Sheet') +
+      '</strong><div class="mono">ID: ' +
+      escapeHtml_(ssId) +
+      '</div></div>'
+    : '<div class="warn-box">ยังไม่ได้ผูกกับไฟล์ Google Sheet (หากสร้างสคริปต์แบบ Standalone ให้รันฟังก์ชัน <code>connectSpreadsheetByUrl("ลิงก์ชีต")</code> ใน Apps Script Editor หรือกำหนดค่า <code>SPREADSHEET_ID</code> ใน Script Properties)</div>';
+
+  var urlBlockHtml = serviceUrl
+    ? '<div class="url-box"><div class="label">ลิงก์ Web App API (/exec) สำหรับนำไปฝังในเว็บ (Vercel / GitHub Pages):</div><input id="execUrl" class="url-input" readonly value="' +
+      safeUrl +
+      '" /><button type="button" class="btn" onclick="copyExec()">คัดลอกลิงก์ /exec</button><span id="copied" class="copied"></span></div>'
+    : '<div class="url-box"><div class="label">ลิงก์ Web App API (/exec):</div><div class="hint">คัดลอก URL ที่ลงท้ายด้วย <code>/exec</code> จากหน้าต่าง Deploy ใน Google Apps Script เพื่อนำไปฝังเป็น API ของหน้าเว็บ</div></div>';
+
+  var html =
+    '<!doctype html><html lang="th"><head><meta charset="utf-8" />' +
+    '<style>' +
+    'body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0b111b;color:#e2e8f0;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}' +
+    '.card{max-width:640px;width:100%;background:#121c2d;border:1px solid #24324a;border-radius:16px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.45)}' +
+    '.badge{display:inline-flex;align-items:center;gap:8px;background:rgba(16,185,129,.14);color:#34d399;border:1px solid rgba(52,211,153,.3);padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600}' +
+    'h1{margin:14px 0 6px;font-size:21px;color:#fff}' +
+    'p{margin:0 0 16px;color:#94a3b8;font-size:14px;line-height:1.6}' +
+    '.ok-box{background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.3);border-radius:12px;padding:12px 14px;font-size:13px;color:#a7f3d0;margin-bottom:16px}' +
+    '.warn-box{background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.35);border-radius:12px;padding:12px 14px;font-size:13px;color:#fde68a;margin-bottom:16px;line-height:1.6}' +
+    '.url-box{background:#0b1220;border:1px solid #24324a;border-radius:12px;padding:14px;margin-bottom:16px}' +
+    '.label{font-size:12px;color:#94a3b8;margin-bottom:8px;font-weight:600}' +
+    '.url-input{width:100%;box-sizing:border-box;background:#162235;border:1px solid #334155;color:#f8fafc;border-radius:8px;padding:10px 12px;font-size:13px;font-family:monospace;margin-bottom:10px}' +
+    '.btn{background:#2563eb;color:#fff;border:none;border-radius:8px;padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer}' +
+    '.btn:hover{background:#1d4ed8}' +
+    '.copied{margin-left:10px;font-size:12px;color:#34d399}' +
+    '.mono{font-family:monospace;font-size:12px;opacity:.9;margin-top:4px;word-break:break-all}' +
+    '.steps{background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:14px 16px;font-size:13px;color:#cbd5e1;line-height:1.65}' +
+    '.steps strong{color:#fff}' +
+    'code{background:#1e293b;padding:2px 6px;border-radius:4px;font-size:12px;color:#93c5fd}' +
+    '</style></head><body><div class="card">' +
+    '<div class="badge">● GAS API Backend พร้อมใช้งาน</div>' +
+    '<h1>SSK Price List &amp; Quotation API</h1>' +
+    '<p>Google Apps Script ของคุณถูก Deploy และเปิดใช้งานในโหมด API เรียบร้อยแล้ว (กำลังทำงานแบบ API-only เนื่องจากยังไม่มีไฟล์ <code>index.html</code> ในโปรเจกต์ Apps Script)</p>' +
+    sheetStatusHtml +
+    urlBlockHtml +
+    '<div class="steps"><strong>วิธีใช้งานต่อ:</strong><br/>' +
+    '1. <strong>กรณีใช้เว็บผ่าน Vercel / GitHub Pages:</strong> คัดลอกลิงก์ <code>/exec</code> ไปฝังในโค้ดเว็บได้เลย ไม่ต้องใส่ไฟล์ <code>index.html</code> ใน Apps Script<br/>' +
+    '2. <strong>กรณีต้องการเปิดหน้าแอปจากลิงก์นี้โดยตรง:</strong> เพิ่มไฟล์ HTML ชื่อ <code>index</code> ใน Apps Script แล้วนำโค้ดจากไฟล์ <code>gas/index.html</code> มาวาง จากนั้นกด Deploy เวอร์ชันใหม่</div>' +
+    '</div><script>function copyExec(){var el=document.getElementById("execUrl");if(!el)return;el.select();el.setSelectionRange(0,99999);try{navigator.clipboard.writeText(el.value);}catch(e){document.execCommand("copy");}document.getElementById("copied").textContent="คัดลอกแล้ว";}</script></body></html>';
+
+  return HtmlService.createHtmlOutput(html)
+    .setTitle('SSK Price List & Quotation — GAS API Ready')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, viewport-fit=cover');
+}
+
+function doGet(e) {
+  var params = e && e.parameter ? e.parameter : {};
+  if (
+    String(params.ping || '') === '1' ||
+    String(params.health || '') === '1' ||
+    String(params.api || '').toLowerCase() === 'health' ||
+    String(params.format || '').toLowerCase() === 'json'
+  ) {
+    return ContentService.createTextOutput(
+      JSON.stringify({
+        success: true,
+        status: 200,
+        mode: 'gas',
+        service: 'ssk-gas-backend'
+      })
+    ).setMimeType(ContentService.MimeType.JSON);
+  }
+  if (String(params.manifest || '') === '1') {
+    return ContentService.createTextOutput(JSON.stringify(buildGasManifest_()))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+  try {
+    var output = HtmlService.createHtmlOutputFromFile('index')
+      .setTitle('SSK Price List & Quotation — ระบบบริหารรายการสินค้าและใบเสนอราคา')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, viewport-fit=cover')
+      .addMetaTag('theme-color', '#0F213A')
+      .addMetaTag('mobile-web-app-capable', 'yes')
+      .addMetaTag('apple-mobile-web-app-capable', 'yes')
+      .addMetaTag('apple-mobile-web-app-status-bar-style', 'black-translucent')
+      .addMetaTag('apple-mobile-web-app-title', 'Price list');
+    var faviconUrl = getAppFaviconUrl_();
+    if (faviconUrl && typeof output.setFaviconUrl === 'function') {
+      try {
+        output.setFaviconUrl(faviconUrl);
+      } catch (err) {
+        // ignore unsupported favicon url errors
+      }
+    }
+    return output;
+  } catch (htmlErr) {
+    // When deployed without index.html in Apps Script, render a clear HTML status page in browsers
+    return buildApiOnlyStatusHtml_();
+  }
+}
+
+/**
+ * Remote HTTP JSON RPC endpoint (POST text/plain from Vercel / GitHub Pages / standalone PWA frontend).
+ * Uses ContentService JSON output so Google Apps Script serves CORS headers without preflight.
+ */
+function doPost(e) {
+  try {
+    var raw =
+      e && e.postData && e.postData.contents
+        ? String(e.postData.contents).trim()
+        : e && e.parameter && e.parameter.payload
+          ? String(e.parameter.payload).trim()
+          : '{}';
+    if (!raw) raw = '{}';
+    var req = JSON.parse(raw);
+    var result = gasApiDispatch(req);
+    return ContentService.createTextOutput(JSON.stringify(result))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(
+      JSON.stringify({
+        success: false,
+        status: 400,
+        message: err && err.message ? err.message : String(err),
+      })
+    ).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+/**
+ * Google Sheets custom menu for one-click trigger installation, app icon setup, and cache refresh.
+ */
+function onOpen() {
+  try {
+    var ui = SpreadsheetApp.getUi();
+    ui.createMenu('SSK ระบบซิงค์')
+      .addItem('ติดตั้ง Trigger อัตโนมัติ (onEdit / onChange)', 'installSyncTriggers')
+      .addItem('ล้างแคชและซิงค์ข้อมูลล่าสุด', 'refreshAllSyncCaches')
+      .addSeparator()
+      .addItem('ติดตั้งโลโก้แอป (Google Drive)', 'installAppLogoOnDrive')
+      .addItem('ตั้งค่าลิงก์โลโก้แอปเอง (HTTPS)', 'setCustomAppLogoUrl')
+      .addSeparator()
+      .addItem('ถอนการติดตั้ง Trigger', 'removeSyncTriggers')
+      .addToUi();
+  } catch (err) {
+    // ignore when invoked outside Spreadsheet UI
+  }
+}
+
+/**
+ * Shared edit/change invalidation handler used by simple onEdit and installable triggers.
+ */
+function handleSheetEditTrigger_(e) {
+  REQ_MEMO_ = {};
+  try {
+    var range = e && e.range ? e.range : null;
+    var sheet = range && typeof range.getSheet === 'function' ? range.getSheet() : null;
+    var ss =
+      (e && e.source) ||
+      (sheet && typeof sheet.getParent === 'function' ? sheet.getParent() : null) ||
+      getTargetSpreadsheet_();
+    if (!ss) return;
+
+    var mapping = getResolvedMapping_(ss);
+    var editedName = sheet ? sheet.getName() : '';
+    var changeType = e && e.changeType ? String(e.changeType) : '';
+
+    // Structural changes (insert/remove row, rename sheet, format) invalidate all tabs safely
+    if (!editedName || (changeType && changeType !== 'EDIT')) {
+      invalidateAllCaches_(ss, mapping);
+      return;
+    }
+
+    if (editedName === mapping.products) {
+      invalidateProductsCache_(ss, mapping);
+    } else if (editedName === mapping.customers) {
+      invalidateEntityCache_(ss.getId(), 'customers', mapping.customers);
+    } else if (editedName === mapping.quotations) {
+      invalidateEntityCache_(ss.getId(), 'quotations', mapping.quotations);
+    } else if (editedName === mapping.backorders) {
+      invalidateEntityCache_(ss.getId(), 'backorders', mapping.backorders);
+    } else if (editedName === mapping.users) {
+      invalidateEntityCache_(ss.getId(), 'users', mapping.users);
+    }
+  } catch (err) {
+    // ignore trigger errors so Sheet editing stays instant
+  } finally {
+    REQ_MEMO_ = null;
+  }
+}
+
+/**
+ * Simple Trigger: fires automatically on direct cell edits when bound to Google Sheets.
+ */
+function onEdit(e) {
+  handleSheetEditTrigger_(e);
+}
+
+/**
+ * Installable onEdit Trigger: works even for standalone Web Apps via SPREADSHEET_ID.
+ */
+function onSheetEditTrigger(e) {
+  handleSheetEditTrigger_(e);
+}
+
+/**
+ * Installable onChange Trigger: catches row inserts, deletions, pastes, and tab changes.
+ */
+function onSheetChangeTrigger(e) {
+  handleSheetEditTrigger_(e);
+}
+
+/**
+ * Installs idempotent onEdit + onChange triggers for the connected Spreadsheet.
+ * Run this once from Apps Script Editor or from the "SSK ระบบซิงค์" menu in Google Sheets.
+ */
+function installSyncTriggers() {
+  REQ_MEMO_ = {};
+  try {
+    var ss = getTargetSpreadsheet_();
+    if (!ss) {
+      throw new Error('ไม่พบไฟล์ Google Sheet สำหรับติดตั้ง Trigger');
+    }
+    var existing = ScriptApp.getProjectTriggers();
+    for (var i = 0; i < existing.length; i++) {
+      var fn = existing[i].getHandlerFunction();
+      if (fn === 'onSheetEditTrigger' || fn === 'onSheetChangeTrigger') {
+        ScriptApp.deleteTrigger(existing[i]);
+      }
+    }
+    ScriptApp.newTrigger('onSheetEditTrigger').forSpreadsheet(ss).onEdit().create();
+    ScriptApp.newTrigger('onSheetChangeTrigger').forSpreadsheet(ss).onChange().create();
+    invalidateAllCaches_(ss);
+    try {
+      SpreadsheetApp.getUi().alert(
+        'ติดตั้ง Trigger อัตโนมัติ (onEdit + onChange) สำเร็จแล้ว\nระบบจะอัปเดตข้อมูลเข้าเว็บแอปทันทีเมื่อมีการแก้ไขในชีตนี้'
+      );
+    } catch (uiErr) {
+      // ignore if run headlessly
+    }
+    return { success: true, spreadsheetId: ss.getId(), triggers: ['onSheetEditTrigger', 'onSheetChangeTrigger'] };
+  } finally {
+    REQ_MEMO_ = null;
+  }
+}
+
+/**
+ * Removes installable sync triggers created by installSyncTriggers().
+ */
+function removeSyncTriggers() {
+  var existing = ScriptApp.getProjectTriggers();
+  var removed = 0;
+  for (var i = 0; i < existing.length; i++) {
+    var fn = existing[i].getHandlerFunction();
+    if (fn === 'onSheetEditTrigger' || fn === 'onSheetChangeTrigger') {
+      ScriptApp.deleteTrigger(existing[i]);
+      removed += 1;
+    }
+  }
+  try {
+    SpreadsheetApp.getUi().alert('ถอนการติดตั้ง Trigger จำนวน ' + removed + ' รายการเรียบร้อยแล้ว');
+  } catch (uiErr) {
+    // ignore if run headlessly
+  }
+  return { success: true, removed: removed };
+}
+
+/**
+ * Clears all cached tabs immediately so the next Web App poll pulls fresh Sheet values.
+ */
+function refreshAllSyncCaches() {
+  REQ_MEMO_ = {};
+  try {
+    var ss = getTargetSpreadsheet_();
+    if (!ss) return { success: false };
+    invalidateAllCaches_(ss);
+    try {
+      SpreadsheetApp.getUi().alert('ล้างแคชเรียบร้อยแล้ว ระบบจะซิงค์ข้อมูลล่าสุดเข้าเว็บแอปภายในไม่กี่วินาที');
+    } catch (uiErr) {
+      // ignore
+    }
+    return { success: true };
+  } finally {
+    REQ_MEMO_ = null;
+  }
+}
+
+/**
+ * Main RPC entry point invoked from React via google.script.run.gasApiDispatch(req)
+ */
+function gasApiDispatch(request) {
+  REQ_MEMO_ = {};
+  try {
+    var req = request || {};
+    var method = String(req.method || 'GET').toUpperCase();
+    var rawPath = String(req.path || '/api/health');
+    var path = rawPath.split('?')[0];
+    var body = req.body && typeof req.body === 'object' ? req.body : {};
+    var username = String(req.username || body.username || '').trim();
+    var clientId = String(req.clientId || body.clientId || '').trim();
+
+    if (method === 'GET' && path === '/api/health') {
+      return { success: true, status: 200, mode: 'gas' };
+    }
+
+    if (method === 'POST' && path === '/api/auth/login') {
+      return handleLogin_(body, clientId);
+    }
+
+    if (method === 'POST' && path === '/api/auth/logout') {
+      var remainingOnline = removePresence_(username || body.username, clientId);
+      return { success: true, status: 200, onlineUsers: remainingOnline };
+    }
+
+    var ss = getTargetSpreadsheet_();
+    if (!ss) {
+      return errRes_(
+        404,
+        'ไม่พบ Google Sheet ที่เชื่อมต่อ กรุณาสร้าง Apps Script จากเมนู ส่วนขยาย > Apps Script ในไฟล์ Sheet หรือกำหนด SPREADSHEET_ID ใน Script Properties'
+      );
+    }
+
+    var mapping = getResolvedMapping_(ss);
+    var actor = getActor_(ss, mapping, username);
+    if (!actor) {
+      return errRes_(401, 'กรุณาเข้าสู่ระบบ');
+    }
+
+    if (method === 'POST' && path === '/api/presence/ping') {
+      return {
+        success: true,
+        status: 200,
+        onlineUsers: touchPresence_(actor, clientId)
+      };
+    }
+
+    if (method === 'GET' && path === '/api/sync') {
+      var isFresh = rawPath.indexOf('fresh=1') !== -1 || Boolean(body.fresh);
+      if (isFresh) {
+        invalidateAllCaches_(ss, mapping);
+      }
+      return handleSync_(ss, mapping, actor, clientId, body.knownHashes);
+    }
+
+    // Products
+    if (method === 'POST' && path === '/api/products') {
+      return handleAddProduct_(ss, mapping, actor, clientId, body);
+    }
+    if (method === 'POST' && path === '/api/products/import-csv') {
+      return handleImportCsv_(ss, mapping, actor, clientId, body);
+    }
+    if (path.indexOf('/api/products/') === 0) {
+      var prodId = decodeURIComponent(path.slice('/api/products/'.length));
+      if (method === 'PUT') {
+        return handleUpdateProduct_(ss, mapping, actor, clientId, prodId, body);
+      }
+      if (method === 'DELETE') {
+        return handleDeleteProduct_(ss, mapping, actor, clientId, prodId);
+      }
+    }
+
+    // Customers
+    if (method === 'POST' && path === '/api/customers') {
+      return handleUpsertCustomer_(ss, mapping, actor, clientId, body);
+    }
+    if (method === 'DELETE' && path.indexOf('/api/customers/') === 0) {
+      var custId = decodeURIComponent(path.slice('/api/customers/'.length));
+      return handleDeleteCustomer_(ss, mapping, actor, clientId, custId);
+    }
+
+    // Quotations
+    if (method === 'GET' && path === '/api/quotations/next-number') {
+      var quotations = readQuotations_(ss, mapping.quotations);
+      return {
+        success: true,
+        status: 200,
+        quoteNumber: getNextQuoteNumber_(quotations)
+      };
+    }
+    if (method === 'POST' && path === '/api/quotations') {
+      return handleSaveQuotation_(ss, mapping, actor, clientId, body);
+    }
+    if (method === 'DELETE' && path.indexOf('/api/quotations/') === 0) {
+      var qNum = decodeURIComponent(path.slice('/api/quotations/'.length));
+      return handleDeleteQuotation_(ss, mapping, actor, clientId, qNum);
+    }
+
+    // Backorders (Super Admin & Admin only)
+    if (method === 'POST' && path === '/api/backorders') {
+      return handleSaveBackorder_(ss, mapping, actor, clientId, body);
+    }
+    if (method === 'DELETE' && path.indexOf('/api/backorders/') === 0) {
+      var boId = decodeURIComponent(path.slice('/api/backorders/'.length));
+      return handleDeleteBackorder_(ss, mapping, actor, clientId, boId);
+    }
+
+    // Users (Super Admin only)
+    if (method === 'GET' && path === '/api/users') {
+      if (actor.role !== 'Super Admin') {
+        return errRes_(403, 'ไม่มีสิทธิ์เข้าถึงข้อมูลผู้ใช้งาน (เฉพาะ Super Admin เท่านั้น)');
+      }
+      return {
+        success: true,
+        status: 200,
+        users: readUsers_(ss, mapping.users)
+      };
+    }
+    if (method === 'POST' && path === '/api/users') {
+      return handleSaveUser_(ss, mapping, actor, clientId, body);
+    }
+    if (method === 'DELETE' && path.indexOf('/api/users/') === 0) {
+      var targetUserId = decodeURIComponent(path.slice('/api/users/'.length));
+      return handleDeleteUser_(ss, mapping, actor, clientId, targetUserId);
+    }
+
+    // Notifications
+    if (method === 'POST' && path === '/api/notifications/read-all') {
+      return {
+        success: true,
+        status: 200,
+        notifications: markNotificationsRead_(actor.username),
+        onlineUsers: touchPresence_(actor, clientId)
+      };
+    }
+    if (method === 'POST' && path.indexOf('/api/notifications/') === 0 && path.slice(-5) === '/read') {
+      var notifId = decodeURIComponent(path.slice('/api/notifications/'.length, -5));
+      return {
+        success: true,
+        status: 200,
+        notifications: markSingleNotificationRead_(actor.username, notifId),
+        onlineUsers: touchPresence_(actor, clientId)
+      };
+    }
+    if (method === 'DELETE' && path === '/api/notifications') {
+      if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+        return errRes_(403, 'ไม่มีสิทธิ์ล้างการแจ้งเตือน');
+      }
+      saveNotifications_([]);
+      return {
+        success: true,
+        status: 200,
+        notifications: [],
+        onlineUsers: touchPresence_(actor, clientId)
+      };
+    }
+
+    // Sheets Settings & Sync controls
+    if (method === 'GET' && path === '/api/sheets/status') {
+      return {
+        success: true,
+        status: 200,
+        sheetsConfig: buildSheetsConfig_(ss, mapping),
+        serviceAccount: getGasServiceStatus_()
+      };
+    }
+    if (method === 'POST' && path === '/api/sheets/inspect') {
+      if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+        return errRes_(403, 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่ตั้งค่า Google Sheets ได้');
+      }
+      return handleInspectSheet_(body);
+    }
+    if (method === 'POST' && path === '/api/sheets/create') {
+      if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+        return errRes_(403, 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่สร้าง Google Sheet ได้');
+      }
+      return handleCreateSpreadsheet_(ss, mapping, actor, body);
+    }
+    if (method === 'POST' && path === '/api/sheets/connect') {
+      if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+        return errRes_(403, 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่เชื่อมต่อ Google Sheet ได้');
+      }
+      return handleConnectSpreadsheet_(actor, body);
+    }
+    if (method === 'POST' && path === '/api/sheets/settings') {
+      if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+        return errRes_(403, 'ไม่มีสิทธิ์เปลี่ยนการตั้งค่า Google Sheets');
+      }
+      return handleUpdateSheetsSettings_(ss, mapping, body);
+    }
+    if (method === 'DELETE' && path === '/api/sheets/disconnect') {
+      if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+        return errRes_(403, 'ไม่มีสิทธิ์ยกเลิกการเชื่อมต่อ Google Sheets');
+      }
+      invalidateAllCaches_(ss, mapping);
+      PropertiesService.getScriptProperties().deleteProperty(PROP_SPREADSHEET_ID);
+      PropertiesService.getScriptProperties().deleteProperty(PROP_SHEETS_CONFIG);
+      REQ_MEMO_ = {};
+      return { success: true, status: 200 };
+    }
+    if (method === 'POST' && path === '/api/sheets/pull') {
+      invalidateAllCaches_(ss, mapping);
+      var pulledProducts = readProducts_(ss, mapping.products);
+      var pulledCustomers = readCustomers_(ss, mapping.customers);
+      var pulledQuotations = readQuotations_(ss, mapping.quotations);
+      var summaryParts = [
+        'สินค้า ' + pulledProducts.length + ' รายการ',
+        'ลูกค้า ' + pulledCustomers.length + ' รายการ',
+        'ใบเสนอราคา ' + pulledQuotations.length + ' ใบ'
+      ];
+      if (actor.role === 'Super Admin' || actor.role === 'Admin' || actor.role === 'Users') {
+        var pulledBackorders = readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders);
+        summaryParts.push('รายการค้างส่ง ' + pulledBackorders.length + ' รายการ');
+      }
+      if (actor.role === 'Super Admin') {
+        var pulledUsers = readUsers_(ss, mapping.users);
+        summaryParts.push('ผู้ใช้งาน ' + pulledUsers.length + ' บัญชี');
+      }
+      var summaryPull = 'ดึงข้อมูลจาก Google Sheets (' + summaryParts.join(', ') + ')';
+      var cfgPull = updateSheetsMeta_(ss, mapping, 'sheets-to-app', summaryPull);
+      return {
+        success: true,
+        status: 200,
+        changed: true,
+        summary: summaryPull,
+        sheetsConfig: cfgPull,
+        onlineUsers: touchPresence_(actor, clientId)
+      };
+    }
+    if (method === 'POST' && path === '/api/sheets/push') {
+      if (actor.role !== 'Super Admin' && actor.role !== 'Admin' && actor.role !== 'Users') {
+        return errRes_(403, 'ไม่มีสิทธิ์อัปเดตข้อมูล');
+      }
+      var targets = Array.isArray(body.targets) ? body.targets : ['products', 'customers', 'quotations'];
+      var allowed = filterAllowedTargets_(targets, actor.role);
+      if (allowed.length === 0) {
+        return errRes_(403, 'บัญชีของคุณไม่มีสิทธิ์อัปเดตแท็บนี้ใน Google Sheets');
+      }
+      var summaryPush = 'ข้อมูลอยู่ใน Google Sheets เรียบร้อยแล้ว (' + allowed.join(', ') + ')';
+      var cfgPush = updateSheetsMeta_(ss, mapping, 'app-to-sheets', summaryPush);
+      return {
+        success: true,
+        status: 200,
+        summary: summaryPush,
+        sheetsConfig: cfgPush,
+        onlineUsers: touchPresence_(actor, clientId)
+      };
+    }
+
+    return errRes_(404, 'ไม่พบ Endpoint: ' + method + ' ' + path);
+  } catch (err) {
+    return errRes_(500, err && err.message ? String(err.message) : 'เกิดข้อผิดพลาดใน Google Apps Script');
+  } finally {
+    REQ_MEMO_ = null;
+  }
+}
+
+function errRes_(status, message, extra) {
+  var out = { success: false, status: status, message: message };
+  if (extra && typeof extra === 'object') {
+    for (var k in extra) {
+      if (Object.prototype.hasOwnProperty.call(extra, k)) {
+        out[k] = extra[k];
+      }
+    }
+  }
+  return out;
+}
+
+function acquireWriteLock_() {
+  var lock = LockService.getScriptLock();
+  if (typeof lock.tryLock === 'function') {
+    var acquired = lock.tryLock(10000);
+    if (!acquired) {
+      return null;
+    }
+    return lock;
+  }
+  lock.waitLock(10000);
+  return lock;
+}
+
+function getGasServiceStatus_() {
+  if (REQ_MEMO_ && REQ_MEMO_.serviceStatus) return REQ_MEMO_.serviceStatus;
+  var email = '';
+  var webAppUrl = '';
+  try {
+    email = Session.getEffectiveUser().getEmail() || '';
+  } catch (e) {
+    email = '';
+  }
+  try {
+    if (typeof ScriptApp !== 'undefined' && typeof ScriptApp.getService === 'function') {
+      webAppUrl = ScriptApp.getService().getUrl() || '';
+    }
+  } catch (e2) {
+    webAppUrl = '';
+  }
+  var res = {
+    configured: true,
+    clientEmail: email || null,
+    mode: 'gas',
+    webAppUrl: webAppUrl || null
+  };
+  if (REQ_MEMO_) REQ_MEMO_.serviceStatus = res;
+  return res;
+}
+
+function getTargetSpreadsheet_() {
+  if (REQ_MEMO_ && REQ_MEMO_.ss !== undefined) return REQ_MEMO_.ss;
+  var found = null;
+  preloadScriptProps_();
+  var savedId = String((REQ_MEMO_ && REQ_MEMO_.rawProps && REQ_MEMO_.rawProps[PROP_SPREADSHEET_ID]) || '').trim();
+  if (!savedId) {
+    savedId = String(PropertiesService.getScriptProperties().getProperty(PROP_SPREADSHEET_ID) || '').trim();
+  }
+  if (!savedId && DEFAULT_SPREADSHEET_ID) {
+    savedId = String(DEFAULT_SPREADSHEET_ID).trim();
+  }
+  if (savedId) {
+    try {
+      found = SpreadsheetApp.openById(savedId);
+    } catch (e) {
+      found = null;
+    }
+  }
+  if (!found) {
+    try {
+      found = SpreadsheetApp.getActiveSpreadsheet();
+    } catch (e) {
+      found = null;
+    }
+  }
+  if (REQ_MEMO_) REQ_MEMO_.ss = found;
+  return found;
+}
+
+/**
+ * Helper for standalone Apps Script projects to bind a Google Sheet by URL or ID from the Editor.
+ */
+function connectSpreadsheetByUrl(spreadsheetUrlOrId) {
+  var sheetId = extractSpreadsheetId_(spreadsheetUrlOrId);
+  if (!sheetId) {
+    throw new Error('ลิงก์หรือ Spreadsheet ID ไม่ถูกต้อง');
+  }
+  var targetSs = SpreadsheetApp.openById(sheetId);
+  PropertiesService.getScriptProperties().setProperty(PROP_SPREADSHEET_ID, targetSs.getId());
+  var available = getAvailableTabNames_(targetSs, true);
+  var mapping = resolveTabMapping_(available);
+  ensureSheetWithHeaders_(targetSs, mapping.products, PRODUCT_HEADERS);
+  ensureSheetWithHeaders_(targetSs, mapping.quotations, QUOTATION_HEADERS);
+  ensureSheetWithHeaders_(targetSs, mapping.customers, CUSTOMER_HEADERS);
+  ensureSheetWithHeaders_(targetSs, mapping.backorders, BACKORDER_HEADERS);
+  seedUsersIfEmpty_(targetSs, mapping.users);
+  invalidateAllCaches_(targetSs, mapping);
+  var cfg = updateSheetsMeta_(targetSs, mapping, 'sheets-to-app', 'เชื่อมต่อ Google Sheet สำเร็จ');
+  return { success: true, spreadsheetId: targetSs.getId(), sheetsConfig: cfg };
+}
+
+function extractSpreadsheetId_(input) {
+  var trimmed = String(input || '').trim();
+  if (!trimmed) return null;
+  var urlMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]{15,120})/);
+  if (urlMatch && urlMatch[1]) return urlMatch[1];
+  if (/^[a-zA-Z0-9-_]{15,120}$/.test(trimmed)) return trimmed;
+  return null;
+}
+
+function getAvailableTabNames_(ss, skipCache) {
+  var ssId = ss.getId();
+  if (!skipCache && REQ_MEMO_ && REQ_MEMO_.availableTabs && REQ_MEMO_.availableTabsSsId === ssId) {
+    return REQ_MEMO_.availableTabs;
+  }
+  if (!skipCache) {
+    try {
+      var cachedRaw = CacheService.getScriptCache().get(CACHE_TABS_PREFIX + '_' + ssId);
+      if (cachedRaw) {
+        var cachedTabs = JSON.parse(cachedRaw);
+        if (Array.isArray(cachedTabs) && cachedTabs.length > 0) {
+          if (REQ_MEMO_) {
+            REQ_MEMO_.availableTabs = cachedTabs;
+            REQ_MEMO_.availableTabsSsId = ssId;
+          }
+          return cachedTabs;
+        }
+      }
+    } catch (e) {
+      // ignore cache read error
+    }
+  }
+  var tabs = ss.getSheets().map(function (s) {
+    return s.getName();
+  });
+  try {
+    var map = {};
+    map[CACHE_TABS_PREFIX + '_' + ssId] = JSON.stringify(tabs);
+    CacheService.getScriptCache().putAll(map, METADATA_CACHE_TTL_SEC);
+  } catch (e2) {
+    // ignore cache write error
+  }
+  if (REQ_MEMO_) {
+    REQ_MEMO_.availableTabs = tabs;
+    REQ_MEMO_.availableTabsSsId = ssId;
+  }
+  return tabs;
+}
+
+function resolveTabMapping_(availableTabs, preferred) {
+  var pref = preferred || {};
+  function findMatch(candidate, fallbacks, defaultName) {
+    if (candidate && availableTabs.indexOf(candidate) !== -1) return candidate;
+    for (var i = 0; i < fallbacks.length; i++) {
+      var fb = String(fallbacks[i] || '').trim().toLowerCase();
+      for (var j = 0; j < availableTabs.length; j++) {
+        if (availableTabs[j].trim().toLowerCase() === fb) {
+          return availableTabs[j];
+        }
+      }
+    }
+    return candidate || defaultName;
+  }
+
+  var productsHeuristic = DEFAULT_MAPPING.products;
+  for (var k = 0; k < availableTabs.length; k++) {
+    var tName = availableTabs[k];
+    if (tName.indexOf('สินค้า') !== -1 || tName.toLowerCase().indexOf('price') !== -1) {
+      productsHeuristic = tName;
+      break;
+    }
+  }
+
+  return {
+    products: findMatch(
+      pref.products,
+      [DEFAULT_MAPPING.products, 'รายการสินค้า', 'PriceList', productsHeuristic],
+      DEFAULT_MAPPING.products
+    ),
+    quotations: findMatch(
+      pref.quotations,
+      [DEFAULT_MAPPING.quotations, 'ประวัติใบเสนอราคา', 'Quotation History', 'Quotations'],
+      DEFAULT_MAPPING.quotations
+    ),
+    customers: findMatch(
+      pref.customers,
+      [DEFAULT_MAPPING.customers, 'Customers'],
+      DEFAULT_MAPPING.customers
+    ),
+    backorders: findMatch(
+      pref.backorders,
+      [DEFAULT_MAPPING.backorders, 'blackorders', 'Backorders', 'ค้างส่ง', 'ข้อมูลค้างส่ง'],
+      DEFAULT_MAPPING.backorders
+    ),
+    users: findMatch(
+      pref.users,
+      [DEFAULT_MAPPING.users, 'USERS'],
+      DEFAULT_MAPPING.users
+    )
+  };
+}
+
+function preloadScriptProps_() {
+  if (REQ_MEMO_ && REQ_MEMO_.rawProps !== undefined) return REQ_MEMO_.rawProps;
+  var propsObj = null;
+  try {
+    var store = PropertiesService.getScriptProperties();
+    if (typeof store.getProperties === 'function') {
+      propsObj = store.getProperties() || {};
+    }
+  } catch (e) {
+    propsObj = null;
+  }
+  if (REQ_MEMO_) REQ_MEMO_.rawProps = propsObj;
+  return propsObj;
+}
+
+function getSavedConfigObj_() {
+  if (REQ_MEMO_ && REQ_MEMO_.savedConfig !== undefined) return REQ_MEMO_.savedConfig;
+  var rawProps = preloadScriptProps_();
+  var raw =
+    rawProps && rawProps[PROP_SHEETS_CONFIG] !== undefined
+      ? rawProps[PROP_SHEETS_CONFIG]
+      : PropertiesService.getScriptProperties().getProperty(PROP_SHEETS_CONFIG);
+  var parsed = null;
+  if (raw) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      parsed = null;
+    }
+  }
+  if (REQ_MEMO_) REQ_MEMO_.savedConfig = parsed;
+  return parsed;
+}
+
+function getResolvedMapping_(ss) {
+  if (REQ_MEMO_ && REQ_MEMO_.mapping && REQ_MEMO_.mappingSsId === ss.getId()) {
+    return REQ_MEMO_.mapping;
+  }
+  var available = getAvailableTabNames_(ss);
+  var saved = getSavedConfigObj_();
+  var preferred = saved && saved.spreadsheetId === ss.getId() ? saved.tabMapping : null;
+  var mapping = resolveTabMapping_(available, preferred);
+  if (REQ_MEMO_) {
+    REQ_MEMO_.mapping = mapping;
+    REQ_MEMO_.mappingSsId = ss.getId();
+  }
+  return mapping;
+}
+
+function buildSheetsConfig_(ss, mapping, preferLiveMeta) {
+  var saved = getSavedConfigObj_();
+  var sameSheet = saved && saved.spreadsheetId === ss.getId();
+  var title =
+    !preferLiveMeta && sameSheet && saved.spreadsheetTitle
+      ? saved.spreadsheetTitle
+      : ss.getName();
+  var url =
+    !preferLiveMeta && sameSheet && saved.spreadsheetUrl
+      ? saved.spreadsheetUrl
+      : ss.getUrl();
+  return {
+    spreadsheetId: ss.getId(),
+    spreadsheetTitle: title,
+    spreadsheetUrl: url,
+    tabMapping: mapping,
+    availableTabs: getAvailableTabNames_(ss, Boolean(preferLiveMeta)),
+    autoSyncEnabled: sameSheet && typeof saved.autoSyncEnabled === 'boolean' ? saved.autoSyncEnabled : true,
+    lastSyncedAt: (sameSheet && saved.lastSyncedAt) || new Date().toISOString(),
+    lastSyncDirection: (sameSheet && saved.lastSyncDirection) || 'sheets-to-app',
+    lastSyncSummary: (sameSheet && saved.lastSyncSummary) || 'เชื่อมต่อตรงผ่าน Google Apps Script',
+    lastError: null
+  };
+}
+
+function updateSheetsMeta_(ss, mapping, direction, summary) {
+  var cfg = buildSheetsConfig_(ss, mapping);
+  cfg.lastSyncedAt = new Date().toISOString();
+  cfg.lastSyncDirection = direction;
+  cfg.lastSyncSummary = summary;
+  PropertiesService.getScriptProperties().setProperty(PROP_SHEETS_CONFIG, JSON.stringify(cfg));
+  if (REQ_MEMO_) REQ_MEMO_.savedConfig = cfg;
+  return cfg;
+}
+
+function ensureSheetWithHeaders_(ss, tabName, headers) {
+  var sheet = ss.getSheetByName(tabName);
+  if (!sheet) {
+    sheet = ss.insertSheet(tabName);
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    if (REQ_MEMO_) REQ_MEMO_.availableTabs = null;
+  } else if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  }
+  return sheet;
+}
+
+function ensureMissingHeaderColumns_(sheet, orderKeys, aliases, defaultHeaders, keysToEnsure) {
+  if (!sheet || !keysToEnsure || keysToEnsure.length === 0) return;
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  if (lastRow < 1 || lastCol < 1) return;
+  var headerRow = sheet.getRange(1, 1, 1, lastCol).getDisplayValues()[0];
+  var resolved = resolveHeaderColumnMap_(headerRow, aliases, orderKeys);
+  if (!resolved.isHeader) return;
+  var toAppend = [];
+  for (var i = 0; i < keysToEnsure.length; i++) {
+    var k = keysToEnsure[i];
+    if (resolved.indices[k] === -1) {
+      var defIdx = orderKeys.indexOf(k);
+      if (defIdx >= 0 && defaultHeaders[defIdx]) {
+        toAppend.push(defaultHeaders[defIdx]);
+      }
+    }
+  }
+  if (toAppend.length > 0) {
+    sheet.getRange(1, headerRow.length + 1, 1, toAppend.length).setValues([toAppend]);
+    var ssId =
+      REQ_MEMO_ && REQ_MEMO_.ss
+        ? REQ_MEMO_.ss.getId()
+        : sheet.getParent()
+          ? sheet.getParent().getId()
+          : '';
+    if (ssId && sheet.getName()) {
+      invalidateHeaderCache_(ssId, sheet.getName());
+    }
+  }
+}
+
+function seedUsersIfEmpty_(ss, usersTabName) {
+  var sheet = ss.getSheetByName(usersTabName);
+  var existing = sheet ? readSheetRows_(sheet) : [];
+  var hasHeaderOnly =
+    existing.length === 1 &&
+    resolveHeaderColumnMap_(existing[0], USER_ALIASES_, USER_ORDER_).isHeader;
+  var hasRows =
+    existing.length > 1 ||
+    (existing.length === 1 && !hasHeaderOnly && String(existing[0][0] || '').trim() !== '');
+  if (!sheet || !hasRows) {
+    var target = ensureSheetWithHeaders_(ss, usersTabName, USER_HEADERS);
+    if (target.getLastRow() <= 1) {
+      var seed = [
+        ['admin', '1234', 'Super Admin', 'ผู้ดูแลระบบสูงสุด', 'Active'],
+        ['staff1', '123', 'Admin', 'พนักงานขาย 1', 'Active'],
+        ['user1', '123', 'Users', 'ผู้ใช้งานทั่วไป', 'Active']
+      ];
+      target.getRange(2, 1, seed.length, USER_HEADERS.length).setValues(seed);
+    }
+  }
+}
+
+function readSheetRows_(sheet) {
+  if (!sheet) return [];
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  if (lastRow === 0 || lastCol === 0) return [];
+  return sheet.getRange(1, 1, lastRow, lastCol).getDisplayValues();
+}
+
+function normalizeRoleName_(raw) {
+  var lower = String(raw || '').trim().toLowerCase();
+  if (
+    lower === 'super admin' ||
+    lower === 'superadmin' ||
+    lower === 'super_admin' ||
+    lower === 'super-admin'
+  ) {
+    return 'Super Admin';
+  }
+  if (lower === 'admin' || lower === 'แอดมิน' || lower === 'ผู้ดูแลระบบ') return 'Admin';
+  return 'Users';
+}
+
+function normalizePaymentTerm_(raw) {
+  var val = String(raw === undefined || raw === null ? '' : raw).trim();
+  if (!val) return '30';
+  var lower = val.toLowerCase();
+  if (
+    val.indexOf('สด') !== -1 ||
+    lower === 'cash' ||
+    lower === 'cod' ||
+    val === '0' ||
+    /^0\s*(วัน|days?)$/i.test(val)
+  ) {
+    return 'เงินสด';
+  }
+  var numMatch = val.match(/\d+/);
+  if (numMatch && (/^\d+$/.test(val) || /(เครดิต|credit|วัน|day|net)/i.test(val))) {
+    var days = parseInt(numMatch[0], 10);
+    if (days === 0) return 'เงินสด';
+    return String(days);
+  }
+  return val;
+}
+
+function normalizeValidDays_(raw) {
+  var val = String(raw || '').trim();
+  if (!val) return '30';
+  var numMatch = val.match(/\d+/);
+  if (numMatch) {
+    return String(Math.max(1, parseInt(numMatch[0], 10)));
+  }
+  return val;
+}
+
+function detectCategoryCode_(code, name, explicitCategory) {
+  if (explicitCategory) {
+    var upper = String(explicitCategory).trim().toUpperCase();
+    if (upper === 'HARDWARE' || upper.indexOf('ฮาร์ดแวร์') !== -1) return 'HARDWARE';
+    if (upper === 'CONSTRUCTION' || upper.indexOf('ก่อสร้าง') !== -1) return 'CONSTRUCTION';
+    if (upper === 'TOOLS' || upper.indexOf('เครื่องมือช่าง') !== -1) return 'TOOLS';
+  }
+  var prefix = String(code || '').trim().split('-')[0];
+  var desc = String(name || '').toLowerCase();
+  if (
+    ['04', '05', '09'].indexOf(prefix) !== -1 ||
+    /(คีม|ค้อน|ไขควง|ประแจ|ตลับเมตร|เลื่อย|สว่าน|ใบตัด|ใบเจียร|กระดาษทราย|ถุงมือ|แว่นตา|เซฟตี้|วัดระดับ)/.test(desc)
+  ) {
+    return 'TOOLS';
+  }
+  if (
+    ['06', '07', '08', '18'].indexOf(prefix) !== -1 ||
+    /(เกรียง|ปูน|ก่อสร้าง|บันได|ซิลิโคน|กาว|สี|สเปรย์|ก๊อก|วาล์ว|ท่อ|ประปา|สายไฟ|ปลั๊ก|สวิตช์|หลอดไฟ|เอ็น)/.test(desc)
+  ) {
+    return 'CONSTRUCTION';
+  }
+  return 'HARDWARE';
+}
+
+function normalizeDiscountCol_(val) {
+  var raw = String(val === undefined || val === null ? '' : val).replace(/\s*\(แถม\)\s*/g, '').trim();
+  if (!raw) return '0%';
+  var cleaned = raw.replace(/,/g, '').trim();
+  if (/^-?\d+(\.\d+)?%$/.test(cleaned)) {
+    var numPct = parseFloat(cleaned.replace('%', ''));
+    return isNaN(numPct) ? cleaned : Math.round(numPct * 10000) / 10000 + '%';
+  }
+  if (/^-?\d+(\.\d+)?$/.test(cleaned)) {
+    var num = parseFloat(cleaned);
+    if (isNaN(num)) return raw;
+    if (cleaned.indexOf('.') !== -1 && Math.abs(num) > 0 && Math.abs(num) < 1) {
+      return Math.round(num * 10000) / 100 + '%';
+    }
+    return num + '%';
+  }
+  return raw;
+}
+
+function normalizeCashCol_(val) {
+  var raw = String(val === undefined || val === null ? '' : val).trim();
+  if (!raw) return '3%';
+  var lower = raw.toLowerCase();
+  if (lower === 'net' || raw === '-' || raw === 'ไม่มี') return '0%';
+  var cleaned = raw.replace(/,/g, '').trim();
+  if (/^-?\d+(\.\d+)?%$/.test(cleaned)) {
+    var numPct = parseFloat(cleaned.replace('%', ''));
+    return isNaN(numPct) ? cleaned : Math.max(0, numPct) + '%';
+  }
+  var num = parseFloat(cleaned);
+  if (!isNaN(num)) {
+    if (cleaned.indexOf('.') !== -1 && Math.abs(num) > 0 && Math.abs(num) < 1) {
+      return Math.max(0, Math.round(num * 10000) / 100) + '%';
+    }
+    return Math.max(0, num) + '%';
+  }
+  return '3%';
+}
+
+function parseNumericAmount_(val, fallback) {
+  if (typeof val === 'number') {
+    return isFinite(val) ? val : (fallback !== undefined ? fallback : 0);
+  }
+  var raw = String(val === undefined || val === null ? '' : val)
+    .replace(/,/g, '')
+    .replace(/[฿บาทTHB\s]/gi, '')
+    .trim();
+  if (!raw) return fallback !== undefined ? fallback : 0;
+  var num = Number(raw);
+  return isFinite(num) ? num : (fallback !== undefined ? fallback : 0);
+}
+
+function parsePriceCell_(rawPrice) {
+  var raw = String(rawPrice === undefined || rawPrice === null ? '' : rawPrice).trim();
+  if (!raw) return { price: 0, priceNote: null };
+  var normalized = raw.replace(/,/g, '').replace(/฿/g, '').trim();
+  var num = Number(normalized);
+  if (!isFinite(num) || num < 0) {
+    return { price: 0, priceNote: raw };
+  }
+  return { price: Math.round(num * 100) / 100, priceNote: null };
+}
+
+function normalizeHeaderKey_(cell) {
+  return String(cell === undefined || cell === null ? '' : cell)
+    .replace(/\u00a0/g, ' ')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_().:/\\-]+/g, '');
+}
+
+function resolveHeaderColumnMap_(firstRow, aliases, defaultOrder) {
+  var keys = [];
+  for (var k in aliases) {
+    if (Object.prototype.hasOwnProperty.call(aliases, k)) keys.push(k);
+  }
+  var indices = {};
+  for (var d = 0; d < defaultOrder.length; d++) {
+    indices[defaultOrder[d]] = d;
+  }
+  if (!firstRow || firstRow.length === 0) {
+    return { isHeader: false, indices: indices };
+  }
+
+  var normalizedCells = [];
+  for (var c = 0; c < firstRow.length; c++) {
+    normalizedCells.push(normalizeHeaderKey_(firstRow[c]));
+  }
+
+  var matched = {};
+  var matchCount = 0;
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i];
+    var rawAliases = aliases[key];
+    var normAliases = [];
+    for (var a = 0; a < rawAliases.length; a++) {
+      normAliases.push(normalizeHeaderKey_(rawAliases[a]));
+    }
+    var foundIdx = -1;
+    for (var col = 0; col < normalizedCells.length; col++) {
+      if (normalizedCells[col] !== '' && normAliases.indexOf(normalizedCells[col]) !== -1) {
+        foundIdx = col;
+        break;
+      }
+    }
+    if (foundIdx !== -1) {
+      matched[key] = foundIdx;
+      matchCount += 1;
+    }
+  }
+
+  var primaryKey = defaultOrder[0];
+  var hasPrimaryHeader = matched[primaryKey] !== undefined && matched[primaryKey] <= 1;
+  var isHeader = matchCount >= 2 || hasPrimaryHeader;
+  if (!isHeader) {
+    return { isHeader: false, indices: indices };
+  }
+
+  var claimed = {};
+  for (var mk in matched) {
+    if (Object.prototype.hasOwnProperty.call(matched, mk)) {
+      claimed[matched[mk]] = true;
+    }
+  }
+
+  for (var ki = 0; ki < keys.length; ki++) {
+    var curKey = keys[ki];
+    if (matched[curKey] !== undefined) {
+      indices[curKey] = matched[curKey];
+    } else {
+      var defIdx = defaultOrder.indexOf(curKey);
+      var cellAtDef = defIdx >= 0 ? normalizedCells[defIdx] : '';
+      indices[curKey] = defIdx !== -1 && !claimed[defIdx] && !cellAtDef ? defIdx : -1;
+    }
+  }
+
+  return { isHeader: true, indices: indices };
+}
+
+var PRODUCT_ALIASES_ = {
+  code: ['รหัสสินค้า', 'code', 'productcode', 'itemcode', 'sku', 'รหัส'],
+  name: ['ชื่อสินค้า', 'name', 'productname', 'description', 'รายการสินค้า', 'รายละเอียดสินค้า'],
+  pkg: ['บรรจุ/ลัง', 'บรรจุลัง', 'บรรจุ', 'pkg', 'pack', 'packing', 'packcarton'],
+  unit: ['หน่วยนับ', 'หน่วย', 'unit'],
+  price: ['ราคา', 'price', 'unitprice', 'ราคาต่อหน่วย'],
+  discount: ['ส่วนลด', 'discount', 'disc'],
+  cashPercent: ['เงินสด', 'ส่วนลดเงินสด', 'cash', 'cashpercent', 'cashdiscount'],
+  note: ['หมายเหตุ', 'note', 'remarks', 'remark'],
+  category: ['ประเภทสินค้า', 'หมวดหมู่', 'category']
+};
+
+var PRODUCT_ORDER_ = ['code', 'name', 'pkg', 'unit', 'price', 'discount', 'cashPercent', 'note', 'category'];
+
+var CUSTOMER_ALIASES_ = {
+  code: ['รหัสลูกค้า', 'รหัส', 'code', 'customercode', 'custcode', 'customerid', 'id'],
+  name: ['ชื่อลูกค้า', 'ชื่อลูกค้า / ร้านค้า', 'ชื่อร้าน / ลูกค้า', 'เรียน / ชื่อลูกค้า', 'เรียน / ถึง', 'ชื่อร้านค้า', 'ชื่อร้าน', 'ลูกค้า', 'customername', 'companyname', 'company', 'customer', 'name'],
+  address: ['ที่อยู่', 'ที่อยู่ลูกค้า', 'address', 'customeraddress'],
+  taxId: ['เลขผู้เสียภาษี', 'เลขประจำตัวผู้เสียภาษี', 'เลขที่ผู้เสียภาษี', 'เลขประจำตัวผู้เสียภาษีลูกค้า', 'taxid', 'tax'],
+  phone: ['เบอร์โทร', 'เบอร์โทรศัพท์', 'เบอร์ติดต่อ', 'โทร', 'ติดต่อ', 'phone', 'tel', 'contact'],
+  shipping: ['การขนส่ง', 'ขนส่ง', 'วิธีจัดส่ง', 'shipping', 'shippingmethod', 'delivery'],
+  paymentTerm: [
+    'เงื่อนไขชำระ',
+    'เงื่อนไขชำระเงิน',
+    'เงื่อนไขการชำระ',
+    'เงื่อนไขการชำระเงิน',
+    'เงื่อนไข',
+    'การชำระเงิน',
+    'วิธีชำระเงิน',
+    'ชำระเงิน',
+    'เครดิต',
+    'เครดิต (วัน)',
+    'เครดิต(วัน)',
+    'เครดิตวัน',
+    'paymentterm',
+    'paymentterms',
+    'paymentmethod',
+    'payment',
+    'creditterm',
+    'creditterms',
+    'credit',
+    'terms',
+    'term'
+  ]
+};
+
+var CUSTOMER_ORDER_ = ['code', 'name', 'address', 'taxId', 'phone', 'shipping', 'paymentTerm'];
+
+var QUOTATION_ALIASES_ = {
+  quoteNumber: ['เลขที่ใบเสนอราคา', 'เลขที่เอกสาร', 'เลขที่', 'quotenumber', 'quotationno', 'quoteno'],
+  date: ['วันที่', 'วันที่เอกสาร', 'date', 'quotedate', 'documentdate'],
+  customerId: ['รหัสลูกค้า', 'customerid', 'customercode', 'custcode'],
+  customerName: ['ชื่อลูกค้า', 'เรียน / ชื่อลูกค้า', 'เรียน / ถึง', 'ชื่อร้าน / ลูกค้า', 'ชื่อลูกค้า / ร้านค้า', 'ชื่อร้านค้า', 'ชื่อร้าน', 'ลูกค้า', 'customername', 'customer', 'companyname'],
+  customerAddress: ['ที่อยู่', 'ที่อยู่ลูกค้า', 'customeraddress', 'address'],
+  customerContact: ['เบอร์โทร', 'เบอร์โทรศัพท์', 'เบอร์ติดต่อ', 'โทร', 'ติดต่อ', 'customercontact', 'phone', 'tel', 'contact'],
+  customerShipping: ['การขนส่ง', 'ขนส่ง', 'วิธีจัดส่ง', 'customershipping', 'shipping', 'shippingmethod'],
+  grandTotal: ['รวมเป็นเงินสุทธิ', 'ยอดสุทธิ', 'ยอดสุทธิ (บาท)', 'จำนวนเงินรวมทั้งสิ้น', 'ราคาสุทธิ', 'รวมสุทธิ', 'ยอดรวม', 'grandtotal', 'total'],
+  items: ['ข้อมูลสินค้า(JSON)', 'ข้อมูลสินค้า', 'รายการสินค้า(JSON)', 'รายการสินค้า', 'items', 'itemsjson'],
+  customerTaxId: ['เลขผู้เสียภาษี', 'เลขประจำตัวผู้เสียภาษี', 'เลขประจำตัวผู้เสียภาษีลูกค้า', 'เลขที่ผู้เสียภาษี', 'customertaxid', 'taxid'],
+  includeVat: ['คิดVAT', 'คิด VAT', 'คิดภาษี', 'ภาษีมูลค่าเพิ่ม', 'คำนวณภาษีมูลค่าเพิ่ม VAT 7%', 'VAT 7%', 'ภาษี', 'vat', 'includevat'],
+  validDays: ['ยืนราคา(วัน)', 'ยืนราคา', 'วันยืนราคา', 'ระยะเวลายืนราคา', 'validdays', 'validity'],
+  paymentTerm: [
+    'เงื่อนไขชำระ',
+    'เงื่อนไขชำระเงิน',
+    'เงื่อนไขการชำระ',
+    'เงื่อนไขการชำระเงิน',
+    'เงื่อนไข',
+    'การชำระเงิน',
+    'วิธีชำระเงิน',
+    'ชำระเงิน',
+    'เครดิต',
+    'เครดิต (วัน)',
+    'เครดิต(วัน)',
+    'เครดิตวัน',
+    'paymentterm',
+    'paymentterms',
+    'paymentmethod',
+    'payment',
+    'creditterm',
+    'creditterms',
+    'credit',
+    'terms',
+    'term'
+  ],
+  note: ['หมายเหตุเอกสาร', 'หมายเหตุใบเสนอราคา', 'หมายเหตุ', 'note', 'remarks'],
+  salesContact: ['ผู้ติดต่อ', 'ชื่อผู้ติดต่อ', 'พนักงานขาย', 'ผู้เสนอราคา', 'salescontact', 'contactperson', 'salesperson']
+};
+
+var QUOTATION_ORDER_ = [
+  'quoteNumber', 'date', 'customerId', 'customerName', 'customerAddress',
+  'customerContact', 'customerShipping', 'grandTotal', 'items',
+  'customerTaxId', 'includeVat', 'validDays', 'paymentTerm', 'note', 'salesContact'
+];
+
+var USER_ALIASES_ = {
+  username: ['username', 'user', 'userid', 'ชื่อผู้ใช้', 'ชื่อผู้ใช้งาน', 'บัญชีผู้ใช้', 'รหัสผู้ใช้'],
+  password: ['password', 'pass', 'pwd', 'รหัสผ่าน'],
+  role: ['role', 'สิทธิ์', 'สิทธิ์ (Role)', 'ตำแหน่ง', 'บทบาท'],
+  name: ['name', 'fullname', 'ชื่อ-นามสกุล', 'ชื่อ-สกุล', 'ชื่อ'],
+  status: ['status', 'สถานะ', 'active']
+};
+
+var USER_ORDER_ = ['username', 'password', 'role', 'name', 'status'];
+
+var BACKORDER_ALIASES_ = {
+  id: ['id', 'backorderid', 'รหัสอ้างอิง', 'รหัสรายการ', 'เลขที่อ้างอิง'],
+  date: ['date', 'deliverydate', 'วันที่', 'วันที่ส่ง', 'กำหนดส่ง'],
+  poNumber: ['ponumber', 'po', 'เลขที่ po', 'เลขที่po', 'po no'],
+  customerId: ['customerid', 'customercode', 'รหัสลูกค้า'],
+  customerName: ['customername', 'ชื่อลูกค้า', 'ร้านค้า', 'ชื่อร้าน'],
+  customerAddress: ['customeraddress', 'address', 'ที่อยู่'],
+  customerShipping: ['customershipping', 'shipping', 'การขนส่ง', 'ขนส่ง'],
+  grandTotal: ['grandtotal', 'total', 'ยอดรวม', 'รวมเป็นเงิน'],
+  items: ['items', 'ข้อมูลสินค้า(json)', 'ข้อมูลสินค้า', 'รายการสินค้า', 'รายการสินค้า(json)', 'รายการ', 'สินค้า', 'itemsjson', 'รายการสินค้าที่ค้างส่ง', 'รายการค้างส่ง'],
+  note: ['note', 'หมายเหตุ'],
+  status: ['status', 'สถานะ'],
+  updatedBy: ['updatedby', 'ผู้บันทึก'],
+  updatedAt: ['updatedat', 'อัปเดตล่าสุด']
+};
+
+var BACKORDER_ORDER_ = [
+  'id', 'date', 'poNumber', 'customerId', 'customerName', 'customerAddress',
+  'customerShipping', 'grandTotal', 'items', 'note', 'status', 'updatedBy', 'updatedAt'
+];
+
+function getCachedHeaderRow_(ssId, tabName) {
+  var cacheKey = CACHE_HEADER_PREFIX + '_' + ssId + '_' + tabName;
+  if (REQ_MEMO_ && REQ_MEMO_.headers && REQ_MEMO_.headers[cacheKey]) {
+    return REQ_MEMO_.headers[cacheKey];
+  }
+  try {
+    var raw = CacheService.getScriptCache().get(cacheKey);
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        if (REQ_MEMO_) {
+          if (!REQ_MEMO_.headers) REQ_MEMO_.headers = {};
+          REQ_MEMO_.headers[cacheKey] = parsed;
+        }
+        return parsed;
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+  return null;
+}
+
+function setCachedHeaderRow_(ssId, tabName, headerRow) {
+  if (!Array.isArray(headerRow) || headerRow.length === 0) return;
+  var cacheKey = CACHE_HEADER_PREFIX + '_' + ssId + '_' + tabName;
+  if (REQ_MEMO_) {
+    if (!REQ_MEMO_.headers) REQ_MEMO_.headers = {};
+    REQ_MEMO_.headers[cacheKey] = headerRow;
+  }
+  try {
+    var json = JSON.stringify(headerRow);
+    if (json.length <= 20000) {
+      var map = {};
+      map[cacheKey] = json;
+      CacheService.getScriptCache().putAll(map, METADATA_CACHE_TTL_SEC);
+    }
+  } catch (e) {
+    // ignore
+  }
+}
+
+function invalidateHeaderCache_(ssId, tabName) {
+  var cacheKey = CACHE_HEADER_PREFIX + '_' + ssId + '_' + tabName;
+  if (REQ_MEMO_ && REQ_MEMO_.headers) {
+    delete REQ_MEMO_.headers[cacheKey];
+  }
+  try {
+    CacheService.getScriptCache().remove(cacheKey);
+  } catch (e) {
+    // ignore
+  }
+}
+
+function buildAlignedRowValues_(sheet, orderKeys, aliases, defaultHeaders, valuesByKey, defaultCells, existingRowCells) {
+  var ssId =
+    REQ_MEMO_ && REQ_MEMO_.ss
+      ? REQ_MEMO_.ss.getId()
+      : sheet && typeof sheet.getParent === 'function' && sheet.getParent()
+        ? sheet.getParent().getId()
+        : '';
+  var tabName = sheet ? sheet.getName() : '';
+  var headerRow = ssId && tabName ? getCachedHeaderRow_(ssId, tabName) : null;
+  if (!headerRow) {
+    var lastCol = sheet ? sheet.getLastColumn() : 0;
+    if (sheet && sheet.getLastRow() >= 1 && lastCol > 0) {
+      headerRow = sheet.getRange(1, 1, 1, lastCol).getDisplayValues()[0];
+      if (ssId && tabName && headerRow && headerRow.length > 0) {
+        setCachedHeaderRow_(ssId, tabName, headerRow);
+      }
+    } else {
+      headerRow = defaultHeaders;
+    }
+  }
+  var resolved = resolveHeaderColumnMap_(headerRow, aliases, orderKeys);
+  if (!resolved.isHeader) {
+    return defaultCells;
+  }
+  var totalCols = resolved.isHeader ? headerRow.length : Math.max(headerRow.length, defaultHeaders.length);
+  var out = [];
+  for (var i = 0; i < totalCols; i++) {
+    out.push(existingRowCells && existingRowCells[i] !== undefined ? existingRowCells[i] : '');
+  }
+  for (var k = 0; k < orderKeys.length; k++) {
+    var key = orderKeys[k];
+    var colIdx = resolved.indices[key];
+    if (colIdx >= 0 && colIdx < out.length) {
+      out[colIdx] = valuesByKey[key];
+    }
+  }
+  return out;
+}
+
+function rowCellsToProduct_(cells, rowIndex, nowIso, columnMap) {
+  var colCode = columnMap ? columnMap.code : 0;
+  var colName = columnMap ? columnMap.name : 1;
+  var rawCode = (colCode >= 0 && cells && cells[colCode] !== undefined ? String(cells[colCode]) : '').replace(/\u00a0/g, ' ').trim();
+  var rawName = (colName >= 0 && cells && cells[colName] !== undefined ? String(cells[colName]) : '').replace(/\u00a0/g, ' ').trim();
+  if (!rawCode && !rawName) return null;
+
+  var colPkg = columnMap ? columnMap.pkg : 2;
+  var colUnit = columnMap ? columnMap.unit : 3;
+  var colPrice = columnMap ? columnMap.price : 4;
+  var colDisc = columnMap ? columnMap.discount : 5;
+  var colCash = columnMap ? columnMap.cashPercent : 6;
+  var colNote = columnMap ? columnMap.note : 7;
+  var colCat = columnMap ? columnMap.category : 8;
+
+  var code = rawCode || '-';
+  var name = rawName || rawCode;
+  var pkg = (colPkg >= 0 && cells[colPkg] !== undefined ? String(cells[colPkg]).trim() : '') || '-';
+  var unit = (colUnit >= 0 && cells[colUnit] !== undefined ? String(cells[colUnit]).trim() : '') || 'ชิ้น';
+  var parsedPrice = parsePriceCell_(colPrice >= 0 ? cells[colPrice] : '');
+  var discount = normalizeDiscountCol_(colDisc >= 0 ? cells[colDisc] : '');
+  var cashPercent = normalizeCashCol_(colCash >= 0 ? cells[colCash] : '');
+  var note = (colNote >= 0 && cells[colNote] !== undefined ? String(cells[colNote]).trim() : '') || '-';
+  if (parsedPrice.priceNote) {
+    note = note === '-' ? 'ราคา: ' + parsedPrice.priceNote : note + ' (ราคา: ' + parsedPrice.priceNote + ')';
+  }
+  var category = detectCategoryCode_(code, name, colCat >= 0 && cells[colCat] !== undefined ? String(cells[colCat]).trim() : '');
+  return {
+    id: 'prod-row-' + rowIndex,
+    code: code,
+    name: name,
+    pkg: pkg,
+    unit: unit,
+    price: parsedPrice.price,
+    discount: discount,
+    cashPercent: cashPercent,
+    note: note,
+    category: category,
+    updatedAt: nowIso
+  };
+}
+
+function productToRowCells_(p) {
+  return [
+    p.code === '-' ? '' : p.code,
+    p.name,
+    p.pkg || '-',
+    p.unit || 'ชิ้น',
+    p.price,
+    p.discount || '0%',
+    p.cashPercent || '3%',
+    p.note || '-',
+    p.category || 'HARDWARE'
+  ];
+}
+
+function buildAlignedProductRow_(sheet, product, existingRowCells) {
+  return buildAlignedRowValues_(
+    sheet,
+    PRODUCT_ORDER_,
+    PRODUCT_ALIASES_,
+    PRODUCT_HEADERS,
+    {
+      code: product.code === '-' ? '' : product.code,
+      name: product.name,
+      pkg: product.pkg || '-',
+      unit: product.unit || 'ชิ้น',
+      price: product.price,
+      discount: product.discount || '0%',
+      cashPercent: product.cashPercent || '3%',
+      note: product.note || '-',
+      category: product.category || 'HARDWARE'
+    },
+    productToRowCells_(product),
+    existingRowCells
+  );
+}
+
+function fnv1aHash_(str) {
+  var h = 0x811c9dc5;
+  for (var i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = (h + (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24)) >>> 0;
+  }
+  return h.toString(16);
+}
+
+function computeProductsHash_(products) {
+  var parts = [String(products.length)];
+  for (var i = 0; i < products.length; i++) {
+    var p = products[i];
+    parts.push(p.id + '|' + p.code + '|' + p.name + '|' + p.pkg + '|' + p.unit + '|' + p.price + '|' + p.discount + '|' + p.cashPercent + '|' + p.note + '|' + p.category);
+  }
+  return products.length + ':' + fnv1aHash_(parts.join('\n'));
+}
+
+function computeCustomersHash_(customers) {
+  var parts = [String(customers.length)];
+  for (var i = 0; i < customers.length; i++) {
+    var c = customers[i];
+    parts.push(c.id + '|' + c.code + '|' + c.name + '|' + c.address + '|' + c.taxId + '|' + c.phone + '|' + c.shipping + '|' + c.paymentTerm);
+  }
+  return customers.length + ':' + fnv1aHash_(parts.join('\n'));
+}
+
+function computeQuotationsHash_(quotations) {
+  var parts = [String(quotations.length)];
+  for (var i = 0; i < quotations.length; i++) {
+    var q = quotations[i];
+    parts.push(
+      q.quoteNumber + '|' + q.date + '|' + q.customerId + '|' + q.customerName + '|' +
+      q.customerAddress + '|' + q.customerTaxId + '|' + q.customerContact + '|' +
+      q.customerShipping + '|' + q.grandTotal + '|' + (q.includeVat ? '1' : '0') + '|' +
+      q.validDays + '|' + q.paymentTerm + '|' + (q.note || '') + '|' + (q.salesContact || '') + '|' + JSON.stringify(q.items || [])
+    );
+  }
+  return quotations.length + ':' + fnv1aHash_(parts.join('\n'));
+}
+
+function computeUsersHash_(users) {
+  var parts = [String(users.length)];
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    parts.push(u.id + '|' + u.username + '|' + u.role + '|' + u.name + '|' + u.status);
+  }
+  return users.length + ':' + fnv1aHash_(parts.join('\n'));
+}
+
+function computeBackordersHash_(backorders) {
+  var parts = [String(backorders.length)];
+  for (var i = 0; i < backorders.length; i++) {
+    var b = backorders[i];
+    parts.push(
+      b.id + '|' + b.date + '|' + (b.poNumber || '') + '|' + (b.customerId || '') + '|' +
+      b.customerName + '|' + (b.customerAddress || '') + '|' + (b.customerShipping || '') + '|' +
+      b.grandTotal + '|' + (b.note || '') + '|' + (b.status || '') + '|' + JSON.stringify(b.items || [])
+    );
+  }
+  return backorders.length + ':' + fnv1aHash_(parts.join('\n'));
+}
+
+function computeNotificationsHash_(notifications) {
+  var parts = [String(notifications.length)];
+  for (var i = 0; i < notifications.length; i++) {
+    var n = notifications[i];
+    parts.push(n.id + '|' + (Array.isArray(n.readBy) ? n.readBy.join(',') : ''));
+  }
+  return notifications.length + ':' + fnv1aHash_(parts.join('\n'));
+}
+
+function getCachedProducts_(ssId, tabName) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var metaRaw = cache.get(CACHE_PRODUCTS_PREFIX + '_META_' + ssId + '_' + tabName);
+    if (!metaRaw) return null;
+    var meta = JSON.parse(metaRaw);
+    if (!meta || !meta.chunks) return null;
+    var keys = [];
+    for (var i = 0; i < meta.chunks; i++) {
+      keys.push(CACHE_PRODUCTS_PREFIX + '_' + ssId + '_' + tabName + '_' + i);
+    }
+    var parts = [];
+    if (typeof cache.getAll === 'function' && keys.length > 0) {
+      var fetched = cache.getAll(keys) || {};
+      for (var k = 0; k < keys.length; k++) {
+        var val = fetched[keys[k]];
+        if (val === undefined || val === null) return null;
+        parts.push(val);
+      }
+    } else {
+      for (var j = 0; j < keys.length; j++) {
+        var chunk = cache.get(keys[j]);
+        if (chunk === null || chunk === undefined) return null;
+        parts.push(chunk);
+      }
+    }
+    var list = JSON.parse(parts.join(''));
+    return { items: list, hash: meta.hash || computeProductsHash_(list) };
+  } catch (e) {
+    return null;
+  }
+}
+
+function setCachedProducts_(ssId, tabName, products, hash) {
+  try {
+    var json = JSON.stringify(products);
+    var chunkSize = 85000;
+    var chunks = Math.ceil(json.length / chunkSize);
+    if (chunks > 60) return;
+    var cache = CacheService.getScriptCache();
+    var batchSize = 8;
+    for (var start = 0; start < chunks; start += batchSize) {
+      var chunkMap = {};
+      var end = Math.min(chunks, start + batchSize);
+      for (var i = start; i < end; i++) {
+        chunkMap[CACHE_PRODUCTS_PREFIX + '_' + ssId + '_' + tabName + '_' + i] = json.slice(
+          i * chunkSize,
+          (i + 1) * chunkSize
+        );
+      }
+      cache.putAll(chunkMap, PRODUCTS_CACHE_TTL_SEC);
+    }
+    var metaMap = {};
+    metaMap[CACHE_PRODUCTS_PREFIX + '_META_' + ssId + '_' + tabName] = JSON.stringify({
+      chunks: chunks,
+      hash: hash
+    });
+    cache.putAll(metaMap, PRODUCTS_CACHE_TTL_SEC);
+  } catch (e) {
+    // ignore cache size errors
+  }
+}
+
+function invalidateProductsCache_(ssArg, mappingArg) {
+  if (REQ_MEMO_) {
+    REQ_MEMO_.products = null;
+    REQ_MEMO_.productsHash = null;
+  }
+  try {
+    var ss = ssArg || getTargetSpreadsheet_();
+    if (!ss) return;
+    var mapping = mappingArg || getResolvedMapping_(ss);
+    var cache = CacheService.getScriptCache();
+    var metaKey = CACHE_PRODUCTS_PREFIX + '_META_' + ss.getId() + '_' + mapping.products;
+    var metaRaw = cache.get(metaKey);
+    cache.remove(metaKey);
+    if (metaRaw) {
+      var meta = JSON.parse(metaRaw);
+      if (meta && meta.chunks) {
+        var keys = [];
+        for (var i = 0; i < meta.chunks; i++) {
+          keys.push(CACHE_PRODUCTS_PREFIX + '_' + ss.getId() + '_' + mapping.products + '_' + i);
+        }
+        cache.removeAll(keys);
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+}
+
+function getCachedEntity_(ssId, kind, tabName) {
+  try {
+    var raw = CacheService.getScriptCache().get(CACHE_ENTITY_PREFIX + '_' + kind + '_' + ssId + '_' + tabName);
+    if (!raw) return null;
+    var parsed = JSON.parse(raw);
+    return parsed && Array.isArray(parsed.items) ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function setCachedEntity_(ssId, kind, tabName, items, hash) {
+  try {
+    var json = JSON.stringify({ items: items, hash: hash });
+    if (json.length > 90000) return;
+    var map = {};
+    map[CACHE_ENTITY_PREFIX + '_' + kind + '_' + ssId + '_' + tabName] = json;
+    CacheService.getScriptCache().putAll(map, SMALL_ENTITY_CACHE_TTL_SEC);
+  } catch (e) {
+    // ignore
+  }
+}
+
+function invalidateEntityCache_(ssId, kind, tabName) {
+  if (REQ_MEMO_) {
+    if (kind === 'customers') { REQ_MEMO_.customers = null; REQ_MEMO_.customersHash = null; }
+    if (kind === 'quotations') { REQ_MEMO_.quotations = null; REQ_MEMO_.quotationsHash = null; }
+    if (kind === 'backorders') { REQ_MEMO_.backorders = null; REQ_MEMO_.backordersHash = null; }
+    if (kind === 'users') { REQ_MEMO_.users = null; REQ_MEMO_.usersHash = null; }
+  }
+  invalidateHeaderCache_(ssId, tabName);
+  try {
+    CacheService.getScriptCache().remove(CACHE_ENTITY_PREFIX + '_' + kind + '_' + ssId + '_' + tabName);
+  } catch (e) {
+    // ignore
+  }
+}
+
+function invalidateAllCaches_(ssArg, mappingArg) {
+  var ss = ssArg || getTargetSpreadsheet_();
+  if (!ss) return;
+  var ssId = ss.getId();
+  if (REQ_MEMO_) {
+    REQ_MEMO_.availableTabs = null;
+    REQ_MEMO_.headers = {};
+  }
+  try {
+    CacheService.getScriptCache().remove(CACHE_TABS_PREFIX + '_' + ssId);
+  } catch (e) {
+    // ignore
+  }
+  var mapping = mappingArg || getResolvedMapping_(ss);
+  invalidateProductsCache_(ss, mapping);
+  invalidateHeaderCache_(ssId, mapping.products);
+  invalidateEntityCache_(ssId, 'customers', mapping.customers);
+  invalidateEntityCache_(ssId, 'quotations', mapping.quotations);
+  invalidateEntityCache_(ssId, 'backorders', mapping.backorders || DEFAULT_MAPPING.backorders);
+  invalidateEntityCache_(ssId, 'users', mapping.users);
+}
+
+function readProductsWithMeta_(ss, tabName) {
+  if (REQ_MEMO_ && REQ_MEMO_.products) {
+    return { items: REQ_MEMO_.products, hash: REQ_MEMO_.productsHash };
+  }
+  var cached = getCachedProducts_(ss.getId(), tabName);
+  if (cached) {
+    if (REQ_MEMO_) {
+      REQ_MEMO_.products = cached.items;
+      REQ_MEMO_.productsHash = cached.hash;
+    }
+    return cached;
+  }
+
+  var sheet = ss.getSheetByName(tabName);
+  var rows = readSheetRows_(sheet);
+  if (rows.length === 0) {
+    var emptyRes = { items: [], hash: '0:0' };
+    if (REQ_MEMO_) {
+      REQ_MEMO_.products = emptyRes.items;
+      REQ_MEMO_.productsHash = emptyRes.hash;
+    }
+    return emptyRes;
+  }
+  var nowIso = new Date().toISOString();
+  setCachedHeaderRow_(ss.getId(), tabName, rows[0]);
+  var resolved = resolveHeaderColumnMap_(rows[0], PRODUCT_ALIASES_, PRODUCT_ORDER_);
+  var startIdx = resolved.isHeader ? 1 : 0;
+  var out = [];
+  for (var i = startIdx; i < rows.length; i++) {
+    var prod = rowCellsToProduct_(rows[i], i + 1, nowIso, resolved.indices);
+    if (prod) out.push(prod);
+  }
+  var hash = computeProductsHash_(out);
+  setCachedProducts_(ss.getId(), tabName, out, hash);
+  if (REQ_MEMO_) {
+    REQ_MEMO_.products = out;
+    REQ_MEMO_.productsHash = hash;
+  }
+  return { items: out, hash: hash };
+}
+
+function readProducts_(ss, tabName) {
+  return readProductsWithMeta_(ss, tabName).items;
+}
+
+function readCustomersWithMeta_(ss, tabName) {
+  if (REQ_MEMO_ && REQ_MEMO_.customers) {
+    return { items: REQ_MEMO_.customers, hash: REQ_MEMO_.customersHash };
+  }
+  var cached = getCachedEntity_(ss.getId(), 'customers', tabName);
+  if (cached) {
+    if (REQ_MEMO_) {
+      REQ_MEMO_.customers = cached.items;
+      REQ_MEMO_.customersHash = cached.hash;
+    }
+    return cached;
+  }
+
+  var sheet = ss.getSheetByName(tabName);
+  var rows = readSheetRows_(sheet);
+  if (rows.length === 0) {
+    var emptyCust = { items: [], hash: '0:0' };
+    if (REQ_MEMO_) {
+      REQ_MEMO_.customers = emptyCust.items;
+      REQ_MEMO_.customersHash = emptyCust.hash;
+    }
+    return emptyCust;
+  }
+  var nowIso = new Date().toISOString();
+  setCachedHeaderRow_(ss.getId(), tabName, rows[0]);
+  var resolved = resolveHeaderColumnMap_(rows[0], CUSTOMER_ALIASES_, CUSTOMER_ORDER_);
+  var startIdx = resolved.isHeader ? 1 : 0;
+  var indices = resolved.indices;
+  var out = [];
+  for (var i = startIdx; i < rows.length; i++) {
+    var r = rows[i] || [];
+    var code = indices.code >= 0 && r[indices.code] !== undefined ? String(r[indices.code]).trim() : '';
+    var name = indices.name >= 0 && r[indices.name] !== undefined ? String(r[indices.name]).trim() : '';
+    if (!code && !name) continue;
+    var rawCustPaymentTerm = indices.paymentTerm >= 0 && r[indices.paymentTerm] !== undefined ? String(r[indices.paymentTerm]).trim() : '';
+    out.push({
+      id: 'cust-row-' + (i + 1),
+      code: code || 'CUST-' + String(out.length + 1).padStart(3, '0'),
+      name: name || code,
+      address: indices.address >= 0 && r[indices.address] !== undefined ? String(r[indices.address]).trim() : '',
+      taxId: indices.taxId >= 0 && r[indices.taxId] !== undefined ? String(r[indices.taxId]).trim() : '',
+      phone: indices.phone >= 0 && r[indices.phone] !== undefined ? String(r[indices.phone]).trim() : '',
+      shipping: indices.shipping >= 0 && r[indices.shipping] !== undefined ? String(r[indices.shipping]).trim() : '',
+      paymentTerm: normalizePaymentTerm_(rawCustPaymentTerm !== '' ? rawCustPaymentTerm : '30'),
+      updatedAt: nowIso
+    });
+  }
+  var hash = computeCustomersHash_(out);
+  setCachedEntity_(ss.getId(), 'customers', tabName, out, hash);
+  if (REQ_MEMO_) {
+    REQ_MEMO_.customers = out;
+    REQ_MEMO_.customersHash = hash;
+  }
+  return { items: out, hash: hash };
+}
+
+function readCustomers_(ss, tabName) {
+  return readCustomersWithMeta_(ss, tabName).items;
+}
+
+function parseQtyValue_(val) {
+  var cleaned = String(val === undefined || val === null ? '' : val).replace(/,/g, '').trim();
+  if (!cleaned) return 1;
+  var num = parseFloat(cleaned);
+  if (isNaN(num) || num <= 0) return 1;
+  return Math.round(num * 100) / 100;
+}
+
+function normalizeQuotationItemsFromSheet_(rawItems, rowIndex) {
+  if (!Array.isArray(rawItems)) return [];
+  var out = [];
+  for (var idx = 0; idx < rawItems.length; idx++) {
+    var it = rawItems[idx];
+    if (!it || typeof it !== 'object') continue;
+    var basePrice = Number(it.basePrice !== undefined ? it.basePrice : it.customPrice) || 0;
+    var customPrice = Number(it.customPrice !== undefined ? it.customPrice : it.basePrice) || 0;
+    out.push({
+      id: String(it.id || 'qi-row-' + rowIndex + '-' + (idx + 1)),
+      productId: String(it.productId || it.id || 'prod-' + (idx + 1)),
+      code: String(it.code || '-'),
+      name: String(it.name || '-'),
+      pkg: String(it.pkg || '-'),
+      unit: String(it.unit || 'ชิ้น'),
+      basePrice: Math.max(0, basePrice),
+      customPrice: Math.max(0, customPrice),
+      qty: parseQtyValue_(it.qty !== undefined ? it.qty : 1),
+      customDiscount: normalizeDiscountCol_(it.customDiscount !== undefined ? it.customDiscount : '0%'),
+      itemDiscVal: Math.min(100, Math.max(0, Number(it.itemDiscVal) || 0)),
+      statusMode: it.statusMode === 'free' || it.statusMode === 'dash' ? it.statusMode : 'normal',
+      includeCash: Boolean(it.includeCash),
+      cashPercent: normalizeCashCol_(it.cashPercent !== undefined ? it.cashPercent : '3%'),
+      note: String(it.note || '-')
+    });
+  }
+  return out;
+}
+
+function parseIncludeVatCell_(raw) {
+  var vatRaw = String(raw || '').trim().toLowerCase();
+  if (!vatRaw) return false;
+  if (
+    vatRaw === 'true' ||
+    vatRaw === '1' ||
+    vatRaw === 'yes' ||
+    vatRaw === 'y' ||
+    vatRaw === 'on' ||
+    vatRaw === 'มี' ||
+    vatRaw === 'ใช่' ||
+    vatRaw === 'คิด' ||
+    vatRaw === 'คิดภาษี' ||
+    vatRaw === 'คิดvat' ||
+    vatRaw === 'คิด vat'
+  ) {
+    return true;
+  }
+  return (
+    (vatRaw.indexOf('vat') !== -1 || vatRaw.indexOf('ภาษี') !== -1) &&
+    vatRaw.indexOf('ไม่') === -1 &&
+    vatRaw.indexOf('no') === -1 &&
+    vatRaw.indexOf('false') === -1
+  );
+}
+
+function computeQuotationGrandTotalFallback_(items, includeVat) {
+  var subtotal = 0;
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    if (!it || it.statusMode === 'free' || it.statusMode === 'dash') continue;
+    var qty = parseQtyValue_(it.qty);
+    var unitPrice = Math.max(0, isFinite(Number(it.customPrice)) ? Number(it.customPrice) : Number(it.basePrice) || 0);
+    var lineTotal = unitPrice * qty;
+    var rawDisc = String(it.customDiscount || '').replace(/\s*\(แถม\)\s*/g, '').trim();
+    var numDisc = parseFloat(rawDisc.replace(/,/g, '').replace(/[^0-9.-]/g, '')) || 0;
+    var isAmount = rawDisc.indexOf('บาท') !== -1 || rawDisc.indexOf('฿') !== -1 || (rawDisc.indexOf('%') === -1 && numDisc > 100);
+    if (numDisc > 0) {
+      lineTotal = Math.max(0, lineTotal - (isAmount ? numDisc * qty : lineTotal * (numDisc / 100)));
+    }
+    var extraPct = Math.min(100, Math.max(0, Number(it.itemDiscVal) || 0));
+    if (extraPct > 0) {
+      lineTotal = Math.max(0, lineTotal - lineTotal * (extraPct / 100));
+    }
+    var cashPct = parseFloat(normalizeCashCol_(it.cashPercent).replace('%', '')) || 0;
+    if (it.includeCash && cashPct > 0) {
+      lineTotal = Math.max(0, lineTotal - lineTotal * (Math.min(100, cashPct) / 100));
+    }
+    subtotal += Math.max(0, lineTotal);
+  }
+  var total = includeVat ? subtotal * 1.07 : subtotal;
+  return Math.round(total * 100) / 100;
+}
+
+function readQuotationsWithMeta_(ss, tabName) {
+  if (REQ_MEMO_ && REQ_MEMO_.quotations) {
+    return { items: REQ_MEMO_.quotations, hash: REQ_MEMO_.quotationsHash };
+  }
+  var cached = getCachedEntity_(ss.getId(), 'quotations', tabName);
+  if (cached) {
+    if (REQ_MEMO_) {
+      REQ_MEMO_.quotations = cached.items;
+      REQ_MEMO_.quotationsHash = cached.hash;
+    }
+    return cached;
+  }
+
+  var sheet = ss.getSheetByName(tabName);
+  var rows = readSheetRows_(sheet);
+  if (rows.length === 0) {
+    var emptyQ = { items: [], hash: '0:0' };
+    if (REQ_MEMO_) {
+      REQ_MEMO_.quotations = emptyQ.items;
+      REQ_MEMO_.quotationsHash = emptyQ.hash;
+    }
+    return emptyQ;
+  }
+  var nowIso = new Date().toISOString();
+  setCachedHeaderRow_(ss.getId(), tabName, rows[0]);
+  var resolved = resolveHeaderColumnMap_(rows[0], QUOTATION_ALIASES_, QUOTATION_ORDER_);
+  var startIdx = resolved.isHeader ? 1 : 0;
+  var indices = resolved.indices;
+  var out = [];
+  for (var i = startIdx; i < rows.length; i++) {
+    var r = rows[i] || [];
+    var rawQuoteNumber = indices.quoteNumber >= 0 && r[indices.quoteNumber] !== undefined ? String(r[indices.quoteNumber]).trim() : '';
+    var rawCustomerName = indices.customerName >= 0 && r[indices.customerName] !== undefined ? String(r[indices.customerName]).trim() : '';
+    var rawCustomerId = indices.customerId >= 0 && r[indices.customerId] !== undefined ? String(r[indices.customerId]).trim() : '';
+    if (!rawQuoteNumber && !rawCustomerName) continue;
+
+    var quoteNumber = rawQuoteNumber || 'QT-ROW-' + (i + 1);
+    var customerName = rawCustomerName || rawCustomerId || '-';
+    var rawItemsText = indices.items >= 0 && r[indices.items] !== undefined ? String(r[indices.items]).trim() : '';
+    var items = [];
+    if (rawItemsText) {
+      try {
+        items = normalizeQuotationItemsFromSheet_(JSON.parse(rawItemsText), i + 1);
+      } catch (e) {
+        items = [];
+      }
+    }
+
+    var rawVat = indices.includeVat >= 0 && r[indices.includeVat] !== undefined ? String(r[indices.includeVat]).trim() : '';
+    var includeVat = parseIncludeVatCell_(rawVat);
+    var rawTotal = indices.grandTotal >= 0 && r[indices.grandTotal] !== undefined ? String(r[indices.grandTotal]).trim() : '';
+    var parsedTotal = parseFloat(rawTotal.replace(/,/g, '').replace(/[฿บาทTHB\s]/gi, ''));
+    var grandTotal = rawTotal && isFinite(parsedTotal)
+      ? parsedTotal
+      : (items.length > 0 ? computeQuotationGrandTotalFallback_(items, includeVat) : 0);
+    var rawQuotePaymentTerm = indices.paymentTerm >= 0 && r[indices.paymentTerm] !== undefined ? String(r[indices.paymentTerm]).trim() : '';
+    var rawSalesContact = indices.salesContact >= 0 && r[indices.salesContact] !== undefined ? String(r[indices.salesContact]).trim() : '';
+    var quoteRec = {
+      _rowNum: i + 1,
+      quoteNumber: quoteNumber,
+      date: indices.date >= 0 && r[indices.date] !== undefined ? String(r[indices.date]).trim() : '',
+      customerId: rawCustomerId,
+      customerName: customerName,
+      customerAddress: indices.customerAddress >= 0 && r[indices.customerAddress] !== undefined ? String(r[indices.customerAddress]).trim() : '',
+      customerContact: indices.customerContact >= 0 && r[indices.customerContact] !== undefined ? String(r[indices.customerContact]).trim() : '',
+      customerShipping: indices.customerShipping >= 0 && r[indices.customerShipping] !== undefined ? String(r[indices.customerShipping]).trim() : '',
+      grandTotal: Math.round(grandTotal * 100) / 100,
+      items: items,
+      customerTaxId: indices.customerTaxId >= 0 && r[indices.customerTaxId] !== undefined ? String(r[indices.customerTaxId]).trim() : '',
+      includeVat: includeVat,
+      validDays: normalizeValidDays_((indices.validDays >= 0 && r[indices.validDays] !== undefined ? String(r[indices.validDays]).trim() : '') || '30'),
+      paymentTerm: normalizePaymentTerm_(rawQuotePaymentTerm !== '' ? rawQuotePaymentTerm : '30'),
+      note: indices.note >= 0 && r[indices.note] !== undefined ? String(r[indices.note]).trim() : '',
+      updatedAt: nowIso
+    };
+    if (rawSalesContact) {
+      quoteRec.salesContact = rawSalesContact;
+    }
+    out.push(quoteRec);
+  }
+  out.reverse();
+  var hash = computeQuotationsHash_(out);
+  setCachedEntity_(ss.getId(), 'quotations', tabName, out, hash);
+  if (REQ_MEMO_) {
+    REQ_MEMO_.quotations = out;
+    REQ_MEMO_.quotationsHash = hash;
+  }
+  return { items: out, hash: hash };
+}
+
+function readQuotations_(ss, tabName) {
+  return readQuotationsWithMeta_(ss, tabName).items;
+}
+
+function normalizeBackorderItemsFromSheet_(rawItems, rowIndex, fallbackDate) {
+  var base = normalizeQuotationItemsFromSheet_(rawItems, rowIndex);
+  if (!Array.isArray(rawItems)) return [];
+  for (var i = 0; i < base.length; i++) {
+    var rawDel = rawItems[i] && rawItems[i].deliveryDate !== undefined ? String(rawItems[i].deliveryDate).trim() : '';
+    base[i].deliveryDate = rawDel || fallbackDate || '';
+  }
+  return base;
+}
+
+function readBackordersWithMeta_(ss, tabName) {
+  var effectiveTab = tabName || DEFAULT_MAPPING.backorders;
+  if (REQ_MEMO_ && REQ_MEMO_.backorders) {
+    return { items: REQ_MEMO_.backorders, hash: REQ_MEMO_.backordersHash };
+  }
+  var cached = getCachedEntity_(ss.getId(), 'backorders', effectiveTab);
+  if (cached) {
+    if (REQ_MEMO_) {
+      REQ_MEMO_.backorders = cached.items;
+      REQ_MEMO_.backordersHash = cached.hash;
+    }
+    return cached;
+  }
+
+  var sheet = ss.getSheetByName(effectiveTab);
+  var rows = readSheetRows_(sheet);
+  if (rows.length === 0) {
+    var emptyB = { items: [], hash: '0:0' };
+    if (REQ_MEMO_) {
+      REQ_MEMO_.backorders = emptyB.items;
+      REQ_MEMO_.backordersHash = emptyB.hash;
+    }
+    return emptyB;
+  }
+  var nowIso = new Date().toISOString();
+  setCachedHeaderRow_(ss.getId(), effectiveTab, rows[0]);
+  var resolved = resolveHeaderColumnMap_(rows[0], BACKORDER_ALIASES_, BACKORDER_ORDER_);
+  var startIdx = resolved.isHeader ? 1 : 0;
+  var indices = resolved.indices;
+  var out = [];
+  for (var i = startIdx; i < rows.length; i++) {
+    var r = rows[i] || [];
+    var getVal = function (key) {
+      return indices[key] >= 0 && r[indices[key]] !== undefined ? String(r[indices[key]]).trim() : '';
+    };
+    var rawId = getVal('id');
+    var rawCustomerName = getVal('customerName');
+    var rawCustomerId = getVal('customerId');
+    var rawPo = getVal('poNumber');
+    if (!rawId && !rawCustomerName && !rawPo) continue;
+
+    var dateVal = getVal('date');
+    var rawItemsText = getVal('items');
+    var items = [];
+    if (rawItemsText) {
+      try {
+        items = normalizeBackorderItemsFromSheet_(JSON.parse(rawItemsText), i + 1, dateVal);
+      } catch (e) {
+        var fallbackName = String(rawItemsText || '').trim();
+        if (fallbackName) {
+          items = [
+            {
+              id: 'bo-plain-' + (i + 1),
+              productId: 'prod-bo-' + (i + 1),
+              code: '-',
+              name: fallbackName,
+              pkg: '-',
+              unit: 'รายการ',
+              basePrice: 0,
+              customPrice: 0,
+              qty: 1,
+              customDiscount: '0%',
+              itemDiscVal: 0,
+              statusMode: 'normal',
+              includeCash: false,
+              cashPercent: '3%',
+              note: '-',
+              deliveryDate: dateVal
+            }
+          ];
+        } else {
+          items = [];
+        }
+      }
+    }
+
+    var rawTotal = getVal('grandTotal');
+    var parsedTotal = parseFloat(rawTotal.replace(/,/g, '').replace(/[฿บาทTHB\s]/gi, ''));
+    var grandTotal = rawTotal && isFinite(parsedTotal)
+      ? Math.round(parsedTotal * 100) / 100
+      : (items.length > 0 ? computeQuotationGrandTotalFallback_(items, false) : 0);
+
+    out.push({
+      _rowNum: i + 1,
+      id: rawId || ('BO-ROW-' + (i + 1)),
+      date: dateVal,
+      poNumber: rawPo,
+      customerId: rawCustomerId,
+      customerName: rawCustomerName || rawCustomerId || '-',
+      customerAddress: getVal('customerAddress'),
+      customerShipping: getVal('customerShipping'),
+      grandTotal: grandTotal,
+      items: items,
+      note: getVal('note'),
+      status: getVal('status') || 'ค้างส่ง',
+      updatedBy: getVal('updatedBy') || undefined,
+      updatedAt: getVal('updatedAt') || nowIso
+    });
+  }
+  out.reverse();
+  var hash = computeBackordersHash_(out);
+  setCachedEntity_(ss.getId(), 'backorders', effectiveTab, out, hash);
+  if (REQ_MEMO_) {
+    REQ_MEMO_.backorders = out;
+    REQ_MEMO_.backordersHash = hash;
+  }
+  return { items: out, hash: hash };
+}
+
+function readBackorders_(ss, tabName) {
+  return readBackordersWithMeta_(ss, tabName).items;
+}
+
+function parseUserStatusCell_(raw) {
+  var s = String(raw || '').trim().toLowerCase();
+  if (
+    s === 'inactive' ||
+    s === 'disabled' ||
+    s === 'false' ||
+    s === '0' ||
+    s === 'ระงับ' ||
+    s === 'ปิดใช้งาน' ||
+    s === 'ไม่ใช้งาน'
+  ) {
+    return 'Inactive';
+  }
+  return 'Active';
+}
+
+function readUsersWithMeta_(ss, tabName) {
+  if (REQ_MEMO_ && REQ_MEMO_.users) {
+    return { items: REQ_MEMO_.users, hash: REQ_MEMO_.usersHash };
+  }
+  var cached = getCachedEntity_(ss.getId(), 'users', tabName);
+  if (cached) {
+    if (REQ_MEMO_) {
+      REQ_MEMO_.users = cached.items;
+      REQ_MEMO_.usersHash = cached.hash;
+    }
+    return cached;
+  }
+
+  seedUsersIfEmpty_(ss, tabName);
+  var sheet = ss.getSheetByName(tabName);
+  var rows = readSheetRows_(sheet);
+  if (rows.length === 0) {
+    var emptyU = { items: [], hash: '0:0' };
+    if (REQ_MEMO_) {
+      REQ_MEMO_.users = emptyU.items;
+      REQ_MEMO_.usersHash = emptyU.hash;
+    }
+    return emptyU;
+  }
+  var nowIso = new Date().toISOString();
+  setCachedHeaderRow_(ss.getId(), tabName, rows[0]);
+  var resolved = resolveHeaderColumnMap_(rows[0], USER_ALIASES_, USER_ORDER_);
+  var startIdx = resolved.isHeader ? 1 : 0;
+  var indices = resolved.indices;
+  var out = [];
+  for (var i = startIdx; i < rows.length; i++) {
+    var r = rows[i] || [];
+    var username = indices.username >= 0 && r[indices.username] !== undefined ? String(r[indices.username]).trim() : '';
+    if (!username) continue;
+    var pwd = indices.password >= 0 && r[indices.password] !== undefined ? String(r[indices.password]).trim() : '';
+    var roleRaw = indices.role >= 0 && r[indices.role] !== undefined ? String(r[indices.role]).trim() : '';
+    var nameRaw = indices.name >= 0 && r[indices.name] !== undefined ? String(r[indices.name]).trim() : '';
+    var statusRaw = indices.status >= 0 && r[indices.status] !== undefined ? String(r[indices.status]).trim() : '';
+    out.push({
+      id: 'user-row-' + (i + 1),
+      username: username,
+      password: pwd || '1234',
+      role: normalizeRoleName_(roleRaw),
+      name: nameRaw || username,
+      status: parseUserStatusCell_(statusRaw),
+      updatedAt: nowIso
+    });
+  }
+  var hash = computeUsersHash_(out);
+  setCachedEntity_(ss.getId(), 'users', tabName, out, hash);
+  if (REQ_MEMO_) {
+    REQ_MEMO_.users = out;
+    REQ_MEMO_.usersHash = hash;
+  }
+  return { items: out, hash: hash };
+}
+
+function readUsers_(ss, tabName) {
+  return readUsersWithMeta_(ss, tabName).items;
+}
+
+function stripPassword_(u) {
+  return {
+    id: u.id,
+    username: u.username,
+    role: u.role,
+    name: u.name,
+    status: u.status,
+    updatedAt: u.updatedAt
+  };
+}
+
+function getActor_(ss, mapping, username) {
+  var key = String(username || '').trim().toLowerCase();
+  if (!key) return null;
+  var users = readUsers_(ss, mapping.users);
+  for (var i = 0; i < users.length; i++) {
+    if (users[i].username.trim().toLowerCase() === key && users[i].status === 'Active') {
+      return stripPassword_(users[i]);
+    }
+  }
+  return null;
+}
+
+// ==========================================
+// Real-Time Online Presence Registry (GAS)
+// ==========================================
+
+function readPresenceMap_() {
+  try {
+    var raw = CacheService.getScriptCache().get(CACHE_PRESENCE_KEY);
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (e) {
+    // fallback
+  }
+  return FALLBACK_PRESENCE_ && typeof FALLBACK_PRESENCE_ === 'object' ? FALLBACK_PRESENCE_ : {};
+}
+
+function writePresenceMap_(map) {
+  FALLBACK_PRESENCE_ = map;
+  try {
+    var encoded = JSON.stringify(map);
+    if (encoded.length <= 95000) {
+      var batch = {};
+      batch[CACHE_PRESENCE_KEY] = encoded;
+      CacheService.getScriptCache().putAll(batch, 21600);
+    }
+  } catch (e) {
+    // ignore cache error
+  }
+}
+
+function pruneAndFormatPresence_(map, nowMs) {
+  var cleaned = {};
+  var byUsername = {};
+  var out = [];
+  for (var k in map) {
+    if (!Object.prototype.hasOwnProperty.call(map, k)) continue;
+    var entry = map[k];
+    if (!entry || !entry.username) continue;
+    var lastSeen = Number(entry.lastSeenMs) || 0;
+    if (nowMs - lastSeen > PRESENCE_TTL_MS) continue;
+    cleaned[k] = entry;
+    var uKey = String(entry.username).trim().toLowerCase();
+    if (!byUsername[uKey]) {
+      byUsername[uKey] = {
+        username: entry.username,
+        name: entry.name || entry.username,
+        role: entry.role || 'Users',
+        connectedAt: entry.connectedAt || new Date(lastSeen).toISOString()
+      };
+      out.push(byUsername[uKey]);
+    }
+  }
+  return { cleaned: cleaned, list: out };
+}
+
+function touchPresence_(actor, clientId) {
+  if (!actor || !actor.username) return getOnlineUsersList_();
+  var nowMs = new Date().getTime();
+  var nowIso = new Date(nowMs).toISOString();
+  var map = readPresenceMap_();
+  var sessionKey = String(clientId || '').trim() || ('user:' + actor.username.trim().toLowerCase());
+  var prev = map[sessionKey];
+  map[sessionKey] = {
+    username: actor.username,
+    name: actor.name || actor.username,
+    role: actor.role || 'Users',
+    connectedAt: (prev && prev.connectedAt) || nowIso,
+    lastSeenMs: nowMs
+  };
+  var res = pruneAndFormatPresence_(map, nowMs);
+  writePresenceMap_(res.cleaned);
+  return res.list;
+}
+
+function removePresence_(username, clientId) {
+  var nowMs = new Date().getTime();
+  var map = readPresenceMap_();
+  var cid = String(clientId || '').trim();
+  var uKey = String(username || '').trim().toLowerCase();
+  if (cid && map[cid]) {
+    delete map[cid];
+  } else if (uKey) {
+    for (var k in map) {
+      if (Object.prototype.hasOwnProperty.call(map, k)) {
+        var entry = map[k];
+        if (entry && String(entry.username || '').trim().toLowerCase() === uKey) {
+          delete map[k];
+        }
+      }
+    }
+  }
+  var res = pruneAndFormatPresence_(map, nowMs);
+  writePresenceMap_(res.cleaned);
+  return res.list;
+}
+
+function getOnlineUsersList_() {
+  var nowMs = new Date().getTime();
+  var map = readPresenceMap_();
+  var res = pruneAndFormatPresence_(map, nowMs);
+  writePresenceMap_(res.cleaned);
+  return res.list;
+}
+
+function getNextQuoteNumber_(quotations) {
+  var now = new Date();
+  var thaiYY = String(now.getFullYear() + 543).slice(-2);
+  var mm = String(now.getMonth() + 1).padStart(2, '0');
+  var prefix = 'QT' + thaiYY + mm;
+  var maxRun = 0;
+  for (var i = 0; i < quotations.length; i++) {
+    var qn = String(quotations[i].quoteNumber || '').trim();
+    if (qn.indexOf(prefix) === 0) {
+      var suffixDigits = qn.slice(prefix.length).replace(/[^0-9]/g, '');
+      var n = parseInt(suffixDigits, 10);
+      if (!isNaN(n) && n > maxRun) maxRun = n;
+    }
+  }
+  return prefix + String(maxRun + 1).padStart(3, '0');
+}
+
+function getNotifications_() {
+  if (REQ_MEMO_ && REQ_MEMO_.notifications) return REQ_MEMO_.notifications;
+  var rawProps = preloadScriptProps_();
+  var raw =
+    rawProps && rawProps[PROP_NOTIFICATIONS] !== undefined
+      ? rawProps[PROP_NOTIFICATIONS]
+      : PropertiesService.getScriptProperties().getProperty(PROP_NOTIFICATIONS);
+  var parsedList = [];
+  if (raw) {
+    try {
+      var parsed = JSON.parse(raw);
+      parsedList = Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      parsedList = [];
+    }
+  }
+  if (REQ_MEMO_) REQ_MEMO_.notifications = parsedList;
+  return parsedList;
+}
+
+function utf8ByteLength_(str) {
+  try {
+    return unescape(encodeURIComponent(String(str || ''))).length;
+  } catch (e) {
+    return String(str || '').length * 3;
+  }
+}
+
+function trimNotificationsForQuota_(list) {
+  var trimmed = (Array.isArray(list) ? list : []).slice(0, 20);
+  while (trimmed.length > 0 && utf8ByteLength_(JSON.stringify(trimmed)) > 7200) {
+    trimmed.pop();
+  }
+  return trimmed;
+}
+
+function saveNotifications_(list) {
+  var trimmed = trimNotificationsForQuota_(list);
+  try {
+    PropertiesService.getScriptProperties().setProperty(PROP_NOTIFICATIONS, JSON.stringify(trimmed));
+  } catch (e) {
+    while (trimmed.length > 1) {
+      trimmed.pop();
+      try {
+        PropertiesService.getScriptProperties().setProperty(PROP_NOTIFICATIONS, JSON.stringify(trimmed));
+        break;
+      } catch (innerErr) {
+        // continue trimming oldest entries if quota is tight
+      }
+    }
+  }
+  if (REQ_MEMO_) REQ_MEMO_.notifications = trimmed;
+  return trimmed;
+}
+
+function buildNotifItem_(category, action, title, message, actorUsername, targetId) {
+  return {
+    id: 'notif-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000),
+    category: category,
+    action: action,
+    title: title,
+    message: message,
+    actor: actorUsername,
+    targetId: targetId || '',
+    createdAt: new Date().toISOString(),
+    readBy: [String(actorUsername || '').toLowerCase()]
+  };
+}
+
+function addNotification_(category, action, title, message, actorUsername, targetId) {
+  var list = getNotifications_().slice();
+  list.unshift(buildNotifItem_(category, action, title, message, actorUsername, targetId));
+  return saveNotifications_(list);
+}
+
+/**
+ * Persists both notification history and sheetsConfig metadata in ONE single PropertiesService RPC.
+ */
+function saveMetaBatch_(ss, mapping, direction, summary, category, action, title, message, actorUsername, targetId) {
+  var list = getNotifications_().slice();
+  list.unshift(buildNotifItem_(category, action, title, message, actorUsername, targetId));
+  var trimmed = trimNotificationsForQuota_(list);
+
+  var cfg = buildSheetsConfig_(ss, mapping);
+  cfg.lastSyncedAt = new Date().toISOString();
+  cfg.lastSyncDirection = direction;
+  cfg.lastSyncSummary = summary;
+
+  var props = PropertiesService.getScriptProperties();
+  var cfgJson = JSON.stringify(cfg);
+
+  if (typeof props.setProperties === 'function') {
+    var saved = false;
+    while (!saved) {
+      try {
+        var batch = {};
+        batch[PROP_NOTIFICATIONS] = JSON.stringify(trimmed);
+        batch[PROP_SHEETS_CONFIG] = cfgJson;
+        props.setProperties(batch, false);
+        saved = true;
+      } catch (err) {
+        if (trimmed.length > 1) {
+          trimmed.pop();
+        } else {
+          break;
+        }
+      }
+    }
+  } else {
+    trimmed = saveNotifications_(trimmed);
+    props.setProperty(PROP_SHEETS_CONFIG, cfgJson);
+  }
+
+  if (REQ_MEMO_) {
+    REQ_MEMO_.notifications = trimmed;
+    REQ_MEMO_.savedConfig = cfg;
+  }
+  return { notifications: trimmed, sheetsConfig: cfg };
+}
+
+function markNotificationsRead_(username) {
+  var key = String(username || '').trim().toLowerCase();
+  var list = getNotifications_().slice();
+  for (var i = 0; i < list.length; i++) {
+    var readBy = Array.isArray(list[i].readBy) ? list[i].readBy : [];
+    if (readBy.indexOf(key) === -1) {
+      readBy.push(key);
+      list[i].readBy = readBy;
+    }
+  }
+  return saveNotifications_(list);
+}
+
+function markSingleNotificationRead_(username, notificationId) {
+  var key = String(username || '').trim().toLowerCase();
+  var targetId = String(notificationId || '').trim();
+  var list = getNotifications_().slice();
+  for (var i = 0; i < list.length; i++) {
+    if (targetId && list[i].id !== targetId) continue;
+    var readBy = Array.isArray(list[i].readBy) ? list[i].readBy : [];
+    if (readBy.indexOf(key) === -1) {
+      readBy.push(key);
+      list[i].readBy = readBy;
+    }
+  }
+  return saveNotifications_(list);
+}
+
+function writeSheetMatrix_(sheet, matrix) {
+  if (!matrix || matrix.length === 0) return;
+  sheet.clearContents();
+  var cols = matrix[0].length;
+  var chunkSize = 4000;
+  for (var i = 0; i < matrix.length; i += chunkSize) {
+    var chunk = matrix.slice(i, i + chunkSize);
+    sheet.getRange(i + 1, 1, chunk.length, cols).setValues(chunk);
+  }
+}
+
+function handleLogin_(body, clientId) {
+  var uname = String(body.username || '').trim();
+  var pwd = String(body.password || '').trim();
+  if (!uname || !pwd) {
+    return errRes_(401, 'กรุณากรอกชื่อผู้ใช้งานและรหัสผ่าน');
+  }
+  var ss = getTargetSpreadsheet_();
+  if (!ss) {
+    return errRes_(
+      500,
+      'ไม่พบ Google Sheet สำหรับตรวจสอบบัญชีผู้ใช้งาน (กรุณาผูกกับไฟล์ Sheet หรือกำหนด SPREADSHEET_ID ใน Script Properties)'
+    );
+  }
+  var mapping = getResolvedMapping_(ss);
+  var users = readUsers_(ss, mapping.users);
+  for (var i = 0; i < users.length; i++) {
+    if (users[i].username.trim().toLowerCase() === uname.toLowerCase()) {
+      if (users[i].password !== pwd) {
+        return errRes_(401, 'รหัสผ่านไม่ถูกต้อง');
+      }
+      if (users[i].status !== 'Active') {
+        return errRes_(401, 'บัญชีผู้ใช้งานนี้ถูกระงับการใช้งาน');
+      }
+      var safeUser = stripPassword_(users[i]);
+      var onlineUsers = touchPresence_(safeUser, clientId);
+      return {
+        success: true,
+        status: 200,
+        user: safeUser,
+        onlineUsers: onlineUsers
+      };
+    }
+  }
+  return errRes_(401, 'ไม่พบบัญชีผู้ใช้งานนี้ในระบบ');
+}
+
+function handleSync_(ss, mapping, actor, clientId, knownHashes) {
+  var kh = knownHashes && typeof knownHashes === 'object' ? knownHashes : null;
+  var prodRes = readProductsWithMeta_(ss, mapping.products);
+  var custRes = readCustomersWithMeta_(ss, mapping.customers);
+  var quoteRes = readQuotationsWithMeta_(ss, mapping.quotations);
+  var notifications = getNotifications_();
+  var notifHash = computeNotificationsHash_(notifications);
+  var onlineUsers = touchPresence_(actor, clientId);
+
+  var hashes = {
+    products: prodRes.hash,
+    customers: custRes.hash,
+    quotations: quoteRes.hash,
+    notifications: notifHash
+  };
+
+  var payload = {
+    success: true,
+    status: 200,
+    hashes: hashes,
+    nextQuoteNumber: getNextQuoteNumber_(quoteRes.items),
+    sheetsConfig: buildSheetsConfig_(ss, mapping),
+    serviceAccount: getGasServiceStatus_(),
+    currentUser: actor,
+    onlineUsers: onlineUsers
+  };
+
+  if (kh && kh.products === prodRes.hash) {
+    payload.productsUnchanged = true;
+  } else {
+    payload.products = prodRes.items;
+  }
+
+  if (kh && kh.customers === custRes.hash) {
+    payload.customersUnchanged = true;
+  } else {
+    payload.customers = custRes.items;
+  }
+
+  if (kh && kh.quotations === quoteRes.hash) {
+    payload.quotationsUnchanged = true;
+  } else {
+    payload.quotations = quoteRes.items;
+  }
+
+  if (kh && kh.notifications === notifHash) {
+    payload.notificationsUnchanged = true;
+  } else {
+    payload.notifications = notifications;
+  }
+
+  if (actor.role === 'Super Admin' || actor.role === 'Admin' || actor.role === 'Users') {
+    var backRes = readBackordersWithMeta_(ss, mapping.backorders || DEFAULT_MAPPING.backorders);
+    hashes.backorders = backRes.hash;
+    if (kh && kh.backorders === backRes.hash) {
+      payload.backordersUnchanged = true;
+    } else {
+      payload.backorders = backRes.items;
+    }
+  }
+
+  if (actor.role === 'Super Admin') {
+    var userRes = readUsersWithMeta_(ss, mapping.users);
+    hashes.users = userRes.hash;
+    if (kh && kh.users === userRes.hash) {
+      payload.usersUnchanged = true;
+    } else {
+      payload.users = userRes.items;
+    }
+  }
+
+  return payload;
+}
+
+function handleAddProduct_(ss, mapping, actor, clientId, body) {
+  if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+    return errRes_(403, 'ไม่มีสิทธิ์เพิ่มรายการสินค้า');
+  }
+  var name = String(body.name || '').trim();
+  var code = String(body.code || '').trim();
+  if (!name) return errRes_(400, 'กรุณาระบุชื่อสินค้า');
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    var sheet = ensureSheetWithHeaders_(ss, mapping.products, PRODUCT_HEADERS);
+    var existingCached = getCachedProducts_(ss.getId(), mapping.products);
+    var newProduct = {
+      id: 'prod-' + new Date().getTime(),
+      code: code || '-',
+      name: name,
+      pkg: String(body.pkg || '-').trim() || '-',
+      unit: String(body.unit || 'ชิ้น').trim() || 'ชิ้น',
+      price: Math.max(0, Math.round(parseNumericAmount_(body.price, 0) * 100) / 100),
+      discount: normalizeDiscountCol_(body.discount),
+      cashPercent: normalizeCashCol_(body.cashPercent),
+      note: String(body.note || '-').trim() || '-',
+      category: detectCategoryCode_(code, name, String(body.category || '')),
+      updatedAt: new Date().toISOString()
+    };
+    var rowCells = buildAlignedProductRow_(sheet, newProduct);
+    sheet.appendRow(rowCells);
+    var appendedRow = sheet.getLastRow();
+    newProduct.id = 'prod-row-' + appendedRow;
+
+    var prodHash;
+    if (existingCached && Array.isArray(existingCached.items)) {
+      var updatedList = existingCached.items.concat([newProduct]);
+      prodHash = computeProductsHash_(updatedList);
+      setCachedProducts_(ss.getId(), mapping.products, updatedList, prodHash);
+      if (REQ_MEMO_) {
+        REQ_MEMO_.products = updatedList;
+        REQ_MEMO_.productsHash = prodHash;
+      }
+    } else {
+      invalidateProductsCache_(ss, mapping);
+    }
+
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'เพิ่มสินค้า ' + newProduct.name,
+      'product',
+      'created',
+      'เพิ่มรายการสินค้า',
+      actor.username + ': ' + newProduct.name,
+      actor.username,
+      newProduct.id
+    );
+    return {
+      success: true,
+      status: 200,
+      product: newProduct,
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: prodHash ? { products: prodHash } : undefined
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleUpdateProduct_(ss, mapping, actor, clientId, prodId, body) {
+  if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+    return errRes_(403, 'ไม่มีสิทธิ์แก้ไขรายการสินค้า');
+  }
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    var sheet = ensureSheetWithHeaders_(ss, mapping.products, PRODUCT_HEADERS);
+    var products = readProducts_(ss, mapping.products).slice();
+    var idx = -1;
+    for (var i = 0; i < products.length; i++) {
+      if (products[i].id === prodId) {
+        idx = i;
+        break;
+      }
+    }
+    var fallbackCode = String(body.code || '').trim();
+    if (idx === -1 && fallbackCode && fallbackCode !== '-') {
+      for (var cIdx = 0; cIdx < products.length; cIdx++) {
+        if (products[cIdx].code === fallbackCode) {
+          idx = cIdx;
+          break;
+        }
+      }
+    }
+    if (idx === -1) return errRes_(404, 'ไม่พบรายการสินค้า');
+    var updated = {
+      id: products[idx].id,
+      code: body.code !== undefined ? String(body.code).trim() || '-' : products[idx].code,
+      name: body.name !== undefined ? String(body.name).trim() || products[idx].name : products[idx].name,
+      pkg: body.pkg !== undefined ? String(body.pkg).trim() || '-' : products[idx].pkg,
+      unit: body.unit !== undefined ? String(body.unit).trim() || 'ชิ้น' : products[idx].unit,
+      price:
+        body.price !== undefined
+          ? Math.max(0, Math.round(parseNumericAmount_(body.price, products[idx].price) * 100) / 100)
+          : products[idx].price,
+      discount: body.discount !== undefined ? normalizeDiscountCol_(body.discount) : products[idx].discount,
+      cashPercent: body.cashPercent !== undefined ? normalizeCashCol_(body.cashPercent) : products[idx].cashPercent,
+      note: body.note !== undefined ? String(body.note).trim() || '-' : products[idx].note,
+      category: detectCategoryCode_(
+        body.code !== undefined ? body.code : products[idx].code,
+        body.name !== undefined ? body.name : products[idx].name,
+        body.category !== undefined ? String(body.category) : products[idx].category
+      ),
+      updatedAt: new Date().toISOString()
+    };
+    var rowNum = parseInt(products[idx].id.replace('prod-row-', ''), 10);
+    if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow()) {
+      var lastCol = Math.max(sheet.getLastColumn(), PRODUCT_HEADERS.length);
+      var existingCells = sheet.getRange(rowNum, 1, 1, lastCol).getDisplayValues()[0];
+      var alignedCells = buildAlignedProductRow_(sheet, updated, existingCells);
+      sheet.getRange(rowNum, 1, 1, alignedCells.length).setValues([alignedCells]);
+      products[idx] = updated;
+    } else {
+      products[idx] = updated;
+      writeSheetMatrix_(sheet, [PRODUCT_HEADERS].concat(products.map(productToRowCells_)));
+    }
+    var prodHash = computeProductsHash_(products);
+    setCachedProducts_(ss.getId(), mapping.products, products, prodHash);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.products = products;
+      REQ_MEMO_.productsHash = prodHash;
+    }
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'แก้ไขสินค้า ' + updated.name,
+      'product',
+      'updated',
+      'แก้ไขรายการสินค้า',
+      actor.username + ': ' + updated.name,
+      actor.username,
+      updated.id
+    );
+    return {
+      success: true,
+      status: 200,
+      product: updated,
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { products: prodHash }
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleDeleteProduct_(ss, mapping, actor, clientId, prodId) {
+  if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+    return errRes_(403, 'ไม่มีสิทธิ์ลบรายการสินค้า');
+  }
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    invalidateProductsCache_(ss, mapping);
+    var sheet = ss.getSheetByName(mapping.products);
+    var products = readProducts_(ss, mapping.products);
+    var remaining = [];
+    var removed = null;
+    for (var i = 0; i < products.length; i++) {
+      if (products[i].id === prodId) {
+        removed = products[i];
+      } else {
+        remaining.push(products[i]);
+      }
+    }
+    if (!removed) return errRes_(404, 'ไม่พบรายการสินค้า');
+    var rowNum = parseInt(removed.id.replace('prod-row-', ''), 10);
+    if (sheet && !isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
+      sheet.deleteRow(rowNum);
+    } else if (sheet) {
+      writeSheetMatrix_(sheet, [PRODUCT_HEADERS].concat(remaining.map(productToRowCells_)));
+    }
+    invalidateProductsCache_(ss, mapping);
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'ลบสินค้า ' + removed.name,
+      'product',
+      'deleted',
+      'ลบรายการสินค้า',
+      actor.username + ': ' + removed.name,
+      actor.username,
+      prodId
+    );
+    return {
+      success: true,
+      status: 200,
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId)
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function parseCsvRows_(csvText) {
+  var cleanText = csvText && csvText.charCodeAt(0) === 0xfeff ? csvText.slice(1) : String(csvText || '');
+  var rows = [];
+  var row = [];
+  var field = '';
+  var inQuotes = false;
+  for (var i = 0; i < cleanText.length; i++) {
+    var ch = cleanText[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (cleanText[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r') {
+      if (cleanText[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function handleImportCsv_(ss, mapping, actor, clientId, body) {
+  if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+    return errRes_(403, 'ไม่มีสิทธิ์นำเข้าไฟล์รายการสินค้า');
+  }
+  if (body.useBundled) {
+    invalidateProductsCache_(ss, mapping);
+    var reloaded = readProducts_(ss, mapping.products);
+    if (reloaded.length === 0) {
+      return errRes_(400, 'ในแท็บ Price list ยังไม่มีข้อมูล กรุณากด "อัปโหลด CSV" หรือวางข้อมูลลงในแท็บ ' + mapping.products);
+    }
+    return {
+      success: true,
+      status: 200,
+      count: reloaded.length,
+      products: reloaded,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { products: computeProductsHash_(reloaded) }
+    };
+  }
+  var csvText = String(body.csvText || '');
+  var rows = parseCsvRows_(csvText);
+  if (rows.length === 0) return errRes_(400, 'ไม่พบข้อมูลในไฟล์ CSV');
+  var nowIso = new Date().toISOString();
+  var resolvedCsv = resolveHeaderColumnMap_(rows[0], PRODUCT_ALIASES_, PRODUCT_ORDER_);
+  var startIdx = resolvedCsv.isHeader ? 1 : 0;
+  var parsed = [];
+  for (var i = startIdx; i < rows.length; i++) {
+    var p = rowCellsToProduct_(rows[i], parsed.length + 2, nowIso, resolvedCsv.indices);
+    if (p) parsed.push(p);
+  }
+  if (parsed.length === 0) return errRes_(400, 'ไม่สามารถอ่านรายการสินค้าจากไฟล์ CSV ได้');
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    var sheet = ensureSheetWithHeaders_(ss, mapping.products, PRODUCT_HEADERS);
+    writeSheetMatrix_(sheet, [PRODUCT_HEADERS].concat(parsed.map(productToRowCells_)));
+    invalidateHeaderCache_(ss.getId(), mapping.products);
+    var prodHash = computeProductsHash_(parsed);
+    setCachedProducts_(ss.getId(), mapping.products, parsed, prodHash);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.products = parsed;
+      REQ_MEMO_.productsHash = prodHash;
+    }
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'นำเข้าสินค้า ' + parsed.length + ' รายการ',
+      'product',
+      'updated',
+      'นำเข้า Price List CSV',
+      actor.username + ': ' + parsed.length + ' รายการ',
+      actor.username,
+      ''
+    );
+    return {
+      success: true,
+      status: 200,
+      count: parsed.length,
+      products: parsed,
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { products: prodHash }
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function generateUniqueCustomerCode_(customers) {
+  var used = {};
+  for (var i = 0; i < customers.length; i++) {
+    used[String(customers[i].code || '').trim().toUpperCase()] = true;
+  }
+  var n = customers.length + 1;
+  var candidate = 'CUST-' + String(n).padStart(3, '0');
+  while (used[candidate.toUpperCase()]) {
+    n += 1;
+    candidate = 'CUST-' + String(n).padStart(3, '0');
+  }
+  return candidate;
+}
+
+function buildAlignedCustomerRow_(sheet, c, existingRowCells) {
+  var defaultCells = [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm];
+  return buildAlignedRowValues_(
+    sheet,
+    CUSTOMER_ORDER_,
+    CUSTOMER_ALIASES_,
+    CUSTOMER_HEADERS,
+    {
+      code: c.code,
+      name: c.name,
+      address: c.address,
+      taxId: c.taxId,
+      phone: c.phone,
+      shipping: c.shipping,
+      paymentTerm: c.paymentTerm
+    },
+    defaultCells,
+    existingRowCells
+  );
+}
+
+function upsertCustomerInternal_(ss, mapping, data) {
+  var custMeta = readCustomersWithMeta_(ss, mapping.customers);
+  var customers = custMeta.items.slice();
+  var rawCode = String(data.code || '').trim();
+  var name = String(data.name || '').trim();
+  if (!name && !rawCode) return { success: false, message: 'กรุณาระบุชื่อลูกค้า' };
+  var nowIso = new Date().toISOString();
+  var idx = -1;
+  if (data.id) {
+    for (var i = 0; i < customers.length; i++) {
+      if (customers[i].id === data.id) {
+        idx = i;
+        break;
+      }
+    }
+  }
+  if (idx === -1 && rawCode) {
+    for (var cIdx = 0; cIdx < customers.length; cIdx++) {
+      if (customers[cIdx].code.toLowerCase() === rawCode.toLowerCase()) {
+        idx = cIdx;
+        break;
+      }
+    }
+  }
+  if (idx === -1 && name) {
+    for (var nIdx = 0; nIdx < customers.length; nIdx++) {
+      if (customers[nIdx].name.toLowerCase() === name.toLowerCase()) {
+        idx = nIdx;
+        break;
+      }
+    }
+  }
+  var base = idx !== -1 ? customers[idx] : null;
+  var code = rawCode || (base && base.code) || generateUniqueCustomerCode_(customers);
+  var record = {
+    id: base ? base.id : 'cust-row-' + (customers.length + 2),
+    code: code,
+    name: name || (base ? base.name : code),
+    address: data.address !== undefined ? String(data.address || '').trim() : (base ? base.address : ''),
+    taxId: data.taxId !== undefined ? String(data.taxId || '').trim() : (base ? base.taxId : ''),
+    phone: data.phone !== undefined ? String(data.phone || '').trim() : (base ? base.phone : ''),
+    shipping: data.shipping !== undefined ? String(data.shipping || '').trim() : (base ? base.shipping : ''),
+    paymentTerm: normalizePaymentTerm_(data.paymentTerm !== undefined && String(data.paymentTerm).trim() !== '' ? data.paymentTerm : (base ? base.paymentTerm : '30')),
+    updatedAt: nowIso
+  };
+
+  if (
+    base &&
+    base.code === record.code &&
+    base.name === record.name &&
+    base.address === record.address &&
+    base.taxId === record.taxId &&
+    base.phone === record.phone &&
+    base.shipping === record.shipping &&
+    base.paymentTerm === record.paymentTerm
+  ) {
+    return {
+      success: true,
+      customer: base,
+      customers: customers,
+      hash: custMeta.hash,
+      changed: false
+    };
+  }
+
+  var sheet = ensureSheetWithHeaders_(ss, mapping.customers, CUSTOMER_HEADERS);
+  ensureMissingHeaderColumns_(sheet, CUSTOMER_ORDER_, CUSTOMER_ALIASES_, CUSTOMER_HEADERS, ['paymentTerm']);
+  if (idx !== -1) {
+    var rowNum = parseInt(base.id.replace('cust-row-', ''), 10);
+    if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow()) {
+      var lastCol = Math.max(sheet.getLastColumn(), CUSTOMER_HEADERS.length);
+      var existingCells = sheet.getRange(rowNum, 1, 1, lastCol).getDisplayValues()[0];
+      var alignedCells = buildAlignedCustomerRow_(sheet, record, existingCells);
+      sheet.getRange(rowNum, 1, 1, alignedCells.length).setValues([alignedCells]);
+      customers[idx] = record;
+    } else {
+      customers[idx] = record;
+      writeSheetMatrix_(
+        sheet,
+        [CUSTOMER_HEADERS].concat(
+          customers.map(function (c) {
+            return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm];
+          })
+        )
+      );
+    }
+  } else {
+    var newCells = buildAlignedCustomerRow_(sheet, record);
+    sheet.appendRow(newCells);
+    record.id = 'cust-row-' + sheet.getLastRow();
+    customers.push(record);
+  }
+  var nextCustHash = computeCustomersHash_(customers);
+  setCachedEntity_(ss.getId(), 'customers', mapping.customers, customers, nextCustHash);
+  if (REQ_MEMO_) {
+    REQ_MEMO_.customers = customers;
+    REQ_MEMO_.customersHash = nextCustHash;
+  }
+  return {
+    success: true,
+    customer: record,
+    customers: customers,
+    hash: nextCustHash,
+    changed: true
+  };
+}
+
+function handleUpsertCustomer_(ss, mapping, actor, clientId, body) {
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    var res = upsertCustomerInternal_(ss, mapping, body);
+    if (!res.success) return errRes_(400, res.message);
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'อัปเดตลูกค้า ' + res.customer.name,
+      'customer',
+      'updated',
+      'บันทึกข้อมูลลูกค้า',
+      actor.username + ': ' + res.customer.name,
+      actor.username,
+      res.customer.id
+    );
+    var out = {
+      success: true,
+      status: 200,
+      customer: res.customer,
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { customers: res.hash || computeCustomersHash_(res.customers) }
+    };
+    if (!body.compactResponse) {
+      out.customers = res.customers;
+    }
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleDeleteCustomer_(ss, mapping, actor, clientId, custId) {
+  if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+    return errRes_(403, 'ไม่มีสิทธิ์ลบข้อมูลลูกค้า');
+  }
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    invalidateEntityCache_(ss.getId(), 'customers', mapping.customers);
+    var customers = readCustomers_(ss, mapping.customers);
+    var targetIdx = -1;
+    for (var i = 0; i < customers.length; i++) {
+      if (customers[i].id === custId) {
+        targetIdx = i;
+        break;
+      }
+    }
+    if (targetIdx === -1) {
+      for (var cIdx = 0; cIdx < customers.length; cIdx++) {
+        if (customers[cIdx].code === custId) {
+          targetIdx = cIdx;
+          break;
+        }
+      }
+    }
+    var remaining = [];
+    var removed = targetIdx !== -1 ? customers[targetIdx] : null;
+    for (var rIdx = 0; rIdx < customers.length; rIdx++) {
+      if (rIdx !== targetIdx) remaining.push(customers[rIdx]);
+    }
+    if (!removed) return errRes_(404, 'ไม่พบข้อมูลลูกค้า');
+    var sheet = ensureSheetWithHeaders_(ss, mapping.customers, CUSTOMER_HEADERS);
+    var rowNum = parseInt(removed.id.replace('cust-row-', ''), 10);
+    if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
+      sheet.deleteRow(rowNum);
+    } else {
+      writeSheetMatrix_(
+        sheet,
+        [CUSTOMER_HEADERS].concat(
+          remaining.map(function (c) {
+            return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm];
+          })
+        )
+      );
+    }
+    invalidateEntityCache_(ss.getId(), 'customers', mapping.customers);
+    var freshCustomers = readCustomers_(ss, mapping.customers);
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'ลบลูกค้า ' + removed.name,
+      'customer',
+      'deleted',
+      'ลบข้อมูลลูกค้า',
+      actor.username + ': ' + removed.name,
+      actor.username,
+      custId
+    );
+    return {
+      success: true,
+      status: 200,
+      customers: freshCustomers,
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { customers: computeCustomersHash_(freshCustomers) }
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function quotationToDefaultRow_(q) {
+  return [
+    q.quoteNumber,
+    q.date,
+    q.customerId,
+    q.customerName,
+    q.customerAddress,
+    q.customerContact,
+    q.customerShipping,
+    q.grandTotal,
+    JSON.stringify(q.items),
+    q.customerTaxId,
+    q.includeVat ? 'TRUE' : 'FALSE',
+    q.validDays,
+    q.paymentTerm,
+    q.note || '',
+    q.salesContact || ''
+  ];
+}
+
+function buildAlignedQuotationRow_(sheet, q, existingRowCells) {
+  return buildAlignedRowValues_(
+    sheet,
+    QUOTATION_ORDER_,
+    QUOTATION_ALIASES_,
+    QUOTATION_HEADERS,
+    {
+      quoteNumber: q.quoteNumber,
+      date: q.date,
+      customerId: q.customerId,
+      customerName: q.customerName,
+      customerAddress: q.customerAddress,
+      customerContact: q.customerContact,
+      customerShipping: q.customerShipping,
+      grandTotal: q.grandTotal,
+      items: JSON.stringify(q.items),
+      customerTaxId: q.customerTaxId,
+      includeVat: q.includeVat ? 'TRUE' : 'FALSE',
+      validDays: q.validDays,
+      paymentTerm: q.paymentTerm,
+      note: q.note || '',
+      salesContact: q.salesContact || ''
+    },
+    quotationToDefaultRow_(q),
+    existingRowCells
+  );
+}
+
+function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
+  var quoteNumber = String(body.quoteNumber || '').trim();
+  var customerName = String(body.customerName || '').trim();
+  var items = Array.isArray(body.items) ? body.items : [];
+  if (!quoteNumber) return errRes_(400, 'กรุณาระบุเลขที่ใบเสนอราคา');
+  if (!customerName) return errRes_(400, 'กรุณาระบุชื่อลูกค้า');
+  if (items.length === 0) return errRes_(400, 'กรุณาเลือกรายการสินค้าอย่างน้อย 1 รายการ');
+
+  var itemsJson = JSON.stringify(items);
+  if (itemsJson.length > 49500) {
+    return errRes_(400, 'รายการสินค้าในใบเสนอราคามีขนาดเกินขีดจำกัด 50,000 ตัวอักษรของ Google Sheets กรุณาแบ่งเป็นหลายใบเสนอราคา');
+  }
+
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกใบเสนอราคาอื่นอยู่ กรุณากดบันทึกอีกครั้ง');
+  try {
+    var quotations = readQuotations_(ss, mapping.quotations).slice();
+
+    var existingIdx = -1;
+    for (var i = 0; i < quotations.length; i++) {
+      if (quotations[i].quoteNumber === quoteNumber) {
+        existingIdx = i;
+        break;
+      }
+    }
+
+    if (body.expectNew && existingIdx !== -1) {
+      var nextNum = getNextQuoteNumber_(quotations);
+      return errRes_(
+        409,
+        'เลขที่ใบเสนอราคา ' + quoteNumber + ' ถูกผู้ใช้งานอื่นบันทึกไปแล้ว กรุณาใช้เลขที่ใหม่ ' + nextNum,
+        { conflict: true, nextQuoteNumber: nextNum }
+      );
+    }
+
+    // Auto-sync customer record alongside quotation (skips sheet read/write when warm & unchanged)
+    var customerCode = String(body.customerId || '').trim();
+    var custResult = upsertCustomerInternal_(ss, mapping, {
+      code: customerCode,
+      name: customerName,
+      address: body.customerAddress,
+      taxId: body.customerTaxId,
+      phone: body.customerContact,
+      shipping: body.customerShipping,
+      paymentTerm: body.paymentTerm
+    });
+
+    var resolvedSalesContact =
+      body.salesContact !== undefined
+        ? String(body.salesContact || '').trim()
+        : actor.role === 'Users'
+          ? String(actor.name || actor.username || '').trim()
+          : '';
+    var rawBodyPaymentTerm =
+      body.paymentTerm !== undefined ? String(body.paymentTerm).trim() : '30';
+
+    var record = {
+      quoteNumber: quoteNumber,
+      date: String(body.date || '').trim(),
+      customerId: custResult.success ? custResult.customer.code : customerCode,
+      customerName: customerName,
+      customerAddress: String(body.customerAddress || '').trim(),
+      customerTaxId: String(body.customerTaxId || '').trim(),
+      customerContact: String(body.customerContact || '').trim(),
+      customerShipping: String(body.customerShipping || '').trim(),
+      validDays: normalizeValidDays_(body.validDays || '30'),
+      paymentTerm: normalizePaymentTerm_(rawBodyPaymentTerm !== '' ? rawBodyPaymentTerm : '30'),
+      note: String(body.note || '').trim(),
+      includeVat: Boolean(body.includeVat),
+      grandTotal: Math.round(parseNumericAmount_(body.grandTotal, 0) * 100) / 100,
+      items: items,
+      updatedBy: actor.username,
+      updatedAt: new Date().toISOString()
+    };
+    if (resolvedSalesContact) {
+      record.salesContact = resolvedSalesContact;
+    }
+
+    var sheet = ensureSheetWithHeaders_(ss, mapping.quotations, QUOTATION_HEADERS);
+    ensureMissingHeaderColumns_(sheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['paymentTerm', 'salesContact']);
+    if (existingIdx !== -1) {
+      var existingRowNum = Number(quotations[existingIdx]._rowNum);
+      if (!isNaN(existingRowNum) && existingRowNum >= 2 && existingRowNum <= sheet.getLastRow()) {
+        var lastCol = Math.max(sheet.getLastColumn(), QUOTATION_HEADERS.length);
+        var existingCells = sheet.getRange(existingRowNum, 1, 1, lastCol).getDisplayValues()[0];
+        var alignedCells = buildAlignedQuotationRow_(sheet, record, existingCells);
+        sheet.getRange(existingRowNum, 1, 1, alignedCells.length).setValues([alignedCells]);
+        record._rowNum = existingRowNum;
+        quotations[existingIdx] = record;
+      } else {
+        quotations[existingIdx] = record;
+        writeSheetMatrix_(sheet, [QUOTATION_HEADERS].concat(quotations.slice().reverse().map(quotationToDefaultRow_)));
+      }
+    } else {
+      // O(1) fast append at bottom avoids shifting thousands of rows via insertRowBefore(2)
+      var alignedNew = buildAlignedQuotationRow_(sheet, record);
+      sheet.appendRow(alignedNew);
+      record._rowNum = sheet.getLastRow();
+      quotations.unshift(record);
+    }
+
+    var quoteHash = computeQuotationsHash_(quotations);
+    setCachedEntity_(ss.getId(), 'quotations', mapping.quotations, quotations, quoteHash);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.quotations = quotations;
+      REQ_MEMO_.quotationsHash = quoteHash;
+    }
+
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'บันทึกใบเสนอราคา ' + record.quoteNumber,
+      'quotation',
+      existingIdx !== -1 ? 'updated' : 'created',
+      existingIdx !== -1 ? 'แก้ไขใบเสนอราคา' : 'บันทึกใบเสนอราคาใหม่',
+      actor.username + ': ' + record.quoteNumber + ' (' + record.customerName + ')',
+      actor.username,
+      record.quoteNumber
+    );
+
+    var custHash = custResult.success ? custResult.hash || computeCustomersHash_(custResult.customers) : undefined;
+    var response = {
+      success: true,
+      status: 200,
+      quotation: record,
+      nextQuoteNumber: getNextQuoteNumber_(quotations),
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: {
+        quotations: quoteHash,
+        customers: custHash
+      }
+    };
+    if (!body.compactResponse) {
+      response.quotations = quotations;
+    }
+    if (custResult.success && custResult.changed) {
+      response.customers = custResult.customers;
+    }
+    return response;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleDeleteQuotation_(ss, mapping, actor, clientId, quoteNumber) {
+  if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+    return errRes_(403, 'สิทธิ์ Users ไม่สามารถลบประวัติใบเสนอราคาได้');
+  }
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    invalidateEntityCache_(ss.getId(), 'quotations', mapping.quotations);
+    var quotations = readQuotations_(ss, mapping.quotations);
+    var remaining = [];
+    var removed = null;
+    for (var i = 0; i < quotations.length; i++) {
+      if (quotations[i].quoteNumber === quoteNumber) {
+        removed = quotations[i];
+      } else {
+        remaining.push(quotations[i]);
+      }
+    }
+    if (!removed) return errRes_(404, 'ไม่พบใบเสนอราคา');
+    var sheet = ensureSheetWithHeaders_(ss, mapping.quotations, QUOTATION_HEADERS);
+    var rowNum = Number(removed._rowNum);
+    if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
+      sheet.deleteRow(rowNum);
+    } else {
+      writeSheetMatrix_(sheet, [QUOTATION_HEADERS].concat(remaining.slice().reverse().map(quotationToDefaultRow_)));
+    }
+    invalidateEntityCache_(ss.getId(), 'quotations', mapping.quotations);
+    var freshQuotations = readQuotations_(ss, mapping.quotations);
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'ลบใบเสนอราคา ' + quoteNumber,
+      'quotation',
+      'deleted',
+      'ลบใบเสนอราคา',
+      actor.username + ': ' + quoteNumber,
+      actor.username,
+      quoteNumber
+    );
+    return {
+      success: true,
+      status: 200,
+      quotations: freshQuotations,
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { quotations: computeQuotationsHash_(freshQuotations) }
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function backorderToDefaultRow_(b) {
+  return [
+    b.id,
+    b.date,
+    b.poNumber || '',
+    b.customerId || '',
+    b.customerName || '',
+    b.customerAddress || '',
+    b.customerShipping || '',
+    b.grandTotal || 0,
+    JSON.stringify(b.items || []),
+    b.note || '',
+    b.status || 'ค้างส่ง',
+    b.updatedBy || '',
+    b.updatedAt || ''
+  ];
+}
+
+function buildAlignedBackorderRow_(sheet, b, existingRowCells) {
+  return buildAlignedRowValues_(
+    sheet,
+    BACKORDER_ORDER_,
+    BACKORDER_ALIASES_,
+    BACKORDER_HEADERS,
+    {
+      id: b.id,
+      date: b.date,
+      poNumber: b.poNumber || '',
+      customerId: b.customerId || '',
+      customerName: b.customerName || '',
+      customerAddress: b.customerAddress || '',
+      customerShipping: b.customerShipping || '',
+      grandTotal: b.grandTotal || 0,
+      items: JSON.stringify(b.items || []),
+      note: b.note || '',
+      status: b.status || 'ค้างส่ง',
+      updatedBy: b.updatedBy || '',
+      updatedAt: b.updatedAt || ''
+    },
+    backorderToDefaultRow_(b),
+    existingRowCells
+  );
+}
+
+function handleSaveBackorder_(ss, mapping, actor, clientId, body) {
+  if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+    return errRes_(403, 'เฉพาะ Super Admin และ Admin เท่านั้นที่ใช้งานรายการค้างส่งได้');
+  }
+  var customerName = String(body.customerName || '').trim();
+  var items = Array.isArray(body.items) ? body.items : [];
+  if (!customerName) return errRes_(400, 'กรุณาระบุชื่อลูกค้า');
+  if (items.length === 0) return errRes_(400, 'กรุณาเพิ่มรายการสินค้าอย่างน้อย 1 รายการ');
+
+  var itemsJson = JSON.stringify(items);
+  if (itemsJson.length > 49500) {
+    return errRes_(400, 'ข้อมูลสินค้ามีขนาดเกินขีดจำกัด 50,000 ตัวอักษรของ Google Sheets');
+  }
+
+  var tabName = mapping.backorders || DEFAULT_MAPPING.backorders;
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    var backorders = readBackorders_(ss, tabName).slice();
+    var requestedId = String(body.id || '').trim();
+    var existingIdx = -1;
+    if (requestedId) {
+      for (var i = 0; i < backorders.length; i++) {
+        if (backorders[i].id === requestedId) {
+          existingIdx = i;
+          break;
+        }
+      }
+    }
+    var now = new Date();
+    var todayIso = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    var recordId = existingIdx !== -1
+      ? backorders[existingIdx].id
+      : (requestedId || ('BO' + String(now.getFullYear() + 543).slice(-2) + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase()));
+
+    var dateVal = String(body.date || '').trim() || todayIso;
+    var record = {
+      id: recordId,
+      date: dateVal,
+      poNumber: String(body.poNumber || '').trim(),
+      customerId: String(body.customerId || '').trim(),
+      customerName: customerName,
+      customerAddress: String(body.customerAddress || '').trim(),
+      customerShipping: String(body.customerShipping || '').trim(),
+      grandTotal: Math.round(parseNumericAmount_(body.grandTotal, 0) * 100) / 100,
+      items: items,
+      note: String(body.note || '').trim(),
+      status: String(body.status || '').trim() || 'ค้างส่ง',
+      updatedBy: actor.username,
+      updatedAt: now.toISOString()
+    };
+
+    var sheet = ensureSheetWithHeaders_(ss, tabName, BACKORDER_HEADERS);
+    if (existingIdx !== -1) {
+      var existingRowNum = Number(backorders[existingIdx]._rowNum);
+      if (!isNaN(existingRowNum) && existingRowNum >= 2 && existingRowNum <= sheet.getLastRow()) {
+        var lastCol = Math.max(sheet.getLastColumn(), 1);
+        var existingCells = sheet.getRange(existingRowNum, 1, 1, lastCol).getDisplayValues()[0];
+        var alignedCells = buildAlignedBackorderRow_(sheet, record, existingCells);
+        sheet.getRange(existingRowNum, 1, 1, alignedCells.length).setValues([alignedCells]);
+        record._rowNum = existingRowNum;
+        backorders[existingIdx] = record;
+      } else {
+        backorders[existingIdx] = record;
+        writeSheetMatrix_(sheet, [BACKORDER_HEADERS].concat(backorders.slice().reverse().map(backorderToDefaultRow_)));
+      }
+    } else {
+      var alignedNew = buildAlignedBackorderRow_(sheet, record);
+      sheet.appendRow(alignedNew);
+      record._rowNum = sheet.getLastRow();
+      var boLastCol = Math.max(sheet.getLastColumn(), 1);
+      var boHdr = getCachedHeaderRow_(ss.getId(), tabName) || sheet.getRange(1, 1, 1, boLastCol).getDisplayValues()[0];
+      var boMap = resolveHeaderColumnMap_(boHdr, BACKORDER_ALIASES_, BACKORDER_ORDER_);
+      if (boMap.isHeader && boMap.indices.id < 0) {
+        record.id = 'BO-ROW-' + record._rowNum;
+      }
+      backorders.unshift(record);
+    }
+
+    var boHash = computeBackordersHash_(backorders);
+    setCachedEntity_(ss.getId(), 'backorders', tabName, backorders, boHash);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.backorders = backorders;
+      REQ_MEMO_.backordersHash = boHash;
+    }
+
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'บันทึกรายการค้างส่ง ' + record.customerName,
+      'backorder',
+      existingIdx !== -1 ? 'updated' : 'created',
+      existingIdx !== -1 ? 'แก้ไขรายการค้างส่ง' : 'บันทึกรายการค้างส่งใหม่',
+      actor.username + ': ' + record.customerName + (record.poNumber ? ' (PO: ' + record.poNumber + ')' : ''),
+      actor.username,
+      record.id
+    );
+
+    var response = {
+      success: true,
+      status: 200,
+      backorder: record,
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { backorders: boHash }
+    };
+    if (!body.compactResponse) {
+      response.backorders = backorders;
+    }
+    return response;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleDeleteBackorder_(ss, mapping, actor, clientId, backorderId) {
+  if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+    return errRes_(403, 'เฉพาะ Super Admin และ Admin เท่านั้นที่ลบรายการค้างส่งได้');
+  }
+  var tabName = mapping.backorders || DEFAULT_MAPPING.backorders;
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    invalidateEntityCache_(ss.getId(), 'backorders', tabName);
+    var backorders = readBackorders_(ss, tabName);
+    var remaining = [];
+    var removed = null;
+    for (var i = 0; i < backorders.length; i++) {
+      if (backorders[i].id === backorderId) {
+        removed = backorders[i];
+      } else {
+        remaining.push(backorders[i]);
+      }
+    }
+    if (!removed) return errRes_(404, 'ไม่พบรายการค้างส่ง');
+    var sheet = ensureSheetWithHeaders_(ss, tabName, BACKORDER_HEADERS);
+    var rowNum = Number(removed._rowNum);
+    if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
+      sheet.deleteRow(rowNum);
+    } else {
+      writeSheetMatrix_(sheet, [BACKORDER_HEADERS].concat(remaining.slice().reverse().map(backorderToDefaultRow_)));
+    }
+    invalidateEntityCache_(ss.getId(), 'backorders', tabName);
+    var freshBackorders = readBackorders_(ss, tabName);
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'ลบรายการค้างส่ง ' + removed.customerName,
+      'backorder',
+      'deleted',
+      'ลบรายการค้างส่ง',
+      actor.username + ': ' + removed.customerName,
+      actor.username,
+      backorderId
+    );
+    return {
+      success: true,
+      status: 200,
+      backorders: freshBackorders,
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { backorders: computeBackordersHash_(freshBackorders) }
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function buildAlignedUserRow_(sheet, u, existingRowCells) {
+  var defaultCells = [u.username, u.password || '', u.role, u.name, u.status];
+  return buildAlignedRowValues_(
+    sheet,
+    USER_ORDER_,
+    USER_ALIASES_,
+    USER_HEADERS,
+    {
+      username: u.username,
+      password: u.password || '',
+      role: u.role,
+      name: u.name,
+      status: u.status
+    },
+    defaultCells,
+    existingRowCells
+  );
+}
+
+function handleSaveUser_(ss, mapping, actor, clientId, body) {
+  if (actor.role !== 'Super Admin') {
+    return errRes_(403, 'ไม่มีสิทธิ์จัดการผู้ใช้งาน (เฉพาะ Super Admin เท่านั้น)');
+  }
+  var username = String(body.username || '').trim();
+  if (!username) return errRes_(400, 'กรุณาระบุชื่อผู้ใช้งาน');
+
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    var users = readUsers_(ss, mapping.users).slice();
+
+    var idx = -1;
+    if (body.id) {
+      for (var i = 0; i < users.length; i++) {
+        if (users[i].id === body.id) {
+          idx = i;
+          break;
+        }
+      }
+    }
+
+    for (var j = 0; j < users.length; j++) {
+      if (
+        users[j].username.trim().toLowerCase() === username.toLowerCase() &&
+        (!body.id || users[j].id !== body.id)
+      ) {
+        return errRes_(400, 'Username "' + username + '" มีอยู่ในระบบแล้ว');
+      }
+    }
+
+    var password = String(body.password || '').trim();
+    if (idx === -1 && !password) {
+      return errRes_(400, 'กรุณากำหนดรหัสผ่านสำหรับผู้ใช้ใหม่');
+    }
+
+    var base = idx !== -1 ? users[idx] : null;
+    var nextRole = normalizeRoleName_(body.role !== undefined ? body.role : (base ? base.role : 'Users'));
+    var nextStatus =
+      String(body.status !== undefined ? body.status : (base ? base.status : 'Active')).toLowerCase() === 'inactive'
+        ? 'Inactive'
+        : 'Active';
+
+    if (
+      base &&
+      base.role === 'Super Admin' &&
+      base.status === 'Active' &&
+      (nextRole !== 'Super Admin' || nextStatus !== 'Active')
+    ) {
+      var hasOtherActiveSuperAdmin = users.some(function (u, k) {
+        return k !== idx && u.role === 'Super Admin' && u.status === 'Active';
+      });
+      if (!hasOtherActiveSuperAdmin) {
+        return errRes_(400, 'ต้องมี Super Admin ที่ใช้งานได้เหลืออย่างน้อย 1 บัญชี');
+      }
+    }
+
+    var savedUser = {
+      id: base ? base.id : 'user-row-' + (users.length + 2),
+      username: username,
+      password: password || (base ? base.password : '1234'),
+      role: nextRole,
+      name: String(body.name || username).trim() || username,
+      status: nextStatus,
+      updatedAt: new Date().toISOString()
+    };
+
+    var sheet = ensureSheetWithHeaders_(ss, mapping.users, USER_HEADERS);
+    if (idx !== -1) {
+      var rowNum = parseInt(base.id.replace('user-row-', ''), 10);
+      if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow()) {
+        var lastCol = Math.max(sheet.getLastColumn(), USER_HEADERS.length);
+        var existingCells = sheet.getRange(rowNum, 1, 1, lastCol).getDisplayValues()[0];
+        var alignedCells = buildAlignedUserRow_(sheet, savedUser, existingCells);
+        sheet.getRange(rowNum, 1, 1, alignedCells.length).setValues([alignedCells]);
+        users[idx] = savedUser;
+      } else {
+        users[idx] = savedUser;
+        writeSheetMatrix_(
+          sheet,
+          [USER_HEADERS].concat(
+            users.map(function (u) {
+              return [u.username, u.password || '', u.role, u.name, u.status];
+            })
+          )
+        );
+      }
+    } else {
+      var newCells = buildAlignedUserRow_(sheet, savedUser);
+      sheet.appendRow(newCells);
+      savedUser.id = 'user-row-' + sheet.getLastRow();
+      users.push(savedUser);
+    }
+
+    var userHash = computeUsersHash_(users);
+    setCachedEntity_(ss.getId(), 'users', mapping.users, users, userHash);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.users = users;
+      REQ_MEMO_.usersHash = userHash;
+    }
+
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'อัปเดตผู้ใช้ ' + savedUser.username,
+      'user',
+      idx !== -1 ? 'updated' : 'created',
+      'อัปเดตบัญชีผู้ใช้',
+      actor.username + ': ' + savedUser.username,
+      actor.username,
+      savedUser.id
+    );
+    return {
+      success: true,
+      status: 200,
+      user: stripPassword_(savedUser),
+      users: users,
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { users: userHash }
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleDeleteUser_(ss, mapping, actor, clientId, userId) {
+  if (actor.role !== 'Super Admin') {
+    return errRes_(403, 'ไม่มีสิทธิ์ลบบัญชีผู้ใช้งาน (เฉพาะ Super Admin เท่านั้น)');
+  }
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    invalidateEntityCache_(ss.getId(), 'users', mapping.users);
+    var users = readUsers_(ss, mapping.users);
+    var targetIdx = -1;
+    for (var i = 0; i < users.length; i++) {
+      if (users[i].id === userId) {
+        targetIdx = i;
+        break;
+      }
+    }
+    if (targetIdx === -1) {
+      for (var uIdx = 0; uIdx < users.length; uIdx++) {
+        if (users[uIdx].username === userId) {
+          targetIdx = uIdx;
+          break;
+        }
+      }
+    }
+    var target = targetIdx !== -1 ? users[targetIdx] : null;
+    var remaining = [];
+    for (var rIdx = 0; rIdx < users.length; rIdx++) {
+      if (rIdx !== targetIdx) remaining.push(users[rIdx]);
+    }
+    if (!target) return errRes_(404, 'ไม่พบบัญชีผู้ใช้งาน');
+    if (target.username.toLowerCase() === actor.username.toLowerCase()) {
+      return errRes_(400, 'ไม่สามารถลบบัญชีที่กำลังใช้งานอยู่ได้');
+    }
+    var hasSuperAdmin = remaining.some(function (u) {
+      return u.role === 'Super Admin' && u.status === 'Active';
+    });
+    if (!hasSuperAdmin) {
+      return errRes_(400, 'ต้องมี Super Admin ที่ใช้งานได้เหลืออย่างน้อย 1 บัญชี');
+    }
+    var sheet = ensureSheetWithHeaders_(ss, mapping.users, USER_HEADERS);
+    var rowNum = parseInt(target.id.replace('user-row-', ''), 10);
+    if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
+      sheet.deleteRow(rowNum);
+    } else {
+      writeSheetMatrix_(
+        sheet,
+        [USER_HEADERS].concat(
+          remaining.map(function (u) {
+            return [u.username, u.password || '', u.role, u.name, u.status];
+          })
+        )
+      );
+    }
+    invalidateEntityCache_(ss.getId(), 'users', mapping.users);
+    var freshUsers = readUsers_(ss, mapping.users);
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'ลบผู้ใช้ ' + target.username,
+      'user',
+      'deleted',
+      'ลบบัญชีผู้ใช้',
+      actor.username + ': ' + target.username,
+      actor.username,
+      userId
+    );
+    return {
+      success: true,
+      status: 200,
+      users: freshUsers,
+      notifications: meta.notifications,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { users: computeUsersHash_(freshUsers) }
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleInspectSheet_(body) {
+  var sheetId = extractSpreadsheetId_(body.spreadsheetInput);
+  if (!sheetId) return errRes_(400, 'ลิงก์หรือ Spreadsheet ID ไม่ถูกต้อง');
+  var targetSs = SpreadsheetApp.openById(sheetId);
+  var available = getAvailableTabNames_(targetSs);
+  return {
+    success: true,
+    status: 200,
+    spreadsheetId: targetSs.getId(),
+    spreadsheetTitle: targetSs.getName(),
+    spreadsheetUrl: targetSs.getUrl(),
+    availableTabs: available,
+    suggestedMapping: resolveTabMapping_(available)
+  };
+}
+
+function handleCreateSpreadsheet_(currentSs, currentMapping, actor, body) {
+  var title = String(body.title || 'SSK Price List & Quotation Database').trim();
+  var newSs = SpreadsheetApp.create(title);
+  var products = readProducts_(currentSs, currentMapping.products);
+  var customers = readCustomers_(currentSs, currentMapping.customers);
+  var quotations = readQuotations_(currentSs, currentMapping.quotations);
+  var backorders = readBackorders_(currentSs, currentMapping.backorders || DEFAULT_MAPPING.backorders);
+  var users = readUsers_(currentSs, currentMapping.users);
+
+  var defaultSheet = newSs.getSheets()[0];
+  defaultSheet.setName(DEFAULT_MAPPING.products);
+  writeSheetMatrix_(defaultSheet, [PRODUCT_HEADERS].concat(products.map(productToRowCells_)));
+
+  var qSheet = newSs.insertSheet(DEFAULT_MAPPING.quotations);
+  writeSheetMatrix_(qSheet, [QUOTATION_HEADERS].concat(quotations.slice().reverse().map(quotationToDefaultRow_)));
+
+  var cSheet = newSs.insertSheet(DEFAULT_MAPPING.customers);
+  writeSheetMatrix_(
+    cSheet,
+    [CUSTOMER_HEADERS].concat(
+      customers.map(function (c) {
+        return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm];
+      })
+    )
+  );
+
+  var bSheet = newSs.insertSheet(DEFAULT_MAPPING.backorders);
+  writeSheetMatrix_(
+    bSheet,
+    [BACKORDER_HEADERS].concat(backorders.slice().reverse().map(backorderToDefaultRow_))
+  );
+
+  var uSheet = newSs.insertSheet(DEFAULT_MAPPING.users);
+  if (actor.role === 'Super Admin') {
+    writeSheetMatrix_(
+      uSheet,
+      [USER_HEADERS].concat(
+        users.map(function (u) {
+          return [u.username, u.password || '', u.role, u.name, u.status];
+        })
+      )
+    );
+  } else {
+    uSheet.getRange(1, 1, 1, USER_HEADERS.length).setValues([USER_HEADERS]);
+  }
+
+  PropertiesService.getScriptProperties().setProperty(PROP_SPREADSHEET_ID, newSs.getId());
+  if (REQ_MEMO_) {
+    REQ_MEMO_.ss = newSs;
+    REQ_MEMO_.mapping = DEFAULT_MAPPING;
+    REQ_MEMO_.mappingSsId = newSs.getId();
+  }
+  invalidateAllCaches_(newSs, DEFAULT_MAPPING);
+  var cfg = updateSheetsMeta_(newSs, DEFAULT_MAPPING, 'init', 'สร้างและเชื่อมต่อไฟล์ Google Sheets ใหม่สำเร็จ');
+  return { success: true, status: 200, sheetsConfig: cfg };
+}
+
+function handleConnectSpreadsheet_(actor, body) {
+  var sheetId = extractSpreadsheetId_(body.spreadsheetInput);
+  if (!sheetId) return errRes_(400, 'ลิงก์หรือ Spreadsheet ID ไม่ถูกต้อง');
+  var targetSs = SpreadsheetApp.openById(sheetId);
+  var available = getAvailableTabNames_(targetSs, true);
+  var mapping = resolveTabMapping_(available, body.tabMapping || {});
+
+  ensureSheetWithHeaders_(targetSs, mapping.products, PRODUCT_HEADERS);
+  ensureSheetWithHeaders_(targetSs, mapping.quotations, QUOTATION_HEADERS);
+  ensureSheetWithHeaders_(targetSs, mapping.customers, CUSTOMER_HEADERS);
+  ensureSheetWithHeaders_(targetSs, mapping.backorders, BACKORDER_HEADERS);
+  seedUsersIfEmpty_(targetSs, mapping.users);
+
+  PropertiesService.getScriptProperties().setProperty(PROP_SPREADSHEET_ID, targetSs.getId());
+  if (REQ_MEMO_) {
+    REQ_MEMO_.ss = targetSs;
+    REQ_MEMO_.mapping = mapping;
+    REQ_MEMO_.mappingSsId = targetSs.getId();
+  }
+  invalidateAllCaches_(targetSs, mapping);
+  var cfg = updateSheetsMeta_(
+    targetSs,
+    mapping,
+    body.initialDirection === 'push' ? 'app-to-sheets' : 'sheets-to-app',
+    actor.username + ' เชื่อมต่อไฟล์ Google Sheet เรียบร้อยแล้ว'
+  );
+  return { success: true, status: 200, sheetsConfig: cfg };
+}
+
+function handleUpdateSheetsSettings_(ss, mapping, body) {
+  var nextMapping = body.tabMapping
+    ? {
+        products: body.tabMapping.products || mapping.products,
+        quotations: body.tabMapping.quotations || mapping.quotations,
+        customers: body.tabMapping.customers || mapping.customers,
+        backorders: body.tabMapping.backorders || mapping.backorders || DEFAULT_MAPPING.backorders,
+        users: body.tabMapping.users || mapping.users
+      }
+    : mapping;
+  var cfg = buildSheetsConfig_(ss, nextMapping);
+  if (typeof body.autoSyncEnabled === 'boolean') {
+    cfg.autoSyncEnabled = body.autoSyncEnabled;
+  }
+  PropertiesService.getScriptProperties().setProperty(PROP_SHEETS_CONFIG, JSON.stringify(cfg));
+  if (REQ_MEMO_) REQ_MEMO_.savedConfig = cfg;
+  return { success: true, status: 200, sheetsConfig: cfg };
+}
+
+function filterAllowedTargets_(targets, role) {
+  var allowed = {
+    'Super Admin': ['products', 'customers', 'quotations', 'backorders', 'users'],
+    Admin: ['products', 'customers', 'quotations', 'backorders'],
+    Users: ['customers', 'quotations']
+  };
+  var list = allowed[role] || [];
+  var out = [];
+  for (var i = 0; i < targets.length; i++) {
+    if (list.indexOf(targets[i]) !== -1 && out.indexOf(targets[i]) === -1) {
+      out.push(targets[i]);
+    }
+  }
+  return out;
+}

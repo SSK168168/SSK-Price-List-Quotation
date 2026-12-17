@@ -1,0 +1,1183 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { parsePriceListCsv } from '../src/shared/csvPriceList.ts';
+import {
+  detectCategoryCode,
+  getNextQuoteNumber,
+  normalizeCashPercentColumn,
+  normalizeDiscountColumn,
+  normalizePaymentTermValue,
+  normalizeRoleName,
+  parseQtyValue,
+} from '../src/shared/quotationMath.ts';
+import {
+  buildBackorderId,
+  computeBackorderGrandTotal,
+  getTodayIsoDate,
+  toIsoDateInputValue,
+} from '../src/shared/backorderUtils.ts';
+import type {
+  BackorderItem,
+  BackorderRecord,
+  Customer,
+  DatabaseState,
+  NotificationCategory,
+  Product,
+  QuotationRecord,
+  RealtimeNotification,
+  SheetsSyncConfig,
+  UserAccount,
+  UserRole,
+} from '../src/shared/types.ts';
+
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DB_PATH = path.join(DATA_DIR, 'db.json');
+const DEFAULT_CSV_PATH = path.resolve(
+  process.cwd(),
+  'public/assets/aistudio/Price_list_13e14706'
+);
+
+function loadBundledCsvProducts(nowIso: string): Product[] | null {
+  try {
+    if (!fs.existsSync(DEFAULT_CSV_PATH)) return null;
+    const raw = fs.readFileSync(DEFAULT_CSV_PATH, 'utf8');
+    const parsed = parsePriceListCsv(raw, nowIso);
+    return parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function createSeedDatabase(): DatabaseState {
+  const now = new Date().toISOString();
+  const fallbackProducts: Product[] = [
+    {
+      id: 'prod-1',
+      code: '01-01-1001',
+      name: 'กลอนเหล็ก ชุบโครเมียม CR 4"',
+      pkg: '1 : 20',
+      unit: 'โหล',
+      price: 65.0,
+      discount: 'net',
+      cashPercent: '3%',
+      note: '-',
+      category: 'HARDWARE',
+      updatedAt: now,
+    },
+    {
+      id: 'prod-2',
+      code: '01-01-1227',
+      name: 'กลอนสปริงห้องน้ำสแตนเลส 4" หนา',
+      pkg: '1 : 24',
+      unit: 'ตัว',
+      price: 35.0,
+      discount: 'net',
+      cashPercent: '3%',
+      note: '-',
+      category: 'HARDWARE',
+      updatedAt: now,
+    },
+    {
+      id: 'prod-3',
+      code: '01-01-1231',
+      name: 'กลอนสับ SUS ห้องน้ำ CEGO หมุดทองเหลือง',
+      pkg: '1 : 24',
+      unit: 'ตัว',
+      price: 55.0,
+      discount: '10%',
+      cashPercent: '3%',
+      note: 'ขาย 11+1 ยกกล่องลด 15%',
+      category: 'HARDWARE',
+      updatedAt: now,
+    },
+    {
+      id: 'prod-4',
+      code: '01-03-2040',
+      name: 'บานพับสแตนเลส 4"x3"x2.5mm ลูกปืนแท้ (แพ็ค 2 ชิ้น)',
+      pkg: '1 : 50',
+      unit: 'แพ็ค',
+      price: 120.0,
+      discount: '15%',
+      cashPercent: '3%',
+      note: 'พร้อมสกรูสแตนเลส',
+      category: 'HARDWARE',
+      updatedAt: now,
+    },
+    {
+      id: 'prod-5',
+      code: '18-07-0010',
+      name: 'ใบเกรียงไม้สัก ด้ามจับถนัดมือ',
+      pkg: '1 : 10',
+      unit: 'โหล',
+      price: 180.0,
+      discount: 'net',
+      cashPercent: '3%',
+      note: '-',
+      category: 'CONSTRUCTION',
+      updatedAt: now,
+    },
+    {
+      id: 'prod-6',
+      code: '07-02-0115',
+      name: 'ซิลิโคนยาแนวชนิดมีกรด 300ml สีใส',
+      pkg: '1 : 24',
+      unit: 'หลอด',
+      price: 78.0,
+      discount: '5%',
+      cashPercent: '3%',
+      note: 'ยกกล่องราคาพิเศษ',
+      category: 'CONSTRUCTION',
+      updatedAt: now,
+    },
+    {
+      id: 'prod-7',
+      code: '04-02-0015',
+      name: 'คีมล็อคปากตรง 10" ชุบโครเมียมอย่างดี',
+      pkg: '1 : 30',
+      unit: 'อัน',
+      price: 165.0,
+      discount: '10%',
+      cashPercent: '3%',
+      note: '-',
+      category: 'TOOLS',
+      updatedAt: now,
+    },
+    {
+      id: 'prod-8',
+      code: '05-01-0088',
+      name: 'ตลับเมตรหุ้มยางกันกระแทก 5 เมตร x 19 มม.',
+      pkg: '1 : 60',
+      unit: 'อัน',
+      price: 95.0,
+      discount: '5%',
+      cashPercent: '3%',
+      note: 'มาตรฐานชั่งตวงวัด',
+      category: 'TOOLS',
+      updatedAt: now,
+    },
+  ];
+  const products = loadBundledCsvProducts(now) || fallbackProducts;
+
+  const customers: Customer[] = [
+    {
+      id: 'cust-1',
+      code: 'CUST-001',
+      name: 'บจก. สยามฮาร์ดแวร์',
+      address: '123 ถ.พระราม 3 แขวงบางโพงพาง เขตยานนาวา กรุงเทพฯ 10120',
+      taxId: '0105551234567',
+      phone: '02-111-2222',
+      shipping: 'ขนส่งเอกชน',
+      paymentTerm: '30',
+      updatedAt: now,
+    },
+    {
+      id: 'cust-2',
+      code: 'CUST-002',
+      name: 'หจก. เจริญวัสดุก่อสร้าง',
+      address: '88/5 หมู่ 4 ต.บางพลีใหญ่ อ.บางพลี จ.สมุทรปราการ 10540',
+      taxId: '0113548009123',
+      phone: '02-750-4488',
+      shipping: 'รถบริษัทจัดส่ง',
+      paymentTerm: 'เงินสด',
+      updatedAt: now,
+    },
+  ];
+
+  const sampleQuoteNumber = getNextQuoteNumber([]);
+  const todayThai = new Date().toLocaleDateString('th-TH', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+
+  const quotations: QuotationRecord[] = [
+    {
+      quoteNumber: sampleQuoteNumber,
+      date: todayThai,
+      customerId: 'CUST-001',
+      customerName: 'บจก. สยามฮาร์ดแวร์',
+      customerAddress: '123 ถ.พระราม 3 แขวงบางโพงพาง เขตยานนาวา กรุงเทพฯ 10120',
+      customerTaxId: '0105551234567',
+      customerContact: '02-111-2222',
+      customerShipping: 'ขนส่งเอกชน',
+      validDays: '30',
+      paymentTerm: '30',
+      note: 'ส่งสินค้าภายใน 3 วันทำการหลังยืนยันคำสั่งซื้อ',
+      includeVat: true,
+      grandTotal: 674.64,
+      items: [
+        {
+          id: 'qi-seed-1',
+          productId: products[0]?.id || 'prod-1',
+          code: products[0]?.code || '01-01-1001',
+          name: products[0]?.name || 'กลอนเหล็ก ชุบโครเมียม CR 4"',
+          pkg: products[0]?.pkg || '1 : 60',
+          unit: products[0]?.unit || 'โหล',
+          basePrice: products[0]?.price || 65,
+          customPrice: products[0]?.price || 65,
+          qty: 10,
+          customDiscount: products[0]?.discount || 'net',
+          itemDiscVal: 0,
+          statusMode: 'normal',
+          includeCash: true,
+          cashPercent: products[0]?.cashPercent || '3%',
+          note: products[0]?.note || '-',
+        },
+      ],
+      updatedBy: 'admin',
+      updatedAt: now,
+    },
+  ];
+
+  const users: UserAccount[] = [
+    {
+      id: 'user-1',
+      username: 'admin',
+      password: '1234',
+      role: 'Super Admin',
+      name: 'ผู้ดูแลระบบสูงสุด',
+      status: 'Active',
+      updatedAt: now,
+    },
+    {
+      id: 'user-2',
+      username: 'staff1',
+      password: '123',
+      role: 'Admin',
+      name: 'พนักงานขาย 1',
+      status: 'Active',
+      updatedAt: now,
+    },
+    {
+      id: 'user-3',
+      username: 'user1',
+      password: '123',
+      role: 'Users',
+      name: 'ผู้ใช้งานทั่วไป',
+      status: 'Active',
+      updatedAt: now,
+    },
+  ];
+
+  const notifications: RealtimeNotification[] = [
+    {
+      id: 'notif-seed-1',
+      category: 'system',
+      action: 'info',
+      title: 'ระบบซิงค์ข้อมูลเรียลไทม์พร้อมใช้งาน',
+      message: `โหลดรายการสินค้า ${products.length.toLocaleString('en-US')} รายการ พร้อมเชื่อมต่อ Google Sheets แบบเรียลไทม์`,
+      actor: 'System',
+      createdAt: now,
+      readBy: [],
+    },
+  ];
+
+  return {
+    schemaVersion: 4,
+    products,
+    customers,
+    quotations,
+    backorders: [],
+    users,
+    notifications,
+    sheetsConfig: null,
+  };
+}
+
+class DataStore {
+  private state: DatabaseState;
+
+  constructor() {
+    this.state = this.loadFromDisk();
+  }
+
+  private loadFromDisk(): DatabaseState {
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      if (!fs.existsSync(DB_PATH)) {
+        const seed = createSeedDatabase();
+        fs.writeFileSync(DB_PATH, JSON.stringify(seed, null, 2), 'utf8');
+        return seed;
+      }
+      const raw = fs.readFileSync(DB_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<DatabaseState>;
+      const seed = createSeedDatabase();
+
+      // Upgrade placeholder 8-item seed catalog to full uploaded Price List CSV automatically
+      let products = Array.isArray(parsed.products) ? parsed.products : seed.products;
+      const isLegacySeedOnly =
+        products.length <= 8 &&
+        products.every((p) => /^prod-[1-8]$/.test(String(p.id)));
+      if (isLegacySeedOnly && seed.products.length > 8) {
+        products = seed.products;
+      }
+
+      const loadedVersion = Number(parsed.schemaVersion ?? 1);
+      let migratedCashNet = false;
+      if (loadedVersion < 2 && !isLegacySeedOnly) {
+        const seedZeroCashKeys = new Set(
+          seed.products
+            .filter((p) => p.cashPercent === '0%')
+            .map((p) => `${p.id}::${p.code}`)
+        );
+        products = products.map((p) => {
+          const normalized = normalizeCashPercentColumn(p.cashPercent);
+          const nextCash =
+            seedZeroCashKeys.has(`${p.id}::${p.code}`) && normalized === '3%'
+              ? '0%'
+              : normalized;
+          if (nextCash !== p.cashPercent) {
+            migratedCashNet = true;
+            return { ...p, cashPercent: nextCash };
+          }
+          return p;
+        });
+      }
+
+      let upgradedNewCsv = false;
+      if (loadedVersion < 3 && products.length === 11767 && seed.products.length > 11767) {
+        products = seed.products;
+        upgradedNewCsv = true;
+      }
+
+      const loaded: DatabaseState = {
+        schemaVersion: 4,
+        products,
+        customers: Array.isArray(parsed.customers) ? parsed.customers : seed.customers,
+        quotations: Array.isArray(parsed.quotations) ? parsed.quotations : seed.quotations,
+        backorders: Array.isArray(parsed.backorders) ? parsed.backorders : [],
+        users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : seed.users,
+        notifications: Array.isArray(parsed.notifications)
+          ? parsed.notifications
+          : seed.notifications,
+        sheetsConfig: parsed.sheetsConfig ?? null,
+      };
+      if (
+        (isLegacySeedOnly && seed.products.length > 8) ||
+        loadedVersion < 4 ||
+        migratedCashNet ||
+        upgradedNewCsv
+      ) {
+        fs.writeFileSync(DB_PATH, JSON.stringify(loaded, null, 2), 'utf8');
+      }
+      return loaded;
+    } catch {
+      const seed = createSeedDatabase();
+      return seed;
+    }
+  }
+
+  private persist(): void {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const tmpPath = `${DB_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(this.state, null, 2), 'utf8');
+    fs.renameSync(tmpPath, DB_PATH);
+  }
+
+  public getSafeUsers(): UserAccount[] {
+    return this.state.users.map((u) => ({
+      id: u.id,
+      username: u.username,
+      role: u.role,
+      name: u.name,
+      status: u.status,
+      updatedAt: u.updatedAt,
+    }));
+  }
+
+  public getUsersForAdmin(): UserAccount[] {
+    return this.state.users.map((u) => ({ ...u }));
+  }
+
+  public getUserRole(username: string): UserRole | null {
+    const target = String(username || '').trim().toLowerCase();
+    if (!target) return null;
+    const found = this.state.users.find(
+      (u) => u.username.trim().toLowerCase() === target
+    );
+    if (!found || found.status === 'Inactive') return null;
+    return normalizeRoleName(found.role);
+  }
+
+  public getSafeUserByUsername(username: string): UserAccount | null {
+    const target = String(username || '').trim().toLowerCase();
+    if (!target) return null;
+    const found = this.state.users.find(
+      (u) => u.username.trim().toLowerCase() === target
+    );
+    if (!found || found.status === 'Inactive') return null;
+    return {
+      id: found.id,
+      username: found.username,
+      role: normalizeRoleName(found.role),
+      name: found.name,
+      status: found.status,
+      updatedAt: found.updatedAt,
+    };
+  }
+
+  public authenticate(username: string, password: string) {
+    const uIn = String(username || '').trim();
+    const pIn = String(password || '').trim();
+    if (!uIn || !pIn) {
+      return { success: false as const, message: 'กรุณากรอกชื่อผู้ใช้งานและรหัสผ่าน' };
+    }
+    const found = this.state.users.find(
+      (u) => u.username.toLowerCase() === uIn.toLowerCase() && u.password === pIn
+    );
+    if (!found) {
+      return { success: false as const, message: 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง' };
+    }
+    if (found.status === 'Inactive') {
+      return {
+        success: false as const,
+        message: 'บัญชีผู้ใช้งานนี้ถูกระงับการใช้งาน (Inactive)',
+      };
+    }
+    return {
+      success: true as const,
+      user: {
+        id: found.id,
+        username: found.username,
+        role: normalizeRoleName(found.role),
+        name: found.name,
+        status: found.status,
+      },
+    };
+  }
+
+  public getSnapshot() {
+    return {
+      products: [...this.state.products],
+      customers: [...this.state.customers],
+      quotations: [...this.state.quotations],
+      backorders: [...(this.state.backorders || [])],
+      notifications: [...this.state.notifications],
+      sheetsConfig: this.state.sheetsConfig ?? null,
+    };
+  }
+
+  public addNotification(params: {
+    category: NotificationCategory;
+    action: RealtimeNotification['action'];
+    title: string;
+    message: string;
+    actor: string;
+    targetId?: string;
+  }): RealtimeNotification {
+    const notif: RealtimeNotification = {
+      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      category: params.category,
+      action: params.action,
+      title: params.title,
+      message: params.message,
+      actor: params.actor,
+      targetId: params.targetId,
+      createdAt: new Date().toISOString(),
+      readBy: [],
+    };
+    this.state.notifications = [notif, ...this.state.notifications].slice(0, 60);
+    this.persist();
+    return notif;
+  }
+
+  public markAllNotificationsRead(username: string): RealtimeNotification[] {
+    const uKey = String(username || '').trim().toLowerCase();
+    if (!uKey) return this.state.notifications;
+    this.state.notifications = this.state.notifications.map((n) =>
+      n.readBy.includes(uKey) ? n : { ...n, readBy: [...n.readBy, uKey] }
+    );
+    this.persist();
+    return [...this.state.notifications];
+  }
+
+  public markNotificationRead(
+    notificationId: string,
+    username: string
+  ): RealtimeNotification[] {
+    const uKey = String(username || '').trim().toLowerCase();
+    const targetId = String(notificationId || '').trim();
+    if (!uKey || !targetId) return this.state.notifications;
+    this.state.notifications = this.state.notifications.map((n) =>
+      n.id !== targetId || n.readBy.includes(uKey)
+        ? n
+        : { ...n, readBy: [...n.readBy, uKey] }
+    );
+    this.persist();
+    return [...this.state.notifications];
+  }
+
+  public clearNotifications(): RealtimeNotification[] {
+    this.state.notifications = [];
+    this.persist();
+    return [];
+  }
+
+  // Products
+  public addProduct(
+    input: Partial<Product>,
+    actorUsername: string
+  ): { success: true; product: Product } | { success: false; message: string } {
+    const code = String(input.code || '').trim();
+    const name = String(input.name || '').trim();
+    if (!code || !name) {
+      return { success: false, message: 'กรุณาระบุรหัสสินค้าและชื่อสินค้าให้ครบถ้วน' };
+    }
+    const price = parseFloat(String(input.price ?? '0').replace(/,/g, '')) || 0;
+    const category = detectCategoryCode(code, name, input.category || '');
+    const product: Product = {
+      id: `prod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      code,
+      name,
+      pkg: String(input.pkg || '-').trim() || '-',
+      unit: String(input.unit || 'ชิ้น').trim() || 'ชิ้น',
+      price: Math.max(0, Math.round(price * 100) / 100),
+      discount: normalizeDiscountColumn(input.discount),
+      cashPercent: normalizeCashPercentColumn(input.cashPercent),
+      note: String(input.note || '-').trim() || '-',
+      category,
+      updatedAt: new Date().toISOString(),
+    };
+    this.state.products.push(product);
+    this.persist();
+    this.addNotification({
+      category: 'product',
+      action: 'created',
+      title: 'เพิ่มสินค้าใหม่',
+      message: `${actorUsername} เพิ่มสินค้า [${product.code}] ${product.name}`,
+      actor: actorUsername,
+      targetId: product.id,
+    });
+    return { success: true, product };
+  }
+
+  public updateProduct(
+    id: string,
+    input: Partial<Product>,
+    actorUsername: string
+  ): { success: true; product: Product } | { success: false; message: string } {
+    const idx = this.state.products.findIndex((p) => p.id === id);
+    if (idx < 0) {
+      return { success: false, message: 'ไม่พบรายการสินค้าที่ต้องการแก้ไข' };
+    }
+    const existing = this.state.products[idx];
+    const code = String(input.code ?? existing.code).trim();
+    const name = String(input.name ?? existing.name).trim();
+    if (!code || !name) {
+      return { success: false, message: 'กรุณาระบุรหัสสินค้าและชื่อสินค้าให้ครบถ้วน' };
+    }
+    const price =
+      input.price !== undefined
+        ? parseFloat(String(input.price).replace(/,/g, '')) || 0
+        : existing.price;
+
+    const updated: Product = {
+      ...existing,
+      code,
+      name,
+      pkg: String(input.pkg ?? existing.pkg).trim() || '-',
+      unit: String(input.unit ?? existing.unit).trim() || 'ชิ้น',
+      price: Math.max(0, Math.round(price * 100) / 100),
+      discount:
+        input.discount !== undefined
+          ? normalizeDiscountColumn(input.discount)
+          : existing.discount,
+      cashPercent:
+        input.cashPercent !== undefined
+          ? normalizeCashPercentColumn(input.cashPercent)
+          : existing.cashPercent,
+      note: String(input.note ?? existing.note).trim() || '-',
+      category: detectCategoryCode(code, name, input.category || ''),
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.state.products[idx] = updated;
+    this.persist();
+    this.addNotification({
+      category: 'product',
+      action: 'updated',
+      title: 'อัปเดตรายการสินค้า',
+      message: `${actorUsername} แก้ไขข้อมูลสินค้า [${updated.code}] ${updated.name}`,
+      actor: actorUsername,
+      targetId: updated.id,
+    });
+    return { success: true, product: updated };
+  }
+
+  public deleteProduct(
+    id: string,
+    actorUsername: string
+  ): { success: true } | { success: false; message: string } {
+    const target = this.state.products.find((p) => p.id === id);
+    if (!target) {
+      return { success: false, message: 'ไม่พบรายการสินค้าที่ต้องการลบ' };
+    }
+    this.state.products = this.state.products.filter((p) => p.id !== id);
+    this.persist();
+    this.addNotification({
+      category: 'product',
+      action: 'deleted',
+      title: 'ลบรายการสินค้า',
+      message: `${actorUsername} ลบสินค้า [${target.code}] ${target.name}`,
+      actor: actorUsername,
+      targetId: id,
+    });
+    return { success: true };
+  }
+
+  // Customers
+  public upsertCustomer(
+    input: Partial<Customer>,
+    actorUsername: string,
+    silentNotification = false
+  ): { success: true; customer: Customer } | { success: false; message: string } {
+    const code = String(input.code || '').trim();
+    const name = String(input.name || '').trim();
+    if (!name && !code) {
+      return { success: false, message: 'กรุณาระบุชื่อลูกค้าหรือรหัสลูกค้า' };
+    }
+
+    const existingIdx = this.state.customers.findIndex((c) => {
+      if (input.id && c.id === input.id) return true;
+      if (code && c.code.toLowerCase() === code.toLowerCase()) return true;
+      if (name && c.name.toLowerCase() === name.toLowerCase()) return true;
+      return false;
+    });
+
+    const isUpdate = existingIdx >= 0;
+    const base = isUpdate ? this.state.customers[existingIdx] : null;
+    let generatedCode = '';
+    if (!code && !base?.code) {
+      const used = new Set(this.state.customers.map((c) => c.code.trim().toUpperCase()));
+      let n = this.state.customers.length + 1;
+      generatedCode = `CUST-${String(n).padStart(3, '0')}`;
+      while (used.has(generatedCode.toUpperCase())) {
+        n += 1;
+        generatedCode = `CUST-${String(n).padStart(3, '0')}`;
+      }
+    }
+    const nextCode = code || base?.code || generatedCode;
+
+    const record: Customer = {
+      id: base?.id || `cust-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      code: nextCode,
+      name: name || base?.name || nextCode,
+      address: String(input.address ?? base?.address ?? '').trim(),
+      taxId: String(input.taxId ?? base?.taxId ?? '').trim(),
+      phone: String(input.phone ?? base?.phone ?? '').trim(),
+      shipping: String(input.shipping ?? base?.shipping ?? '').trim(),
+      paymentTerm: normalizePaymentTermValue(input.paymentTerm ?? base?.paymentTerm ?? '30'),
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (isUpdate) {
+      this.state.customers[existingIdx] = record;
+    } else {
+      this.state.customers.unshift(record);
+    }
+
+    this.persist();
+    if (!silentNotification) {
+      this.addNotification({
+        category: 'customer',
+        action: isUpdate ? 'updated' : 'created',
+        title: isUpdate ? 'อัปเดตข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่',
+        message: `${actorUsername} ${isUpdate ? 'แก้ไข' : 'เพิ่ม'}ลูกค้า [${record.code}] ${record.name}`,
+        actor: actorUsername,
+        targetId: record.id,
+      });
+    }
+    return { success: true, customer: record };
+  }
+
+  public deleteCustomer(
+    id: string,
+    actorUsername: string
+  ): { success: true } | { success: false; message: string } {
+    const target = this.state.customers.find((c) => c.id === id);
+    if (!target) {
+      return { success: false, message: 'ไม่พบข้อมูลลูกค้าที่ต้องการลบ' };
+    }
+    this.state.customers = this.state.customers.filter((c) => c.id !== id);
+    this.persist();
+    this.addNotification({
+      category: 'customer',
+      action: 'deleted',
+      title: 'ลบข้อมูลลูกค้า',
+      message: `${actorUsername} ลบลูกค้า [${target.code}] ${target.name}`,
+      actor: actorUsername,
+      targetId: id,
+    });
+    return { success: true };
+  }
+
+  // Quotations
+  public getNextQuoteNumber(): string {
+    return getNextQuoteNumber(this.state.quotations.map((q) => q.quoteNumber));
+  }
+
+  public saveQuotation(
+    input: Partial<QuotationRecord>,
+    actorUsername: string,
+    options: { expectNew?: boolean } = {}
+  ):
+    | { success: true; quotation: QuotationRecord }
+    | { success: false; message: string; conflict?: boolean; nextQuoteNumber?: string } {
+    const quoteNumber = String(input.quoteNumber || '').trim();
+    const customerName = String(input.customerName || '').trim();
+    if (!quoteNumber || !customerName) {
+      return {
+        success: false,
+        message: 'กรุณาระบุเลขที่ใบเสนอราคาและชื่อลูกค้าให้ครบถ้วน',
+      };
+    }
+
+    const items = Array.isArray(input.items)
+      ? input.items.map((it) => ({
+          ...it,
+          qty: parseQtyValue(it.qty),
+          customPrice: Math.max(0, Number(it.customPrice) || 0),
+          customDiscount: normalizeDiscountColumn(it.customDiscount),
+          cashPercent: normalizeCashPercentColumn(it.cashPercent),
+          itemDiscVal: Math.min(100, Math.max(0, Number(it.itemDiscVal) || 0)),
+        }))
+      : [];
+
+    const existingIdx = this.state.quotations.findIndex(
+      (q) => q.quoteNumber === quoteNumber
+    );
+    const isUpdate = existingIdx >= 0;
+
+    if (options.expectNew && isUpdate) {
+      const nextQuoteNumber = this.getNextQuoteNumber();
+      return {
+        success: false,
+        conflict: true,
+        nextQuoteNumber,
+        message: `เลขที่ใบเสนอราคา ${quoteNumber} ถูกใช้งานไปแล้ว ระบบได้อัปเดตเป็นเลขที่ ${nextQuoteNumber} ให้แล้ว กรุณากดบันทึกอีกครั้ง`,
+      };
+    }
+
+    const actorUser = this.getSafeUserByUsername(actorUsername);
+    const resolvedSalesContact =
+      input.salesContact !== undefined
+        ? String(input.salesContact || '').trim()
+        : actorUser && actorUser.role === 'Users'
+          ? String(actorUser.name || actorUser.username || '').trim()
+          : '';
+
+    const rawPaymentTermInput =
+      input.paymentTerm !== undefined ? String(input.paymentTerm).trim() : '30';
+
+    const record: QuotationRecord = {
+      quoteNumber,
+      date:
+        String(input.date || '').trim() ||
+        new Date().toLocaleDateString('th-TH', {
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+        }),
+      customerId: String(input.customerId || '').trim(),
+      customerName,
+      customerAddress: String(input.customerAddress || '').trim(),
+      customerTaxId: String(input.customerTaxId || '').trim(),
+      customerContact: String(input.customerContact || '').trim(),
+      customerShipping: String(input.customerShipping || '').trim(),
+      validDays: String(input.validDays || '30').trim() || '30',
+      paymentTerm: normalizePaymentTermValue(rawPaymentTermInput !== '' ? rawPaymentTermInput : '30'),
+      note: String(input.note || '').trim(),
+      includeVat: Boolean(input.includeVat),
+      grandTotal: Math.round((Number(input.grandTotal) || 0) * 100) / 100,
+      items,
+      ...(resolvedSalesContact ? { salesContact: resolvedSalesContact } : {}),
+      updatedBy: actorUsername,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (isUpdate) {
+      this.state.quotations[existingIdx] = record;
+    } else {
+      this.state.quotations.unshift(record);
+    }
+
+    // Auto-upsert customer silently as in original Code.gs
+    this.upsertCustomer(
+      {
+        code: record.customerId,
+        name: record.customerName,
+        address: record.customerAddress,
+        taxId: record.customerTaxId,
+        phone: record.customerContact,
+        shipping: record.customerShipping,
+        paymentTerm: record.paymentTerm,
+      },
+      actorUsername,
+      true
+    );
+
+    this.persist();
+    this.addNotification({
+      category: 'quotation',
+      action: isUpdate ? 'updated' : 'created',
+      title: isUpdate ? 'แก้ไขใบเสนอราคา' : 'สร้างใบเสนอราคาใหม่',
+      message: `${actorUsername} ${isUpdate ? 'บันทึกการแก้ไข' : 'บันทึก'} ${record.quoteNumber} สำหรับ ${record.customerName} (${record.grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} ฿)`,
+      actor: actorUsername,
+      targetId: record.quoteNumber,
+    });
+
+    return { success: true, quotation: record };
+  }
+
+  public deleteQuotation(
+    quoteNumber: string,
+    actorUsername: string
+  ): { success: true } | { success: false; message: string } {
+    const target = this.state.quotations.find((q) => q.quoteNumber === quoteNumber);
+    if (!target) {
+      return { success: false, message: `ไม่พบใบเสนอราคาเลขที่ ${quoteNumber}` };
+    }
+    this.state.quotations = this.state.quotations.filter(
+      (q) => q.quoteNumber !== quoteNumber
+    );
+    this.persist();
+    this.addNotification({
+      category: 'quotation',
+      action: 'deleted',
+      title: 'ลบใบเสนอราคา',
+      message: `${actorUsername} ลบใบเสนอราคา ${target.quoteNumber} (${target.customerName})`,
+      actor: actorUsername,
+      targetId: quoteNumber,
+    });
+    return { success: true };
+  }
+
+  // Backorders (Super Admin & Admin only)
+  public saveBackorder(
+    input: Partial<BackorderRecord>,
+    actorUsername: string
+  ): { success: true; backorder: BackorderRecord } | { success: false; message: string } {
+    const customerName = String(input.customerName || '').trim();
+    if (!customerName) {
+      return {
+        success: false,
+        message: 'กรุณาระบุชื่อลูกค้าให้ครบถ้วน',
+      };
+    }
+
+    const rawDate = String(input.date || '').trim();
+    const normalizedDate = toIsoDateInputValue(rawDate) || rawDate || getTodayIsoDate();
+
+    const items: BackorderItem[] = Array.isArray(input.items)
+      ? input.items.map((it, idx) => {
+          const itemDelivery = String(it.deliveryDate || '').trim();
+          return {
+            id: String(it.id || `bo-item-${Date.now()}-${idx + 1}`),
+            productId: String(it.productId || it.id || `prod-${idx + 1}`),
+            code: String(it.code || '-').trim() || '-',
+            name: String(it.name || '-').trim() || '-',
+            pkg: String(it.pkg || '-').trim() || '-',
+            unit: String(it.unit || 'ชิ้น').trim() || 'ชิ้น',
+            basePrice: Math.max(0, Number(it.basePrice ?? it.customPrice) || 0),
+            customPrice: Math.max(0, Number(it.customPrice) || 0),
+            qty: parseQtyValue(it.qty ?? 1),
+            customDiscount: normalizeDiscountColumn(it.customDiscount),
+            itemDiscVal: Math.min(100, Math.max(0, Number(it.itemDiscVal) || 0)),
+            statusMode:
+              it.statusMode === 'free' || it.statusMode === 'dash'
+                ? it.statusMode
+                : 'normal',
+            includeCash: Boolean(it.includeCash),
+            cashPercent: normalizeCashPercentColumn(it.cashPercent),
+            note: String(it.note || '-').trim() || '-',
+            deliveryDate:
+              toIsoDateInputValue(itemDelivery) || itemDelivery || normalizedDate,
+          };
+        })
+      : [];
+
+    if (items.length === 0) {
+      return {
+        success: false,
+        message: 'กรุณาเพิ่มรายการสินค้าอย่างน้อย 1 รายการ',
+      };
+    }
+
+    const list = this.state.backorders || [];
+    const requestedId = String(input.id || '').trim();
+    const existingIdx = requestedId ? list.findIndex((b) => b.id === requestedId) : -1;
+    const isUpdate = existingIdx >= 0;
+    const recordId = isUpdate ? list[existingIdx].id : requestedId || buildBackorderId();
+
+    const record: BackorderRecord = {
+      id: recordId,
+      date: normalizedDate,
+      poNumber: String(input.poNumber || '').trim(),
+      customerId: String(input.customerId || '').trim(),
+      customerName,
+      customerAddress: String(input.customerAddress || '').trim(),
+      customerShipping: String(input.customerShipping || '').trim(),
+      grandTotal: computeBackorderGrandTotal(items),
+      items,
+      note: String(input.note || '').trim(),
+      status: String(input.status || '').trim() || 'ค้างส่ง',
+      updatedBy: actorUsername,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (isUpdate) {
+      list[existingIdx] = record;
+    } else {
+      list.unshift(record);
+    }
+    this.state.backorders = list;
+    this.persist();
+    this.addNotification({
+      category: 'backorder',
+      action: isUpdate ? 'updated' : 'created',
+      title: isUpdate ? 'แก้ไขรายการค้างส่ง' : 'บันทึกรายการค้างส่งใหม่',
+      message: `${actorUsername} ${isUpdate ? 'แก้ไข' : 'บันทึก'}รายการค้างส่ง ${record.customerName}${record.poNumber ? ` (PO: ${record.poNumber})` : ''} จำนวน ${items.length} รายการ`,
+      actor: actorUsername,
+      targetId: record.id,
+    });
+
+    return { success: true, backorder: record };
+  }
+
+  public deleteBackorder(
+    id: string,
+    actorUsername: string
+  ): { success: true } | { success: false; message: string } {
+    const list = this.state.backorders || [];
+    const target = list.find((b) => b.id === id);
+    if (!target) {
+      return { success: false, message: `ไม่พบรายการค้างส่งรหัส ${id}` };
+    }
+    this.state.backorders = list.filter((b) => b.id !== id);
+    this.persist();
+    this.addNotification({
+      category: 'backorder',
+      action: 'deleted',
+      title: 'ลบรายการค้างส่ง',
+      message: `${actorUsername} ลบรายการค้างส่ง ${target.customerName}${target.poNumber ? ` (PO: ${target.poNumber})` : ''}`,
+      actor: actorUsername,
+      targetId: id,
+    });
+    return { success: true };
+  }
+
+  // Users
+  public saveUser(
+    input: Partial<UserAccount>,
+    actorUsername: string
+  ): { success: true; user: UserAccount } | { success: false; message: string } {
+    const username = String(input.username || '').trim();
+    const password = String(input.password || '').trim();
+    const name = String(input.name || '').trim();
+    const role = normalizeRoleName(input.role);
+    const status = input.status === 'Inactive' ? 'Inactive' : 'Active';
+
+    const existingIdx = input.id
+      ? this.state.users.findIndex((u) => u.id === input.id)
+      : -1;
+
+    if (!username || !name || (existingIdx < 0 && !password)) {
+      return {
+        success: false,
+        message: 'กรุณากรอก Username, Password และชื่อ-นามสกุลให้ครบถ้วน',
+      };
+    }
+
+    const dup = this.state.users.find(
+      (u) =>
+        u.username.toLowerCase() === username.toLowerCase() && u.id !== input.id
+    );
+    if (dup) {
+      return {
+        success: false,
+        message: `Username "${username}" มีอยู่ในระบบแล้ว`,
+      };
+    }
+
+    const isUpdate = existingIdx >= 0;
+    const base = isUpdate ? this.state.users[existingIdx] : null;
+    if (
+      base &&
+      base.role === 'Super Admin' &&
+      base.status === 'Active' &&
+      (role !== 'Super Admin' || status !== 'Active')
+    ) {
+      const hasOtherActiveSuperAdmin = this.state.users.some(
+        (u) => u.id !== base.id && u.role === 'Super Admin' && u.status === 'Active'
+      );
+      if (!hasOtherActiveSuperAdmin) {
+        return {
+          success: false,
+          message: 'ต้องมี Super Admin ที่ใช้งานได้เหลืออย่างน้อย 1 บัญชี',
+        };
+      }
+    }
+    const saved: UserAccount = {
+      id: base?.id || `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      username,
+      password: password || base?.password || '1234',
+      role,
+      name,
+      status,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (isUpdate) {
+      this.state.users[existingIdx] = saved;
+    } else {
+      this.state.users.push(saved);
+    }
+
+    this.persist();
+    this.addNotification({
+      category: 'user',
+      action: isUpdate ? 'updated' : 'created',
+      title: isUpdate ? 'อัปเดตบัญชีผู้ใช้งาน' : 'เพิ่มผู้ใช้งานใหม่',
+      message: `${actorUsername} ${isUpdate ? 'แก้ไข' : 'เพิ่ม'}บัญชี ${saved.username} (${saved.role} · ${saved.status})`,
+      actor: actorUsername,
+      targetId: saved.id,
+    });
+
+    return { success: true, user: saved };
+  }
+
+  public deleteUser(
+    id: string,
+    actorUsername: string
+  ): { success: true } | { success: false; message: string } {
+    const target = this.state.users.find((u) => u.id === id);
+    if (!target) {
+      return { success: false, message: 'ไม่พบบัญชีผู้ใช้งานที่ต้องการลบ' };
+    }
+    if (target.username.toLowerCase() === actorUsername.toLowerCase()) {
+      return { success: false, message: 'ไม่สามารถลบบัญชีที่กำลังเข้าสู่ระบบอยู่ได้' };
+    }
+    this.state.users = this.state.users.filter((u) => u.id !== id);
+    this.persist();
+    this.addNotification({
+      category: 'user',
+      action: 'deleted',
+      title: 'ลบบัญชีผู้ใช้งาน',
+      message: `${actorUsername} ลบบัญชี ${target.username}`,
+      actor: actorUsername,
+      targetId: id,
+    });
+    return { success: true };
+  }
+
+  public getSheetsConfig(): SheetsSyncConfig | null {
+    return this.state.sheetsConfig ?? null;
+  }
+
+  public setSheetsConfig(config: SheetsSyncConfig | null): SheetsSyncConfig | null {
+    this.state.sheetsConfig = config;
+    this.persist();
+    return this.state.sheetsConfig;
+  }
+
+  public applySheetsPull(params: {
+    products?: Product[];
+    customers?: Customer[];
+    quotations?: QuotationRecord[];
+    backorders?: BackorderRecord[];
+    users?: UserAccount[];
+    summary: string;
+    actorUsername: string;
+  }): {
+    productsUpdated: boolean;
+    customersUpdated: boolean;
+    quotationsUpdated: boolean;
+    backordersUpdated: boolean;
+    usersUpdated: boolean;
+    notification: RealtimeNotification;
+  } {
+    let productsUpdated = false;
+    let customersUpdated = false;
+    let quotationsUpdated = false;
+    let backordersUpdated = false;
+    let usersUpdated = false;
+
+    if (params.products && params.products.length > 0) {
+      this.state.products = params.products;
+      productsUpdated = true;
+    }
+    if (params.customers) {
+      this.state.customers = params.customers;
+      customersUpdated = true;
+    }
+    if (params.quotations) {
+      this.state.quotations = params.quotations;
+      quotationsUpdated = true;
+    }
+    if (params.backorders) {
+      this.state.backorders = params.backorders;
+      backordersUpdated = true;
+    }
+    if (params.users && params.users.length > 0) {
+      this.state.users = params.users;
+      usersUpdated = true;
+    }
+
+    this.persist();
+    const notification = this.addNotification({
+      category: 'system',
+      action: 'updated',
+      title: 'ซิงค์ข้อมูลจาก Google Sheets',
+      message: `${params.actorUsername}: ${params.summary}`,
+      actor: params.actorUsername,
+    });
+
+    return {
+      productsUpdated,
+      customersUpdated,
+      quotationsUpdated,
+      backordersUpdated,
+      usersUpdated,
+      notification,
+    };
+  }
+
+  public importProductsFromCsv(
+    csvText: string,
+    actorUsername: string
+  ): { success: true; count: number; notification: RealtimeNotification } | { success: false; message: string } {
+    const parsed = parsePriceListCsv(csvText, new Date().toISOString());
+    if (parsed.length === 0) {
+      return {
+        success: false,
+        message: 'ไม่พบข้อมูลสินค้าที่ถูกต้องในไฟล์ CSV กรุณาตรวจสอบหัวตาราง (รหัสสินค้า, ชื่อสินค้า, ราคา)',
+      };
+    }
+    this.state.products = parsed;
+    this.persist();
+    const notification = this.addNotification({
+      category: 'product',
+      action: 'updated',
+      title: 'นำเข้าข้อมูล Price List จาก CSV',
+      message: `${actorUsername} นำเข้าสินค้า ${parsed.length.toLocaleString('en-US')} รายการเรียบร้อยแล้ว`,
+      actor: actorUsername,
+    });
+    return { success: true, count: parsed.length, notification };
+  }
+
+  public importBundledCsvProducts(
+    actorUsername: string
+  ): { success: true; count: number; notification: RealtimeNotification } | { success: false; message: string } {
+    if (!fs.existsSync(DEFAULT_CSV_PATH)) {
+      return { success: false, message: 'ไม่พบไฟล์ Price List ตั้งต้นบนเซิร์ฟเวอร์' };
+    }
+    const raw = fs.readFileSync(DEFAULT_CSV_PATH, 'utf8');
+    return this.importProductsFromCsv(raw, actorUsername);
+  }
+}
+
+export const store = new DataStore();
