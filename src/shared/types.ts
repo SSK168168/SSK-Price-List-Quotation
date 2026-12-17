@@ -4,6 +4,7 @@ export type CategoryCode = 'HARDWARE' | 'CONSTRUCTION' | 'TOOLS';
 export type QuotationStatusMode = 'normal' | 'free' | 'dash';
 
 export type PageId =
+  | 'home'
   | 'products'
   | 'quotation'
   | 'history'
@@ -140,6 +141,7 @@ export interface SheetsTabMapping {
   customers: string;
   users: string;
   backorders?: string;
+  categoryRules?: string;
 }
 
 export interface ServiceAccountPublicStatus {

@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Clock,
   FileText,
+  Home,
   LogOut,
   Menu,
   Moon,
@@ -145,6 +146,12 @@ export const AppShell: React.FC<AppShellProps> = ({
   });
 
   const navItems: NavItem[] = [
+    {
+      id: 'home',
+      label: t('หน้าหลัก', 'Home'),
+      shortLabel: t('หน้าหลัก', 'Home'),
+      icon: <Home className="w-5 h-5" />,
+    },
     {
       id: 'products',
       label: t('รายการสินค้า', 'Price List'),

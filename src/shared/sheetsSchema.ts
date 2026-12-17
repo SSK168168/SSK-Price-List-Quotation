@@ -36,6 +36,7 @@ export const DEFAULT_TAB_MAPPING: SheetsTabMapping = {
   customers: 'ลูกค้า',
   users: 'Users',
   backorders: 'รายการค้างส่ง',
+  categoryRules: 'Category_Rules',
 };
 
 export const QUOTATION_SHEET_HEADERS = [

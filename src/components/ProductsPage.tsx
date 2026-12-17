@@ -32,6 +32,7 @@ interface ProductsPageProps {
   isEditingQuotation: boolean;
   editingQuoteNumber: string | null;
   userRole: UserRole;
+  initialCategoryFilter?: CategoryCode | '';
   onToggleSelect: (product: Product, checked: boolean) => void;
   onCreateProduct: (data: Partial<Product>) => Promise<void>;
   onUpdateProduct: (id: string, data: Partial<Product>) => Promise<void>;
@@ -47,6 +48,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   isEditingQuotation,
   editingQuoteNumber,
   userRole,
+  initialCategoryFilter = '',
   onToggleSelect,
   onCreateProduct,
   onUpdateProduct,
@@ -55,7 +57,14 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
 }) => {
   const { lang, t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<CategoryCode | ''>('');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryCode | ''>(initialCategoryFilter);
+
+  useEffect(() => {
+    if (initialCategoryFilter !== undefined) {
+      setCategoryFilter(initialCategoryFilter);
+    }
+  }, [initialCategoryFilter]);
+
   const [currentPage, setCurrentPage] = useState(1);
 
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);

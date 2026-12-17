@@ -11,6 +11,7 @@ import { CustomersPage } from './components/CustomersPage';
 import { GoogleSheetsModal } from './components/GoogleSheetsModal';
 import { GuidePage } from './components/GuidePage';
 import { HistoryPage } from './components/HistoryPage';
+import { HomePage } from './components/HomePage';
 import { LoginView } from './components/LoginView';
 import {
   NotificationDrawer,
@@ -102,6 +103,7 @@ import {
 import type {
   ActiveUserPresence,
   BackorderRecord,
+  CategoryCode,
   Customer,
   PageId,
   Product,
@@ -187,7 +189,8 @@ export default function App() {
     }
   });
 
-  const [activePage, setActivePage] = useState<PageId>('products');
+  const [activePage, setActivePage] = useState<PageId>('home');
+  const [productCategoryFilter, setProductCategoryFilter] = useState<CategoryCode | ''>('');
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [quotations, setQuotations] = useState<QuotationRecord[]>([]);
@@ -2284,6 +2287,21 @@ export default function App() {
           <PageLoadingSkeleton activePage={activePage} />
         ) : (
           <div className="animate-data-reveal md:flex md:flex-col md:flex-1 md:min-h-0 print:block">
+            {activePage === 'home' && (
+              <HomePage
+                products={products}
+                backorders={backorders}
+                customersCount={customers.length}
+                quotationsCount={quotations.length}
+                userRole={user.role}
+                onNavigate={setActivePage}
+                onSelectCategory={(code) => {
+                  setProductCategoryFilter(code);
+                  setActivePage('products');
+                }}
+              />
+            )}
+
             {activePage === 'products' && (
               <ProductsPage
                 products={products}
@@ -2291,6 +2309,7 @@ export default function App() {
                 isEditingQuotation={isEditingQuotation}
                 editingQuoteNumber={isEditingQuotation ? draft.quoteNumber : null}
                 userRole={user.role}
+                initialCategoryFilter={productCategoryFilter}
                 onToggleSelect={handleToggleProductSelection}
                 onCreateProduct={handleCreateProduct}
                 onUpdateProduct={handleUpdateProduct}
