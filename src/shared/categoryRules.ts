@@ -115,6 +115,40 @@ export function matchesCategoryCard(product: Product, card: ResolvedCategoryCard
   return false;
 }
 
+function isOtherCategoryName(name: string): boolean {
+  const normalized = String(name || '')
+    .replace(/\s+/g, '')
+    .toLowerCase();
+  return (
+    normalized === 'อื่นๆ' ||
+    normalized === 'other' ||
+    normalized === 'others'
+  );
+}
+
+function getCategorySortRank(card: ResolvedCategoryCard): number {
+  const rawCode = String(card.codes[0] || '').trim();
+  if (!rawCode && (card.name === 'ไม่ระบุประเภท' || card.name === 'Uncategorized')) {
+    return 2;
+  }
+  if (isOtherCategoryName(card.name) || isOtherCategoryName(rawCode)) {
+    return 1;
+  }
+  return 0;
+}
+
+export function compareCategoryCards(
+  a: ResolvedCategoryCard,
+  b: ResolvedCategoryCard
+): number {
+  const rankDiff = getCategorySortRank(a) - getCategorySortRank(b);
+  if (rankDiff !== 0) return rankDiff;
+  return a.name.localeCompare(b.name, 'th-TH', {
+    sensitivity: 'base',
+    numeric: true,
+  });
+}
+
 export function buildCategoryCards(
   rules: CategoryRuleItem[],
   products: Product[],
@@ -198,12 +232,7 @@ export function buildCategoryCards(
       };
     });
 
-    cards.sort((a, b) => {
-      const aEmpty = !a.codes[0];
-      const bEmpty = !b.codes[0];
-      if (aEmpty !== bEmpty) return aEmpty ? 1 : -1;
-      return b.count - a.count;
-    });
+    cards.sort(compareCategoryCards);
 
     return cards;
   }
@@ -221,7 +250,8 @@ export function buildCategoryCards(
         codes: splitRuleTokens(rule.code),
         fallbackCategoryCode: inferFallbackCategoryCode(rule.name, rule.code),
         count: 0,
-      }));
+      }))
+      .sort(compareCategoryCards);
   }
 
   return MAIN_CATEGORIES.map((cat) => {
@@ -236,5 +266,5 @@ export function buildCategoryCards(
       fallbackCategoryCode: cat.code,
       count: 0,
     };
-  });
+  }).sort(compareCategoryCards);
 }

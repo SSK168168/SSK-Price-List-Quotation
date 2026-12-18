@@ -79,18 +79,25 @@ test('rowsToCategoryRules parses Category_Rules sheet with ประเภทส
   assert.equal(rules[0].name, 'อุปกรณ์ประตูและฮาร์ดแวร์');
 });
 
-test('buildCategoryCards builds cards dynamically from Price list Column I categories', () => {
-  const cards = buildCategoryCards([], sampleProducts, 'th');
-  assert.equal(cards.length, 3);
-  assert.equal(cards[0].name, 'อุปกรณ์ประตูและกลอน');
-  assert.equal(cards[0].count, 2);
-  assert.equal(cards[1].name, 'อุปกรณ์ก่อสร้าง');
-  assert.equal(cards[1].count, 1);
-  assert.equal(cards[2].name, 'เครื่องมือช่าง');
-  assert.equal(cards[2].count, 1);
+test('buildCategoryCards sorts cards alphabetically ก-ฮ and places อื่นๆ last', () => {
+  const withOthers: Product[] = [
+    ...sampleProducts,
+    { ...sampleProducts[0], id: 'p5', category: 'อื่นๆ' },
+    { ...sampleProducts[0], id: 'p6', category: 'อื่นๆ' },
+    { ...sampleProducts[0], id: 'p7', category: 'อื่นๆ' },
+    { ...sampleProducts[0], id: 'p8', category: 'น็อต สกรู' },
+  ];
+  const cards = buildCategoryCards([], withOthers, 'th');
+  assert.deepEqual(
+    cards.map((c) => c.name),
+    ['เครื่องมือช่าง', 'น็อต สกรู', 'อุปกรณ์ก่อสร้าง', 'อุปกรณ์ประตูและกลอน', 'อื่นๆ']
+  );
+  assert.equal(cards[0].count, 1);
+  assert.equal(cards[3].count, 2);
+  assert.equal(cards[4].count, 3);
 
-  assert.equal(matchesCategoryCard(sampleProducts[0], cards[0]), true);
-  assert.equal(matchesCategoryCard(sampleProducts[2], cards[0]), false);
+  assert.equal(matchesCategoryCard(sampleProducts[3], cards[0]), true);
+  assert.equal(matchesCategoryCard(sampleProducts[0], cards[0]), false);
 });
 
 test('buildCategoryCards translates legacy HARDWARE/CONSTRUCTION/TOOLS cleanly', () => {
