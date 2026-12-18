@@ -2,14 +2,18 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
-  html {
+  html,
+  body {
     font-family: 'IBM Plex Sans Thai', 'Plus Jakarta Sans', system-ui, sans-serif;
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
     color-scheme: light;
+    height: 100%;
+    overflow: hidden;
   }
 
-  html.dark {
+  html.dark,
+  html.dark body {
     color-scheme: dark;
   }
 
