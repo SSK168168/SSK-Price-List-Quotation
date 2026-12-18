@@ -19,6 +19,7 @@ import {
 import type {
   BackorderItem,
   BackorderRecord,
+  CategoryRuleItem,
   Customer,
   DatabaseState,
   NotificationCategory,
@@ -278,6 +279,7 @@ function createSeedDatabase(): DatabaseState {
     customers,
     quotations,
     backorders: [],
+    categoryRules: [],
     users,
     notifications,
     sheetsConfig: null,
@@ -348,6 +350,7 @@ class DataStore {
         customers: Array.isArray(parsed.customers) ? parsed.customers : seed.customers,
         quotations: Array.isArray(parsed.quotations) ? parsed.quotations : seed.quotations,
         backorders: Array.isArray(parsed.backorders) ? parsed.backorders : [],
+        categoryRules: Array.isArray(parsed.categoryRules) ? parsed.categoryRules : [],
         users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : seed.users,
         notifications: Array.isArray(parsed.notifications)
           ? parsed.notifications
@@ -456,6 +459,7 @@ class DataStore {
       customers: [...this.state.customers],
       quotations: [...this.state.quotations],
       backorders: [...(this.state.backorders || [])],
+      categoryRules: [...(this.state.categoryRules || [])],
       notifications: [...this.state.notifications],
       sheetsConfig: this.state.sheetsConfig ?? null,
     };
@@ -1089,6 +1093,7 @@ class DataStore {
     customers?: Customer[];
     quotations?: QuotationRecord[];
     backorders?: BackorderRecord[];
+    categoryRules?: CategoryRuleItem[];
     users?: UserAccount[];
     summary: string;
     actorUsername: string;
@@ -1097,6 +1102,7 @@ class DataStore {
     customersUpdated: boolean;
     quotationsUpdated: boolean;
     backordersUpdated: boolean;
+    categoryRulesUpdated: boolean;
     usersUpdated: boolean;
     notification: RealtimeNotification;
   } {
@@ -1104,6 +1110,7 @@ class DataStore {
     let customersUpdated = false;
     let quotationsUpdated = false;
     let backordersUpdated = false;
+    let categoryRulesUpdated = false;
     let usersUpdated = false;
 
     if (params.products && params.products.length > 0) {
@@ -1121,6 +1128,10 @@ class DataStore {
     if (params.backorders) {
       this.state.backorders = params.backorders;
       backordersUpdated = true;
+    }
+    if (params.categoryRules) {
+      this.state.categoryRules = params.categoryRules;
+      categoryRulesUpdated = true;
     }
     if (params.users && params.users.length > 0) {
       this.state.users = params.users;
@@ -1141,6 +1152,7 @@ class DataStore {
       customersUpdated,
       quotationsUpdated,
       backordersUpdated,
+      categoryRulesUpdated,
       usersUpdated,
       notification,
     };

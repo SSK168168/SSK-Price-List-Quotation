@@ -94,6 +94,7 @@ test('resolveTabMapping and bidirectional sheet row mappers round-trip customers
     quotations: 'QuotationHistory',
     customers: 'ลูกค้า',
     backorders: 'รายการค้างส่ง',
+    categoryRules: 'Category_Rules',
     users: 'Users',
   });
 

@@ -164,12 +164,23 @@ export interface SheetsSyncConfig {
   lastError: string | null;
 }
 
+export interface CategoryRuleItem {
+  id: string;
+  name: string;
+  description?: string;
+  prefix?: string;
+  keywords?: string;
+  code?: string;
+  sortOrder?: number;
+}
+
 export interface DatabaseState {
   schemaVersion?: number;
   products: Product[];
   customers: Customer[];
   quotations: QuotationRecord[];
   backorders?: BackorderRecord[];
+  categoryRules?: CategoryRuleItem[];
   users: UserAccount[];
   notifications: RealtimeNotification[];
   sheetsConfig?: SheetsSyncConfig | null;
@@ -183,6 +194,7 @@ export type ServerWsMessage =
         customers: Customer[];
         quotations: QuotationRecord[];
         backorders?: BackorderRecord[];
+        categoryRules?: CategoryRuleItem[];
         notifications: RealtimeNotification[];
         onlineUsers: ActiveUserPresence[];
         sheetsConfig: SheetsSyncConfig | null;
@@ -192,6 +204,7 @@ export type ServerWsMessage =
   | { type: 'customers:updated'; payload: Customer[] }
   | { type: 'quotations:updated'; payload: QuotationRecord[] }
   | { type: 'backorders:updated'; payload: BackorderRecord[] }
+  | { type: 'categoryRules:updated'; payload: CategoryRuleItem[] }
   | { type: 'users:updated'; payload: UserAccount[] }
   | { type: 'notification:new'; payload: RealtimeNotification }
   | { type: 'notifications:updated'; payload: RealtimeNotification[] }
@@ -203,7 +216,9 @@ export interface SyncEntityHashes {
   customers?: string;
   quotations?: string;
   backorders?: string;
+  categoryRules?: string;
   users?: string;
   notifications?: string;
 }
+
 

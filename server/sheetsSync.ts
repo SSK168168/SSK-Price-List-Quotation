@@ -1,18 +1,21 @@
 import crypto from 'node:crypto';
 import {
   BACKORDER_SHEET_HEADERS,
+  CATEGORY_RULES_SHEET_HEADERS,
   CUSTOMER_SHEET_HEADERS,
   DEFAULT_TAB_MAPPING,
   PRODUCT_SHEET_HEADERS,
   QUOTATION_SHEET_HEADERS,
   USER_SHEET_HEADERS,
   backordersToRows,
+  categoryRulesToRows,
   customersToRows,
   extractSpreadsheetId,
   productsToRows,
   quotationsToRows,
   resolveTabMapping,
   rowsToBackorders,
+  rowsToCategoryRules,
   rowsToCustomers,
   rowsToProducts,
   rowsToQuotations,
@@ -21,6 +24,7 @@ import {
 } from '../src/shared/sheetsSchema.ts';
 import type {
   BackorderRecord,
+  CategoryRuleItem,
   Customer,
   Product,
   QuotationRecord,
@@ -28,6 +32,7 @@ import type {
   SheetsTabMapping,
   UserAccount,
 } from '../src/shared/types.ts';
+
 
 export class SheetsApiError extends Error {
   status: number;
@@ -432,7 +437,9 @@ export type SyncTargetKey =
   | 'quotations'
   | 'customers'
   | 'backorders'
+  | 'categoryRules'
   | 'users';
+
 
 export async function pushDataToSpreadsheet(
   config: SheetsSyncConfig,
@@ -547,6 +554,7 @@ export async function pullDataFromSpreadsheet(
     customers: Customer[];
     quotations: QuotationRecord[];
     backorders?: BackorderRecord[];
+    categoryRules?: CategoryRuleItem[];
     users: UserAccount[];
   },
   includeUsersData: boolean,
@@ -559,6 +567,7 @@ export async function pullDataFromSpreadsheet(
   customers?: Customer[];
   quotations?: QuotationRecord[];
   backorders?: BackorderRecord[];
+  categoryRules?: CategoryRuleItem[];
   users?: UserAccount[];
   summary: string;
   syncedAt: string;
@@ -568,6 +577,7 @@ export async function pullDataFromSpreadsheet(
   const mapping = resolveTabMapping(availableTabs, config.tabMapping);
   const effectiveConfig: SheetsSyncConfig = { ...config, tabMapping: mapping };
   const backordersTab = mapping.backorders || DEFAULT_TAB_MAPPING.backorders || 'รายการค้างส่ง';
+  const categoryRulesTab = mapping.categoryRules || DEFAULT_TAB_MAPPING.categoryRules || 'Category_Rules';
 
   const rangesToFetch: Array<{ key: SyncTargetKey; tab: string }> = [];
   if (availableTabs.includes(mapping.products)) {
@@ -582,9 +592,13 @@ export async function pullDataFromSpreadsheet(
   if (availableTabs.includes(backordersTab)) {
     rangesToFetch.push({ key: 'backorders', tab: backordersTab });
   }
+  if (availableTabs.includes(categoryRulesTab)) {
+    rangesToFetch.push({ key: 'categoryRules', tab: categoryRulesTab });
+  }
   if (includeUsersData && availableTabs.includes(mapping.users)) {
     rangesToFetch.push({ key: 'users', tab: mapping.users });
   }
+
 
   if (rangesToFetch.length === 0) {
     throw new SheetsApiError(
@@ -655,6 +669,16 @@ export async function pullDataFromSpreadsheet(
     }
   }
 
+  let nextCategoryRules: CategoryRuleItem[] | undefined;
+  if (rawByKey.categoryRules) {
+    const parsed = rowsToCategoryRules(rawByKey.categoryRules);
+    if (rawByKey.categoryRules.length >= 1) {
+      nextCategoryRules = parsed;
+      normalizedMatrices.categoryRules = categoryRulesToRows(parsed);
+      summaryParts.push(`ประเภทสินค้าหลัก ${parsed.length} ประเภท`);
+    }
+  }
+
   if (includeUsersData && rawByKey.users) {
     const parsed = rowsToUsers(rawByKey.users, currentData.users, nowIso);
     if (parsed.length > 0) {
@@ -663,6 +687,7 @@ export async function pullDataFromSpreadsheet(
       summaryParts.push(`ผู้ใช้งาน ${parsed.length} บัญชี`);
     }
   }
+
 
   const nextHash = computeMatrixHash(normalizedMatrices);
   const hashKey = getSyncHashKey(effectiveConfig, includeUsersData);
@@ -693,6 +718,7 @@ export async function pullDataFromSpreadsheet(
     customers: nextCustomers,
     quotations: nextQuotations,
     backorders: nextBackorders,
+    categoryRules: nextCategoryRules,
     users: nextUsers,
     summary,
     syncedAt: nowIso,

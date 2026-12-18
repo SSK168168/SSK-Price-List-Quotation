@@ -15,6 +15,7 @@ import {
 import type {
   ActiveUserPresence,
   BackorderRecord,
+  CategoryRuleItem,
   Customer,
   Product,
   QuotationRecord,
@@ -25,6 +26,7 @@ import type {
   SyncEntityHashes,
   UserAccount,
 } from '../shared/types';
+
 
 let fallbackClientSessionId = '';
 
@@ -215,6 +217,8 @@ export interface SyncSnapshotResponse {
   quotationsUnchanged?: boolean;
   backorders?: BackorderRecord[];
   backordersUnchanged?: boolean;
+  categoryRules?: CategoryRuleItem[];
+  categoryRulesUnchanged?: boolean;
   users?: UserAccount[];
   usersUnchanged?: boolean;
   notifications?: RealtimeNotification[];

@@ -103,7 +103,7 @@ import {
 import type {
   ActiveUserPresence,
   BackorderRecord,
-  CategoryCode,
+  CategoryRuleItem,
   Customer,
   PageId,
   Product,
@@ -190,11 +190,12 @@ export default function App() {
   });
 
   const [activePage, setActivePage] = useState<PageId>('home');
-  const [productCategoryFilter, setProductCategoryFilter] = useState<CategoryCode | ''>('');
+  const [productCategoryFilter, setProductCategoryFilter] = useState<string>('');
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [quotations, setQuotations] = useState<QuotationRecord[]>([]);
   const [backorders, setBackorders] = useState<BackorderRecord[]>([]);
+  const [categoryRules, setCategoryRules] = useState<CategoryRuleItem[]>([]);
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [notifications, setNotifications] = useState<RealtimeNotification[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<ActiveUserPresence[]>([]);
@@ -477,6 +478,9 @@ export default function App() {
       }
       if (!snap.quotationsUnchanged && Array.isArray(snap.quotations)) {
         setQuotations(snap.quotations);
+      }
+      if (!snap.categoryRulesUnchanged && Array.isArray(snap.categoryRules)) {
+        setCategoryRules(snap.categoryRules);
       }
       const effectiveRole = snap.currentUser?.role || user?.role;
       const effectiveUsername = snap.currentUser?.username || user?.username;
@@ -832,6 +836,9 @@ export default function App() {
                 ? mergeBackordersWithFallback(msg.payload.backorders, user.username)
                 : []
             );
+            if (Array.isArray(msg.payload.categoryRules)) {
+              setCategoryRules(msg.payload.categoryRules);
+            }
             setNotifications(msg.payload.notifications);
             processIncomingNotifications(msg.payload.notifications);
             setOnlineUsers(msg.payload.onlineUsers);
@@ -878,6 +885,9 @@ export default function App() {
               setBackorders(msg.payload);
               setLastSyncedAt(new Date().toISOString());
             }
+          } else if (msg.type === 'categoryRules:updated') {
+            setCategoryRules(msg.payload);
+            setLastSyncedAt(new Date().toISOString());
           } else if (msg.type === 'users:updated') {
             const selfUpdated = msg.payload.find(
               (u) => u.username.trim().toLowerCase() === user.username.trim().toLowerCase()
@@ -2291,6 +2301,7 @@ export default function App() {
               <HomePage
                 products={products}
                 backorders={backorders}
+                categoryRules={categoryRules}
                 customersCount={customers.length}
                 quotationsCount={quotations.length}
                 userRole={user.role}
@@ -2305,6 +2316,7 @@ export default function App() {
             {activePage === 'products' && (
               <ProductsPage
                 products={products}
+                categoryRules={categoryRules}
                 selectedProductIds={selectedProductIds}
                 isEditingQuotation={isEditingQuotation}
                 editingQuoteNumber={isEditingQuotation ? draft.quoteNumber : null}

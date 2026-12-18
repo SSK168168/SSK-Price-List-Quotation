@@ -15,24 +15,25 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { SwipeableRow } from './SwipeableRow';
+import { buildCategoryCards, matchesCategoryCard } from '../shared/categoryRules';
 import { getCategoryLabel } from '../shared/i18n';
 import { isImeComposingEvent } from '../shared/keyboardNav';
 import {
-  MAIN_CATEGORIES,
   detectCategoryCode,
   formatPrice,
   normalizeCashPercentColumn,
   normalizeDiscountColumn,
 } from '../shared/quotationMath';
-import type { CategoryCode, Product, UserRole } from '../shared/types';
+import type { CategoryRuleItem, Product, UserRole } from '../shared/types';
 
 interface ProductsPageProps {
   products: Product[];
+  categoryRules?: CategoryRuleItem[];
   selectedProductIds: Set<string>;
   isEditingQuotation: boolean;
   editingQuoteNumber: string | null;
   userRole: UserRole;
-  initialCategoryFilter?: CategoryCode | '';
+  initialCategoryFilter?: string;
   onToggleSelect: (product: Product, checked: boolean) => void;
   onCreateProduct: (data: Partial<Product>) => Promise<void>;
   onUpdateProduct: (id: string, data: Partial<Product>) => Promise<void>;
@@ -44,6 +45,7 @@ const ROWS_PER_PAGE = 25;
 
 export const ProductsPage: React.FC<ProductsPageProps> = ({
   products,
+  categoryRules = [],
   selectedProductIds,
   isEditingQuotation,
   editingQuoteNumber,
@@ -57,7 +59,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
 }) => {
   const { lang, t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<CategoryCode | ''>(initialCategoryFilter);
+  const [categoryFilter, setCategoryFilter] = useState<string>(initialCategoryFilter);
 
   useEffect(() => {
     if (initialCategoryFilter !== undefined) {
@@ -85,24 +87,26 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
   const canManage = userRole === 'Super Admin' || userRole === 'Admin';
 
-  const categoryCounts = useMemo(() => {
-    const counts: Record<CategoryCode, number> = {
-      HARDWARE: 0,
-      CONSTRUCTION: 0,
-      TOOLS: 0,
-    };
-    for (const p of products) {
-      counts[p.category] = (counts[p.category] || 0) + 1;
-    }
-    return counts;
-  }, [products]);
+  const categoryCards = useMemo(
+    () => buildCategoryCards(categoryRules, products, lang),
+    [categoryRules, products, lang]
+  );
+
+  const activeCategoryCard = useMemo(
+    () => (categoryFilter ? categoryCards.find((c) => c.key === categoryFilter) ?? null : null),
+    [categoryCards, categoryFilter]
+  );
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
   const filteredProducts = useMemo(() => {
     const kw = deferredSearchQuery.toLowerCase().trim();
     return products.filter((p) => {
-      const matchCat = !categoryFilter || p.category === categoryFilter;
+      const matchCat = !categoryFilter
+        ? true
+        : activeCategoryCard
+          ? matchesCategoryCard(p, activeCategoryCard)
+          : p.category === categoryFilter;
       const matchKw =
         !kw ||
         p.code.toLowerCase().includes(kw) ||
@@ -110,7 +114,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
         p.note.toLowerCase().includes(kw);
       return matchCat && matchKw;
     });
-  }, [products, categoryFilter, deferredSearchQuery]);
+  }, [products, categoryFilter, activeCategoryCard, deferredSearchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(filteredProducts.length / ROWS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
@@ -323,7 +327,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
               id="product-category-select"
               value={categoryFilter}
               onChange={(e) => {
-                setCategoryFilter(e.target.value as CategoryCode | '');
+                setCategoryFilter(e.target.value);
                 setCurrentPage(1);
               }}
               className="w-full min-h-[44px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-3.5 pr-8 py-2 text-base sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#16325C] dark:focus:border-sky-500"
@@ -331,14 +335,11 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
               <option value="">
                 {t('ทุกประเภทสินค้า', 'All Categories')} ({products.length.toLocaleString('en-US')})
               </option>
-              {MAIN_CATEGORIES.map((c) => {
-                const catLabel = getCategoryLabel(c.code, lang);
-                return (
-                  <option key={c.code} value={c.code}>
-                    {catLabel.label} ({catLabel.description}) ({(categoryCounts[c.code] || 0).toLocaleString('en-US')})
-                  </option>
-                );
-              })}
+              {categoryCards.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.name} ({c.count.toLocaleString('en-US')})
+                </option>
+              ))}
             </select>
           </div>
         </div>

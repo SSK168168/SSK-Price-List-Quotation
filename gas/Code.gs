@@ -62,13 +62,23 @@ var BACKORDER_HEADERS = [
   'อัปเดตล่าสุด'
 ];
 
+var CATEGORY_RULES_HEADERS = [
+  'ประเภทสินค้าหลัก',
+  'คำอธิบาย',
+  'คำนำหน้ารหัส',
+  'คีย์เวิร์ด',
+  'รหัสหมวด'
+];
+
 var DEFAULT_MAPPING = {
   products: 'Price list',
   quotations: 'QuotationHistory',
   customers: 'ลูกค้า',
   backorders: 'รายการค้างส่ง',
+  categoryRules: 'Category_Rules',
   users: 'Users'
 };
+
 
 var DEFAULT_SPREADSHEET_ID = '';
 var PROP_SPREADSHEET_ID = 'SPREADSHEET_ID';
@@ -1060,6 +1070,11 @@ function resolveTabMapping_(availableTabs, preferred) {
       [DEFAULT_MAPPING.backorders, 'blackorders', 'Backorders', 'ค้างส่ง', 'ข้อมูลค้างส่ง'],
       DEFAULT_MAPPING.backorders
     ),
+    categoryRules: findMatch(
+      pref.categoryRules,
+      [DEFAULT_MAPPING.categoryRules, 'Category_Rules', 'CategoryRules', 'category_rules', 'หมวดหมู่สินค้า', 'ประเภทสินค้า'],
+      DEFAULT_MAPPING.categoryRules
+    ),
     users: findMatch(
       pref.users,
       [DEFAULT_MAPPING.users, 'USERS'],
@@ -1560,6 +1575,55 @@ var BACKORDER_ORDER_ = [
   'customerShipping', 'grandTotal', 'items', 'note', 'status', 'updatedBy', 'updatedAt'
 ];
 
+var CATEGORY_RULE_ALIASES_ = {
+  name: [
+    'ประเภทสินค้าหลัก',
+    'product type',
+    'producttype',
+    'ประเภทสินค้า',
+    'ชื่อหมวดหมู่',
+    'หมวดหมู่หลัก',
+    'หมวดหมู่สินค้า',
+    'category',
+    'main category',
+    'category name',
+    'ชื่อประเภท'
+  ],
+  description: [
+    'คำอธิบาย',
+    'รายละเอียด',
+    'description',
+    'detail',
+    'details',
+    'รายละเอียดประเภท'
+  ],
+  prefix: [
+    'คำนำหน้ารหัส',
+    'รหัสขึ้นต้น',
+    'prefix',
+    'prefixes',
+    'prefix code',
+    'รหัส'
+  ],
+  keywords: [
+    'คีย์เวิร์ด',
+    'คำค้นหา',
+    'keywords',
+    'keyword',
+    'คำสำคัญ',
+    'tags'
+  ],
+  code: [
+    'รหัสหมวด',
+    'category code',
+    'code',
+    'รหัสประเภท'
+  ]
+};
+
+var CATEGORY_RULE_ORDER_ = ['name', 'description', 'prefix', 'keywords', 'code'];
+
+
 function getCachedHeaderRow_(ssId, tabName) {
   var cacheKey = CACHE_HEADER_PREFIX + '_' + ssId + '_' + tabName;
   if (REQ_MEMO_ && REQ_MEMO_.headers && REQ_MEMO_.headers[cacheKey]) {
@@ -1794,6 +1858,16 @@ function computeBackordersHash_(backorders) {
   return backorders.length + ':' + fnv1aHash_(parts.join('\n'));
 }
 
+function computeCategoryRulesHash_(rules) {
+  var parts = [String(rules.length)];
+  for (var i = 0; i < rules.length; i++) {
+    var c = rules[i];
+    parts.push(c.id + '|' + c.name + '|' + (c.description || '') + '|' + (c.prefix || '') + '|' + (c.keywords || '') + '|' + (c.code || ''));
+  }
+  return rules.length + ':' + fnv1aHash_(parts.join('\n'));
+}
+
+
 function computeNotificationsHash_(notifications) {
   var parts = [String(notifications.length)];
   for (var i = 0; i < notifications.length; i++) {
@@ -1951,6 +2025,7 @@ function invalidateAllCaches_(ssArg, mappingArg) {
   invalidateEntityCache_(ssId, 'customers', mapping.customers);
   invalidateEntityCache_(ssId, 'quotations', mapping.quotations);
   invalidateEntityCache_(ssId, 'backorders', mapping.backorders || DEFAULT_MAPPING.backorders);
+  invalidateEntityCache_(ssId, 'categoryRules', mapping.categoryRules || DEFAULT_MAPPING.categoryRules);
   invalidateEntityCache_(ssId, 'users', mapping.users);
 }
 
@@ -2366,6 +2441,81 @@ function readBackordersWithMeta_(ss, tabName) {
 function readBackorders_(ss, tabName) {
   return readBackordersWithMeta_(ss, tabName).items;
 }
+
+function readCategoryRulesWithMeta_(ss, tabName) {
+  var effectiveTab = tabName || DEFAULT_MAPPING.categoryRules;
+  if (REQ_MEMO_ && REQ_MEMO_.categoryRules) {
+    return { items: REQ_MEMO_.categoryRules, hash: REQ_MEMO_.categoryRulesHash };
+  }
+  var cached = getCachedEntity_(ss.getId(), 'categoryRules', effectiveTab);
+  if (cached) {
+    if (REQ_MEMO_) {
+      REQ_MEMO_.categoryRules = cached.items;
+      REQ_MEMO_.categoryRulesHash = cached.hash;
+    }
+    return cached;
+  }
+
+  var sheet = ss.getSheetByName(effectiveTab);
+  if (!sheet) {
+    var emptyC = { items: [], hash: '0:0' };
+    if (REQ_MEMO_) {
+      REQ_MEMO_.categoryRules = emptyC.items;
+      REQ_MEMO_.categoryRulesHash = emptyC.hash;
+    }
+    return emptyC;
+  }
+
+  var rows = readSheetRows_(sheet);
+  if (rows.length === 0) {
+    var emptyC2 = { items: [], hash: '0:0' };
+    if (REQ_MEMO_) {
+      REQ_MEMO_.categoryRules = emptyC2.items;
+      REQ_MEMO_.categoryRulesHash = emptyC2.hash;
+    }
+    return emptyC2;
+  }
+
+  setCachedHeaderRow_(ss.getId(), effectiveTab, rows[0]);
+  var resolved = resolveHeaderColumnMap_(rows[0], CATEGORY_RULE_ALIASES_, CATEGORY_RULE_ORDER_);
+  var startIdx = resolved.isHeader ? 1 : 0;
+  var indices = resolved.indices;
+  var out = [];
+
+  for (var i = startIdx; i < rows.length; i++) {
+    var r = rows[i] || [];
+    var getVal = function (key) {
+      return indices[key] >= 0 && r[indices[key]] !== undefined ? String(r[indices[key]]).trim() : '';
+    };
+
+    var nameVal = getVal('name');
+    if (!nameVal) continue;
+
+    out.push({
+      _rowNum: i + 1,
+      id: 'cat-rule-' + (i + 1),
+      name: nameVal,
+      description: getVal('description') || undefined,
+      prefix: getVal('prefix') || undefined,
+      keywords: getVal('keywords') || undefined,
+      code: getVal('code') || undefined,
+      sortOrder: out.length + 1
+    });
+  }
+
+  var hash = computeCategoryRulesHash_(out);
+  setCachedEntity_(ss.getId(), 'categoryRules', effectiveTab, out, hash);
+  if (REQ_MEMO_) {
+    REQ_MEMO_.categoryRules = out;
+    REQ_MEMO_.categoryRulesHash = hash;
+  }
+  return { items: out, hash: hash };
+}
+
+function readCategoryRules_(ss, tabName) {
+  return readCategoryRulesWithMeta_(ss, tabName).items;
+}
+
 
 function parseUserStatusCell_(raw) {
   var s = String(raw || '').trim().toLowerCase();
@@ -2843,6 +2993,14 @@ function handleSync_(ss, mapping, actor, clientId, knownHashes) {
     } else {
       payload.backorders = backRes.items;
     }
+  }
+
+  var catRuleRes = readCategoryRulesWithMeta_(ss, mapping.categoryRules || DEFAULT_MAPPING.categoryRules);
+  hashes.categoryRules = catRuleRes.hash;
+  if (kh && kh.categoryRules === catRuleRes.hash) {
+    payload.categoryRulesUnchanged = true;
+  } else {
+    payload.categoryRules = catRuleRes.items;
   }
 
   if (actor.role === 'Super Admin') {
@@ -4235,6 +4393,7 @@ function handleUpdateSheetsSettings_(ss, mapping, body) {
         quotations: body.tabMapping.quotations || mapping.quotations,
         customers: body.tabMapping.customers || mapping.customers,
         backorders: body.tabMapping.backorders || mapping.backorders || DEFAULT_MAPPING.backorders,
+        categoryRules: body.tabMapping.categoryRules || mapping.categoryRules || DEFAULT_MAPPING.categoryRules,
         users: body.tabMapping.users || mapping.users
       }
     : mapping;
@@ -4249,9 +4408,9 @@ function handleUpdateSheetsSettings_(ss, mapping, body) {
 
 function filterAllowedTargets_(targets, role) {
   var allowed = {
-    'Super Admin': ['products', 'customers', 'quotations', 'backorders', 'users'],
-    Admin: ['products', 'customers', 'quotations', 'backorders'],
-    Users: ['customers', 'quotations']
+    'Super Admin': ['products', 'customers', 'quotations', 'backorders', 'categoryRules', 'users'],
+    Admin: ['products', 'customers', 'quotations', 'backorders', 'categoryRules'],
+    Users: ['customers', 'quotations', 'categoryRules']
   };
   var list = allowed[role] || [];
   var out = [];
@@ -4262,3 +4421,4 @@ function filterAllowedTargets_(targets, role) {
   }
   return out;
 }
+

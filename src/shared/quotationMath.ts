@@ -9,17 +9,17 @@ import type {
 export const MAIN_CATEGORIES: Array<{ code: CategoryCode; label: string; description: string }> = [
   {
     code: 'HARDWARE',
-    label: 'หมวดฮาร์ดแวร์',
+    label: 'ฮาร์ดแวร์',
     description: 'กลอน, กุญแจ, สกรู, บานพับ, อุปกรณ์ประตู',
   },
   {
     code: 'CONSTRUCTION',
-    label: 'หมวดวัสดุก่อสร้างและไฟฟ้าประปา',
+    label: 'วัสดุก่อสร้างและไฟฟ้าประปา',
     description: 'เกรียง, ปูน, กาว, สี, ประปา, ไฟฟ้า',
   },
   {
     code: 'TOOLS',
-    label: 'หมวดเครื่องมือช่างและอุปกรณ์เซฟตี้',
+    label: 'เครื่องมือช่างและอุปกรณ์เซฟตี้',
     description: 'คีม, ค้อน, ไขควง, ตลับเมตร, ใบตัด',
   },
 ];

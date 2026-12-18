@@ -608,6 +608,7 @@ async function startServer() {
           customers: snap.customers,
           quotations: snap.quotations,
           backorders: snap.backorders,
+          categoryRules: snap.categoryRules,
           users: store.getUsersForAdmin(),
         },
         true,
@@ -620,6 +621,7 @@ async function startServer() {
           customers: pullRes.customers,
           quotations: pullRes.quotations,
           backorders: pullRes.backorders,
+          categoryRules: pullRes.categoryRules,
           users: pullRes.users,
           summary: pullRes.summary,
           actorUsername: actorLabel,
@@ -638,6 +640,12 @@ async function startServer() {
           broadcastToBackorderRoles({
             type: 'backorders:updated',
             payload: nextSnap.backorders,
+          });
+        }
+        if (applied.categoryRulesUpdated) {
+          broadcast({
+            type: 'categoryRules:updated',
+            payload: nextSnap.categoryRules,
           });
         }
         if (applied.usersUpdated) {
@@ -829,6 +837,7 @@ async function startServer() {
         quotations: tabMapping?.quotations || info.suggestedMapping.quotations,
         customers: tabMapping?.customers || info.suggestedMapping.customers,
         backorders: tabMapping?.backorders || info.suggestedMapping.backorders,
+        categoryRules: tabMapping?.categoryRules || info.suggestedMapping.categoryRules,
         users: tabMapping?.users || info.suggestedMapping.users,
       };
 
@@ -885,6 +894,7 @@ async function startServer() {
             customers: snap.customers,
             quotations: snap.quotations,
             backorders: snap.backorders,
+            categoryRules: snap.categoryRules,
             users: store.getUsersForAdmin(),
           },
           actor.role === 'Super Admin',
@@ -900,6 +910,7 @@ async function startServer() {
           customers: pullRes.customers,
           quotations: pullRes.quotations,
           backorders: pullRes.backorders,
+          categoryRules: pullRes.categoryRules,
           users: pullRes.users,
           summary: pullRes.summary,
           actorUsername: actor.username,
@@ -918,6 +929,12 @@ async function startServer() {
           broadcastToBackorderRoles({
             type: 'backorders:updated',
             payload: nextSnap.backorders,
+          });
+        }
+        if (applied.categoryRulesUpdated) {
+          broadcast({
+            type: 'categoryRules:updated',
+            payload: nextSnap.categoryRules,
           });
         }
         if (applied.usersUpdated) {
@@ -1029,6 +1046,7 @@ async function startServer() {
           customers: snap.customers,
           quotations: snap.quotations,
           backorders: snap.backorders,
+          categoryRules: snap.categoryRules,
           users: store.getUsersForAdmin(),
         },
         actor.role === 'Super Admin' || fromServiceAccount,
@@ -1041,6 +1059,7 @@ async function startServer() {
           customers: pullRes.customers,
           quotations: pullRes.quotations,
           backorders: pullRes.backorders,
+          categoryRules: pullRes.categoryRules,
           users: pullRes.users,
           summary: pullRes.summary,
           actorUsername: actor.username,
@@ -1059,6 +1078,12 @@ async function startServer() {
           broadcastToBackorderRoles({
             type: 'backorders:updated',
             payload: nextSnap.backorders,
+          });
+        }
+        if (applied.categoryRulesUpdated) {
+          broadcast({
+            type: 'categoryRules:updated',
+            payload: nextSnap.categoryRules,
           });
         }
         if (applied.usersUpdated) {

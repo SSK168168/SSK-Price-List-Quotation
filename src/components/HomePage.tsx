@@ -1,88 +1,89 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   ArrowRight,
   ClipboardList,
   FileText,
   FolderKanban,
   Package,
-  Plus,
   ShoppingBag,
   Truck,
   Users,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { getCategoryLabel } from '../shared/i18n';
-import { MAIN_CATEGORIES } from '../shared/quotationMath';
-import type { BackorderRecord, CategoryCode, PageId, Product, UserRole } from '../shared/types';
+import { buildCategoryCards } from '../shared/categoryRules';
+import type { BackorderRecord, CategoryRuleItem, PageId, Product, UserRole } from '../shared/types';
 
 interface HomePageProps {
   products: Product[];
   backorders: BackorderRecord[];
+  categoryRules: CategoryRuleItem[];
   customersCount: number;
   quotationsCount: number;
   userRole: UserRole;
   onNavigate: (page: PageId) => void;
-  onSelectCategory: (categoryCode: CategoryCode) => void;
+  onSelectCategory: (categoryKey: string) => void;
 }
+
+const CARD_THEMES = [
+  {
+    bg: 'bg-blue-50 dark:bg-blue-950/40',
+    text: 'text-blue-600 dark:text-blue-400',
+    border: 'border-blue-200 dark:border-blue-800',
+    bar: 'bg-blue-600',
+  },
+  {
+    bg: 'bg-emerald-50 dark:bg-emerald-950/40',
+    text: 'text-emerald-600 dark:text-emerald-400',
+    border: 'border-emerald-200 dark:border-emerald-800',
+    bar: 'bg-emerald-600',
+  },
+  {
+    bg: 'bg-amber-50 dark:bg-amber-950/40',
+    text: 'text-amber-600 dark:text-amber-400',
+    border: 'border-amber-200 dark:border-amber-800',
+    bar: 'bg-amber-500',
+  },
+  {
+    bg: 'bg-indigo-50 dark:bg-indigo-950/40',
+    text: 'text-indigo-600 dark:text-indigo-400',
+    border: 'border-indigo-200 dark:border-indigo-800',
+    bar: 'bg-indigo-600',
+  },
+  {
+    bg: 'bg-rose-50 dark:bg-rose-950/40',
+    text: 'text-rose-600 dark:text-rose-400',
+    border: 'border-rose-200 dark:border-rose-800',
+    bar: 'bg-rose-600',
+  },
+  {
+    bg: 'bg-teal-50 dark:bg-teal-950/40',
+    text: 'text-teal-600 dark:text-teal-400',
+    border: 'border-teal-200 dark:border-teal-800',
+    bar: 'bg-teal-600',
+  },
+];
 
 export const HomePage: React.FC<HomePageProps> = ({
   products,
   backorders,
+  categoryRules,
   customersCount,
-  quotationsCount,
-  userRole,
   onNavigate,
   onSelectCategory,
 }) => {
   const { lang, t } = useLanguage();
 
   const totalProducts = products.length;
+  const categoryCards = useMemo(
+    () => buildCategoryCards(categoryRules, products, lang),
+    [categoryRules, products, lang]
+  );
 
-  const categoryCounts: Record<CategoryCode, number> = {
-    HARDWARE: 0,
-    CONSTRUCTION: 0,
-    TOOLS: 0,
-  };
-
-  for (const p of products) {
-    if (categoryCounts[p.category] !== undefined) {
-      categoryCounts[p.category]++;
-    } else {
-      categoryCounts.HARDWARE++;
-    }
-  }
-
-  const activeCategoriesCount = MAIN_CATEGORIES.filter(
-    (cat) => (categoryCounts[cat.code] || 0) > 0
-  ).length;
-
+  const activeCategoriesCount = categoryCards.length;
   const totalBackorders = backorders.length;
-
-  const categoryThemeMap: Record<CategoryCode, { bg: string; text: string; border: string; bar: string }> = {
-    HARDWARE: {
-      bg: 'bg-blue-50 dark:bg-blue-950/40',
-      text: 'text-blue-600 dark:text-blue-400',
-      border: 'border-blue-200 dark:border-blue-800',
-      bar: 'bg-blue-600',
-    },
-    CONSTRUCTION: {
-      bg: 'bg-emerald-50 dark:bg-emerald-950/40',
-      text: 'text-emerald-600 dark:text-emerald-400',
-      border: 'border-emerald-200 dark:border-emerald-800',
-      bar: 'bg-emerald-600',
-    },
-    TOOLS: {
-      bg: 'bg-amber-50 dark:bg-amber-950/40',
-      text: 'text-amber-600 dark:text-amber-400',
-      border: 'border-amber-200 dark:border-amber-800',
-      bar: 'bg-amber-500',
-    },
-  };
 
   return (
     <div className="space-y-6 md:space-y-8 animate-data-reveal pb-8 w-full max-w-full overflow-x-hidden">
-
-
       {/* Section 1: KPI Summary Cards (Fully responsive for iPhone, iPad, Tablet, PC) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Card 1: Total Products */}
@@ -97,10 +98,6 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
               {totalProducts.toLocaleString('en-US')} <span className="text-xs font-normal text-slate-500">{t('รายการ', 'items')}</span>
             </div>
-            <div className="text-[11px] text-blue-600 dark:text-sky-400 font-medium flex items-center gap-1 pt-0.5">
-              <span>{t('ดูรายการสินค้าทั้งหมด', 'View all products')}</span>
-              <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-            </div>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-[#16325C]/10 dark:bg-sky-500/15 text-[#16325C] dark:text-sky-400 flex items-center justify-center shrink-0">
             <Package className="w-6 h-6" />
@@ -114,14 +111,10 @@ export const HomePage: React.FC<HomePageProps> = ({
         >
           <div className="space-y-1">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              {t('แยกหมวดหมู่ประเภทสินค้าทั้งหมด', 'Product Categories')}
+              {t('แยกประเภทสินค้า', 'Product Categories')}
             </span>
             <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
-              {activeCategoriesCount} <span className="text-xs font-normal text-slate-500">{t('หมวดหมู่', 'categories')}</span>
-            </div>
-            <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1 pt-0.5">
-              <span>{t('ตามกฎ Category_Rules', 'According to Category_Rules')}</span>
-              <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
+              {activeCategoriesCount} <span className="text-xs font-normal text-slate-500">{t('ประเภท', 'categories')}</span>
             </div>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
@@ -146,10 +139,6 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
               {totalBackorders} <span className="text-xs font-normal text-slate-500">{t('รายการ', 'items')}</span>
             </div>
-            <div className="text-[11px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1 pt-0.5">
-              <span>{t('จัดการรายการค้างส่ง', 'Manage backorders')}</span>
-              <ArrowRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-            </div>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
             <Truck className="w-6 h-6" />
@@ -157,12 +146,12 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </div>
 
-      {/* Section 2: Product Type Cards (Based on Category_Rules) */}
+      {/* Section 2: Product Type Cards (Fetched dynamically from Category_Rules sheet) */}
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <ShoppingBag className="w-5 h-5 text-[#16325C] dark:text-sky-400" />
-            <span>{t('หมวดหมู่สินค้าหลัก (Category_Rules)', 'Main Product Categories (Category_Rules)')}</span>
+            <span>{t('ประเภทสินค้าหลัก', 'Main Product Categories')}</span>
           </h3>
           <span className="text-xs text-slate-500 dark:text-slate-400">
             {t('คลิกการ์ดเพื่อกรองสินค้าทันที', 'Click card to filter products instantly')}
@@ -170,15 +159,13 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {MAIN_CATEGORIES.map((cat) => {
-            const count = categoryCounts[cat.code] || 0;
-            const theme = categoryThemeMap[cat.code] || categoryThemeMap.HARDWARE;
-            const catMeta = getCategoryLabel(cat.code, lang);
+          {categoryCards.map((cat, idx) => {
+            const theme = CARD_THEMES[idx % CARD_THEMES.length];
 
             return (
               <div
-                key={cat.code}
-                onClick={() => onSelectCategory(cat.code)}
+                key={cat.key}
+                onClick={() => onSelectCategory(cat.key)}
                 className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:border-slate-300 dark:hover:border-slate-700 transition-all cursor-pointer group flex flex-col justify-between space-y-4"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -187,7 +174,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </div>
                   <div className="text-right">
                     <span className="text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                      {count.toLocaleString('en-US')}
+                      {cat.count.toLocaleString('en-US')}
                     </span>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
                       {t('รายการ', 'items')}
@@ -197,10 +184,10 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                 <div className="space-y-1.5">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-[#16325C] dark:group-hover:text-sky-400 transition-colors">
-                    {catMeta.label}
+                    {cat.name}
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                    {catMeta.description}
+                    {cat.description}
                   </p>
                 </div>
 
@@ -224,30 +211,28 @@ export const HomePage: React.FC<HomePageProps> = ({
                 {t('สัดส่วนจำนวนสินค้าแยกตามประเภท', 'Product Distribution by Category')}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {t('สัดส่วนเปอร์เซ็นต์เทียบกับจำนวนสินค้าทั้งหมดตามกฎ Category_Rules', 'Percentage share against total catalog')}
+                {t('สัดส่วนเปอร์เซ็นต์เทียบกับจำนวนสินค้าทั้งหมด', 'Percentage share against total catalog')}
               </p>
             </div>
           </div>
 
           <div className="space-y-4 pt-2">
-            {MAIN_CATEGORIES.map((cat) => {
-              const count = categoryCounts[cat.code] || 0;
-              const pct = totalProducts > 0 ? Math.round((count / totalProducts) * 100) : 0;
-              const theme = categoryThemeMap[cat.code] || categoryThemeMap.HARDWARE;
-              const catMeta = getCategoryLabel(cat.code, lang);
+            {categoryCards.map((cat, idx) => {
+              const pct = totalProducts > 0 ? Math.round((cat.count / totalProducts) * 100) : 0;
+              const theme = CARD_THEMES[idx % CARD_THEMES.length];
 
               return (
                 <div
-                  key={cat.code}
-                  onClick={() => onSelectCategory(cat.code)}
+                  key={cat.key}
+                  onClick={() => onSelectCategory(cat.key)}
                   className="space-y-1.5 p-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group"
                 >
                   <div className="flex items-center justify-between text-xs gap-2">
                     <span className="font-semibold text-slate-800 dark:text-slate-200 group-hover:text-[#16325C] dark:group-hover:text-sky-400 truncate">
-                      {catMeta.label}
+                      {cat.name}
                     </span>
                     <span className="font-mono-nums font-bold text-slate-900 dark:text-slate-100 shrink-0">
-                      {count.toLocaleString('en-US')} {t('รายการ', 'items')} ({pct}%)
+                      {cat.count.toLocaleString('en-US')} {t('รายการ', 'items')} ({pct}%)
                     </span>
                   </div>
                   <div className="w-full h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
@@ -262,11 +247,12 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </div>
 
+
         {/* Right: Quick Actions (1 column) */}
         <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4 flex flex-col justify-between">
           <div className="space-y-3">
             <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              {t('ทางลัดด่วน (Quick Actions)', 'Quick Actions')}
+              {t('ทางลัดด่วน', 'Quick Actions')}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {t('เมนูลัดสำหรับการทำงานด่วน', 'Shortcuts for frequent operations')}
@@ -328,7 +314,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
 
           <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 dark:text-slate-500 text-center">
-            {t('ห.จ.ก.ศรีสองสกุลโลหะกิจ · ระบบจัดการองค์กร', 'Srisongsakul Lohakit · Enterprise Management')}
+            {t('ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'Srisongsakul Lohakit')}
           </div>
         </div>
       </div>

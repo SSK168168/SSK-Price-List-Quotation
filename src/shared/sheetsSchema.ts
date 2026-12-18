@@ -22,6 +22,7 @@ import {
 import type {
   BackorderItem,
   BackorderRecord,
+  CategoryRuleItem,
   Customer,
   Product,
   QuotationItem,
@@ -38,6 +39,7 @@ export const DEFAULT_TAB_MAPPING: SheetsTabMapping = {
   backorders: 'รายการค้างส่ง',
   categoryRules: 'Category_Rules',
 };
+
 
 export const QUOTATION_SHEET_HEADERS = [
   'เลขที่ใบเสนอราคา',
@@ -167,6 +169,18 @@ export function resolveTabMapping(
         'ข้อมูลค้างส่ง',
       ],
       DEFAULT_TAB_MAPPING.backorders || 'รายการค้างส่ง'
+    ),
+    categoryRules: findMatch(
+      preferred?.categoryRules,
+      [
+        DEFAULT_TAB_MAPPING.categoryRules || 'Category_Rules',
+        'Category_Rules',
+        'CategoryRules',
+        'category_rules',
+        'หมวดหมู่สินค้า',
+        'ประเภทสินค้า',
+      ],
+      DEFAULT_TAB_MAPPING.categoryRules || 'Category_Rules'
     ),
   };
 }
@@ -931,4 +945,121 @@ export function backordersToRows(
     ]),
   ];
 }
+
+export const CATEGORY_RULES_SHEET_HEADERS = [
+  'ประเภทสินค้าหลัก',
+  'คำอธิบาย',
+  'คำนำหน้ารหัส',
+  'คีย์เวิร์ด',
+  'รหัสหมวด',
+] as const;
+
+type CategoryRuleColumnKey =
+  | 'name'
+  | 'description'
+  | 'prefix'
+  | 'keywords'
+  | 'code';
+
+const CATEGORY_RULE_HEADER_ALIASES: Record<CategoryRuleColumnKey, readonly string[]> = {
+  name: [
+    'ประเภทสินค้าหลัก',
+    'product type',
+    'producttype',
+    'ประเภทสินค้า',
+    'ชื่อหมวดหมู่',
+    'หมวดหมู่หลัก',
+    'หมวดหมู่สินค้า',
+    'category',
+    'main category',
+    'category name',
+    'ชื่อประเภท',
+  ],
+  description: [
+    'คำอธิบาย',
+    'รายละเอียด',
+    'description',
+    'detail',
+    'details',
+    'รายละเอียดประเภท',
+  ],
+  prefix: [
+    'คำนำหน้ารหัส',
+    'รหัสขึ้นต้น',
+    'prefix',
+    'prefixes',
+    'prefix code',
+    'รหัส',
+  ],
+  keywords: [
+    'คีย์เวิร์ด',
+    'คำค้นหา',
+    'keywords',
+    'keyword',
+    'คำสำคัญ',
+    'tags',
+  ],
+  code: [
+    'รหัสหมวด',
+    'category code',
+    'code',
+    'รหัสประเภท',
+  ],
+};
+
+const CATEGORY_RULE_COLUMN_ORDER: readonly CategoryRuleColumnKey[] = [
+  'name',
+  'description',
+  'prefix',
+  'keywords',
+  'code',
+];
+
+export function rowsToCategoryRules(rows: string[][]): CategoryRuleItem[] {
+  if (!rows || rows.length === 0) return [];
+  const { isHeader, indices } = resolveHeaderColumnMap(
+    rows[0],
+    CATEGORY_RULE_HEADER_ALIASES,
+    CATEGORY_RULE_COLUMN_ORDER
+  );
+  const startIdx = isHeader ? 1 : 0;
+  const out: CategoryRuleItem[] = [];
+
+  for (let i = startIdx; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const get = (key: CategoryRuleColumnKey) => {
+      const col = indices[key];
+      return col >= 0 ? String(r[col] ?? '').trim() : '';
+    };
+
+    const name = get('name');
+    if (!name) continue;
+
+    out.push({
+      id: `cat-rule-${i + 1}`,
+      name,
+      description: get('description') || undefined,
+      prefix: get('prefix') || undefined,
+      keywords: get('keywords') || undefined,
+      code: get('code') || undefined,
+      sortOrder: out.length + 1,
+    });
+  }
+
+  return out;
+}
+
+export function categoryRulesToRows(rules: CategoryRuleItem[]): string[][] {
+  return [
+    [...CATEGORY_RULES_SHEET_HEADERS],
+    ...rules.map((rule) => [
+      rule.name,
+      rule.description || '',
+      rule.prefix || '',
+      rule.keywords || '',
+      rule.code || '',
+    ]),
+  ];
+}
+
 
