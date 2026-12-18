@@ -219,7 +219,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   };
 
   return (
-    <div className="min-h-screen md:h-screen md:overflow-hidden flex bg-[#F4F6F9] dark:bg-[#0B111B] text-slate-900 dark:text-slate-100 transition-colors overflow-x-clip print:block print:h-auto print:min-h-0 print:overflow-visible print:bg-white">
+    <div className="min-h-screen flex flex-col md:flex-row bg-[#F4F6F9] dark:bg-[#0B111B] text-slate-900 dark:text-slate-100 transition-colors overflow-x-hidden print:block print:bg-white">
       {/* Executive Corporate Navy Sidebar (Desktop & Tablet) */}
       <aside
         ref={sidebarRef}
@@ -334,7 +334,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       </aside>
 
       {/* Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col md:h-full md:min-h-0 md:overflow-hidden print:block print:h-auto print:overflow-visible">
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen print:block print:h-auto print:overflow-visible">
         {/* Top Bar (Compact 52px Mobile / 56px Desktop Corporate Header) */}
         <header className="shrink-0 relative h-[52px] md:h-14 sticky md:static top-0 z-30 bg-white dark:bg-[#101826] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
           {(syncing || sheetsSyncing) && (
@@ -566,7 +566,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         )}
 
         {/* Page Content */}
-        <main className="flex-1 min-h-0 w-full max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-3.5 sm:py-6 pb-24 md:pb-6 md:overflow-y-auto md:flex md:flex-col print:block print:p-0 print:m-0 print:max-w-none print:h-auto print:overflow-visible">
+        <main className="flex-1 w-full max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-3.5 sm:py-6 pb-24 md:pb-6 flex flex-col print:block print:p-0 print:m-0 print:max-w-none print:h-auto print:overflow-visible">
           {/* Mobile Compact Sync Readout */}
           <div className="sm:hidden mb-3 flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800 text-xs print:hidden">
             <button
