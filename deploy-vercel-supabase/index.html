@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SSK Price List &amp; Realtime Sync</title>
+  <meta name="description" content="ระบบบริหารราคาสินค้า ซิงก์ฐานข้อมูลความเร็วสูงและแจ้งเตือนเรียลไทม์ ห.จ.ก.ศรีสองสกุลโลหะกิจ" />
+  <meta name="theme-color" content="#0F213A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SSK App" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./pwa-192x192.png" />
+  <link rel="icon" type="image/png" href="./pwa-192x192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --navy-dark: #0F213A;
+      --navy: #16325C;
+      --navy-hover: #1E4278;
+      --bg: #F4F6F9;
+      --card: #FFFFFF;
+      --border: #E2E8F0;
+      --text: #0F172A;
+      --muted: #64748B;
+      --accent: #0284C7;
+      --success: #059669;
+      --amber: #D97706;
+      --danger: #DC2626;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: 'IBM Plex Sans Thai', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      overflow-x: hidden;
+    }
+
+    .mono { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
+
+    /* Top Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--navy-dark);
+      color: #fff;
+      border-bottom: 1px solid rgba(255,255,255,0.12);
+      padding: 10px 16px;
+    }
+    .topbar-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .brand img {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid rgba(251,191,36,0.6);
+      object-fit: cover;
+      background: #18191B;
+      flex-shrink: 0;
+    }
+    .brand-title { font-size: 15px; font-weight: 700; white-space: nowrap; }
+    .brand-sub { font-size: 11px; color: #94A3B8; white-space: nowrap; }
+
+    .topbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 38px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      white-space: nowrap;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: #0369A1; }
+    .btn-navy { background: var(--navy); color: #fff; }
+    .btn-navy:hover { background: var(--navy-hover); }
+    .btn-outline { background: #fff; color: var(--text); border-color: var(--border); }
+    .btn-outline:hover { background: #F8FAFC; }
+    .btn-ghost { background: rgba(255,255,255,0.1); color: #fff; border-color: rgba(255,255,255,0.16); }
+    .btn-ghost:hover { background: rgba(255,255,255,0.18); }
+    .btn-sm { min-height: 32px; padding: 5px 10px; font-size: 11px; border-radius: 8px; }
+    .btn-danger { background: #FEF2F2; color: var(--danger); border-color: #FECACA; }
+    .btn-danger:hover { background: #FEE2E2; }
+
+    .badge-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #F59E0B;
+      color: #0F172A;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    /* Main Container */
+    .container {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 14px 16px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Status & KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-width: 0;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .kpi-val { font-size: 24px; font-weight: 700; color: var(--text); margin-top: 2px; }
+    .kpi-sub { font-size: 11px; color: var(--muted); }
+
+    /* Toolbar / Search */
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .search-grid {
+      display: grid;
+      grid-template-columns: 1fr 240px auto;
+      gap: 10px;
+      align-items: end;
+    }
+    .field label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .input, .select {
+      width: 100%;
+      min-height: 40px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid #CBD5E1;
+      background: #F8FAFC;
+      font-family: inherit;
+      font-size: 14px;
+      color: var(--text);
+      outline: none;
+    }
+    .input:focus, .select:focus {
+      border-color: var(--navy);
+      background: #fff;
+    }
+
+    /* Live Alert Banner */
+    .alert-feed {
+      background: #EFF6FF;
+      border: 1px solid #BFDBFE;
+      color: #1E3A8A;
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 12px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .alert-feed.show { display: flex; }
+
+    /* Data Table (Desktop/Tablet) & Mobile Cards */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--card);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    thead th {
+      background: #F8FAFC;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 12px;
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tbody td {
+      padding: 10px 12px;
+      border-bottom: 1px solid #F1F5F9;
+      vertical-align: middle;
+    }
+    tbody tr:hover { background: #F8FAFC; }
+    .text-right { text-align: right; }
+    .code-tag {
+      font-family: 'IBM Plex Mono', monospace;
+      font-weight: 600;
+      color: var(--navy);
+      font-size: 12px;
+    }
+
+    .pagination {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 560px;
+      background: #fff;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      padding: 18px;
+      max-height: 92dvh;
+      overflow-y: auto;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .modal-title { font-size: 16px; font-weight: 700; margin: 0; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .form-full { grid-column: 1 / -1; }
+    .modal-foot {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    @media (max-width: 900px) {
+      .search-grid { grid-template-columns: 1fr 1fr; }
+      .search-grid .search-btn-wrap { grid-column: 1 / -1; }
+    }
+    @media (max-width: 640px) {
+      .kpi-grid { grid-template-columns: 1fr 1fr; }
+      .kpi-card:last-child { grid-column: 1 / -1; }
+      .search-grid { grid-template-columns: 1fr; }
+      .form-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="./pwa-192x192.png" alt="SSK Logo" onerror="this.style.display='none'" />
+        <div>
+          <div class="brand-title">SSK Price List &amp; Realtime Sync</div>
+          <div class="brand-sub" id="realtime-status">กำลังเชื่อมต่อฐานข้อมูล Supabase...</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-ghost" id="btn-enable-notif">
+          <span>เปิดรับแจ้งเตือน</span>
+          <span class="badge-count" id="notif-badge" style="display:none">0</span>
+        </button>
+        <button type="button" class="btn btn-ghost" id="btn-install-pwa" style="display:none">
+          ติดตั้งแอป (PWA)
+        </button>
+        <button type="button" class="btn btn-primary" id="btn-add-product">
+          + เพิ่มสินค้าใหม่
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="alert-feed" id="live-alert-banner" role="status">
+      <div>
+        <strong id="live-alert-title">อัปเดตเรียลไทม์</strong>
+        <span id="live-alert-body" style="margin-left:6px"></span>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline" id="btn-ack-alert">รับทราบ</button>
+    </div>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">รายการสินค้าทั้งหมดในฐานข้อมูล</div>
+          <div class="kpi-val mono" id="kpi-total">-</div>
+        </div>
+        <div class="kpi-sub">ความเร็ว &lt; 0.3 วิ</div>
+      </div>
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">แสดงผลหน้านี้ (Pagination)</div>
+          <div class="kpi-val mono" id="kpi-page-count">-</div>
+        </div>
+        <div class="kpi-sub">ดึงครั้งละ 50 แถว</div>
+      </div>
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">สถานะการแจ้งเตือนเรียลไทม์</div>
+          <div class="kpi-val mono" id="kpi-latency">-</div>
+        </div>
+        <div class="kpi-sub" id="kpi-notif-state">รออนุญาตแจ้งเตือน</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="search-grid">
+        <div class="field">
+          <label for="search-input">ค้นหาสินค้า (Debounce 300ms · pg_trgm GIN Index)</label>
+          <input
+            id="search-input"
+            class="input"
+            type="search"
+            placeholder="พิมพ์ชื่อสินค้า หรือ รหัสสินค้า (ดึงสูงสุด 50 แถว)..."
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="field">
+          <label for="category-filter">กรองตามประเภทสินค้า</label>
+          <select id="category-filter" class="select">
+            <option value="">ทุกประเภทสินค้า</option>
+          </select>
+        </div>
+
+        <div class="search-btn-wrap" style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-outline" id="btn-refresh">รีเฟรช</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>รหัสสินค้า</th>
+            <th>ชื่อสินค้า</th>
+            <th>บรรจุ/ลัง</th>
+            <th>หน่วยนับ</th>
+            <th class="text-right">ราคา</th>
+            <th>ส่วนลด</th>
+            <th>เงินสด</th>
+            <th>ประเภทสินค้า</th>
+            <th class="text-right">จัดการ</th>
+          </tr>
+        </thead>
+        <tbody id="products-tbody">
+          <tr>
+            <td colspan="9" style="text-align:center;padding:28px;color:#64748B;">
+              กำลังโหลดข้อมูลสินค้า...
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="pagination">
+        <div id="page-summary">หน้า 1</div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-sm btn-outline" id="btn-prev-page" disabled>ก่อนหน้า</button>
+          <button type="button" class="btn btn-sm btn-outline" id="btn-next-page" disabled>ถัดไป</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Add / Edit Product Modal -->
+  <div class="modal-backdrop" id="product-modal" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 class="modal-title" id="modal-heading">เพิ่ม / แก้ไขสินค้า</h2>
+        <button type="button" class="btn btn-sm btn-outline" id="btn-close-modal">ปิด</button>
+      </div>
+      <form id="product-form">
+        <input type="hidden" id="f-id" />
+        <div class="form-grid">
+          <div class="field">
+            <label for="f-code">รหัสสินค้า *</label>
+            <input id="f-code" class="input" type="text" required placeholder="เช่น SKU-001" />
+          </div>
+          <div class="field">
+            <label for="f-category">ประเภทสินค้า (คอลัมน์ I)</label>
+            <input id="f-category" class="input" type="text" placeholder="เช่น เครื่องมือช่าง" value="อื่นๆ" />
+          </div>
+          <div class="field form-full">
+            <label for="f-name">ชื่อสินค้า *</label>
+            <input id="f-name" class="input" type="text" required placeholder="ระบุชื่อสินค้า..." />
+          </div>
+          <div class="field">
+            <label for="f-pkg">บรรจุ/ลัง</label>
+            <input id="f-pkg" class="input" type="text" value="-" />
+          </div>
+          <div class="field">
+            <label for="f-unit">หน่วยนับ</label>
+            <input id="f-unit" class="input" type="text" value="ชิ้น" />
+          </div>
+          <div class="field">
+            <label for="f-price">ราคา (บาท) *</label>
+            <input id="f-price" class="input" type="number" step="0.01" min="0" required value="0" />
+          </div>
+          <div class="field">
+            <label for="f-discount">ส่วนลด</label>
+            <input id="f-discount" class="input" type="text" value="0%" />
+          </div>
+          <div class="field">
+            <label for="f-cash">เงินสด</label>
+            <input id="f-cash" class="input" type="text" value="3%" />
+          </div>
+          <div class="field">
+            <label for="f-note">หมายเหตุ</label>
+            <input id="f-note" class="input" type="text" value="-" />
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" id="btn-cancel-modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-navy" id="btn-save-product">บันทึกและแจ้งเตือนทันที</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Supabase JS SDK v2 (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    // =====================================================================
+    // 1. ตั้งค่าการเชื่อมต่อหลัก (ใส่ค่าของโปรเจกต์คุณตรงนี้ก่อน Deploy)
+    // =====================================================================
+    const SUPABASE_URL = 'https://YOUR_PROJECT_ID.supabase.co';
+    const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+    const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec';
+
+    // =====================================================================
+    // 2. ค่าคงที่เพื่อความเร็ว (< 0.3s) และประหยัดโควตา (ไม่ใช้ select('*'))
+    // =====================================================================
+    const PRODUCT_COLUMNS = 'id,code,name,pkg,unit,price,discount,cash_percent,note,category,updated_at,updated_by';
+    const PAGE_SIZE = 50;
+    const SEARCH_DEBOUNCE_MS = 300;
+    const ALERT_TAG = 'ssk-live-alert';
+
+    const state = {
+      page: 0,
+      totalCount: 0,
+      searchQuery: '',
+      categoryFilter: '',
+      rows: [],
+      unreadCount: 0,
+      searchTimer: null,
+      deferredPrompt: null,
+      swRegistration: null,
+      realtimeChannel: null,
+    };
+
+    const isConfigured =
+      SUPABASE_URL.startsWith('https://') &&
+      !SUPABASE_URL.includes('YOUR_PROJECT_ID') &&
+      !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY');
+
+    const supabaseClient = isConfigured
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      : null;
+
+    // DOM Elements
+    const elStatus = document.getElementById('realtime-status');
+    const elKpiTotal = document.getElementById('kpi-total');
+    const elKpiPageCount = document.getElementById('kpi-page-count');
+    const elKpiLatency = document.getElementById('kpi-latency');
+    const elKpiNotifState = document.getElementById('kpi-notif-state');
+    const elNotifBadge = document.getElementById('notif-badge');
+    const elAlertBanner = document.getElementById('live-alert-banner');
+    const elAlertTitle = document.getElementById('live-alert-title');
+    const elAlertBody = document.getElementById('live-alert-body');
+    const elSearchInput = document.getElementById('search-input');
+    const elCategoryFilter = document.getElementById('category-filter');
+    const elTbody = document.getElementById('products-tbody');
+    const elPageSummary = document.getElementById('page-summary');
+    const elBtnPrev = document.getElementById('btn-prev-page');
+    const elBtnNext = document.getElementById('btn-next-page');
+    const elModal = document.getElementById('product-modal');
+    const elForm = document.getElementById('product-form');
+
+    // =====================================================================
+    // 3. การจัดการ Service Worker & PWA Notification + Badge (PC/Android/iOS 16.4+)
+    // =====================================================================
+    async function registerServiceWorker() {
+      if (!('serviceWorker' in navigator)) return;
+      try {
+        state.swRegistration = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+      } catch (err) {
+        console.warn('SW register warning:', err);
+      }
+      updateNotifUiState();
+    }
+
+    function updateNotifUiState() {
+      if (!('Notification' in window)) {
+        elKpiNotifState.textContent = 'เบราว์เซอร์ไม่รองรับการแจ้งเตือน';
+        return;
+      }
+      if (Notification.permission === 'granted') {
+        elKpiNotifState.textContent = 'เปิดรับแจ้งเตือนแล้ว';
+      } else if (Notification.permission === 'denied') {
+        elKpiNotifState.textContent = 'ถูกบล็อกการแจ้งเตือน';
+      } else {
+        elKpiNotifState.textContent = 'กดปุ่มด้านบนเพื่อเปิดแจ้งเตือน';
+      }
+    }
+
+    async function requestNotificationPermission() {
+      if (!('Notification' in window)) {
+        alert('อุปกรณ์หรือเบราว์เซอร์นี้ไม่รองรับ Web Notifications (บน iPhone กรุณาติดตั้งเป็นแอปบนหน้าจอโฮม iOS 16.4+ ก่อน)');
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      updateNotifUiState();
+      if (perm === 'granted') {
+        await pushSystemNotification('SSK Price List พร้อมแจ้งเตือนแล้ว', 'คุณจะได้รับแจ้งเตือนเรียลไทม์ทันทีเมื่อมีรายการอัปเดต', false);
+      }
+    }
+
+    async function pushSystemNotification(title, body, incrementBadge = true, productId = '') {
+      if (incrementBadge) {
+        state.unreadCount += 1;
+      }
+      if (state.unreadCount > 0) {
+        elNotifBadge.textContent = String(state.unreadCount);
+        elNotifBadge.style.display = 'inline-flex';
+      } else {
+        elNotifBadge.style.display = 'none';
+      }
+
+      elAlertTitle.textContent = title;
+      elAlertBody.textContent = body;
+      elAlertBanner.classList.add('show');
+
+      // อัปเดตตัวเลขบนไอคอนแอป PWA (PC / Android / iOS 16.4+)
+      if (typeof navigator.setAppBadge === 'function') {
+        if (state.unreadCount > 0) {
+          navigator.setAppBadge(state.unreadCount).catch(() => {});
+        } else if (typeof navigator.clearAppBadge === 'function') {
+          navigator.clearAppBadge().catch(() => {});
+        }
+      }
+
+      // แสดงแจ้งเตือนผ่าน Service Worker โดยใช้ tag เดิมเพื่อจัดกลุ่มและอัปเดตเลขล่าสุด
+      if ('Notification' in window && Notification.permission === 'granted') {
+        const reg = state.swRegistration || (await navigator.serviceWorker.getRegistration().catch(() => null));
+        if (reg && typeof reg.showNotification === 'function') {
+          await reg.showNotification(title, {
+            body: body,
+            tag: ALERT_TAG,
+            renotify: true,
+            icon: './pwa-192x192.png',
+            badge: './pwa-192x192.png',
+            data: { productId: productId, url: './index.html' }
+          });
+        }
+      }
+    }
+
+    function clearAlertsAndBadge() {
+      state.unreadCount = 0;
+      elNotifBadge.style.display = 'none';
+      elAlertBanner.classList.remove('show');
+      if (typeof navigator.clearAppBadge === 'function') {
+        navigator.clearAppBadge().catch(() => {});
+      }
+      if (state.swRegistration && state.swRegistration.active) {
+        state.swRegistration.active.postMessage({ type: 'SSK_CLEAR_BADGE' });
+      }
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredPrompt = e;
+      const btn = document.getElementById('btn-install-pwa');
+      if (btn) btn.style.display = 'inline-flex';
+    });
+
+    document.getElementById('btn-install-pwa').addEventListener('click', async () => {
+      if (!state.deferredPrompt) return;
+      state.deferredPrompt.prompt();
+      await state.deferredPrompt.userChoice;
+      state.deferredPrompt = null;
+      document.getElementById('btn-install-pwa').style.display = 'none';
+    });
+
+    // =====================================================================
+    // 4. ดึงข้อมูลแบบระบุคอลัมน์ + Pagination (50 แถว) + ค้นหา 300ms Debounce
+    // =====================================================================
+    async function loadCategoriesDropdown() {
+      if (!supabaseClient) return;
+      const { data, error } = await supabaseClient
+        .from('products')
+        .select('category')
+        .limit(1000);
+
+      if (error || !Array.isArray(data)) return;
+
+      const set = new Set();
+      for (const row of data) {
+        const c = String(row.category || '').trim();
+        if (c) set.add(c);
+      }
+
+      const sorted = Array.from(set).sort((a, b) => {
+        const aOther = a.replace(/\s+/g, '') === 'อื่นๆ' ? 1 : 0;
+        const bOther = b.replace(/\s+/g, '') === 'อื่นๆ' ? 1 : 0;
+        if (aOther !== bOther) return aOther - bOther;
+        return a.localeCompare(b, 'th-TH', { sensitivity: 'base', numeric: true });
+      });
+
+      const current = elCategoryFilter.value;
+      elCategoryFilter.innerHTML = '<option value="">ทุกประเภทสินค้า</option>';
+      for (const cat of sorted) {
+        const opt = document.createElement('option');
+        opt.value = cat;
+        opt.textContent = cat;
+        elCategoryFilter.appendChild(opt);
+      }
+      elCategoryFilter.value = current;
+    }
+
+    async function fetchProducts() {
+      if (!supabaseClient) {
+        elStatus.textContent = 'ยังไม่ได้ระบุ SUPABASE_URL และ SUPABASE_ANON_KEY ที่ด้านบนของโค้ด';
+        elTbody.innerHTML =
+          '<tr><td colspan="9" style="text-align:center;padding:28px;color:#B45309;">กรุณากรอกค่า SUPABASE_URL และ SUPABASE_ANON_KEY ในไฟล์ index.html ก่อนเริ่มใช้งาน</td></tr>';
+        return;
+      }
+
+      const t0 = performance.now();
+      const q = state.searchQuery.trim();
+      const cat = state.categoryFilter.trim();
+
+      let query = supabaseClient
+        .from('products')
+        .select(PRODUCT_COLUMNS, { count: 'exact' });
+
+      if (cat) {
+        query = query.eq('category', cat);
+      }
+
+      if (q) {
+        // ค้นหาแบบ Partial Match ด้วย GIN pg_trgm Index และจำกัดผลลัพธ์ 50 แถว
+        const safeQ = q.replace(/[%_,]/g, ' ').trim();
+        query = query
+          .or(`name.ilike.%${safeQ}%,code.ilike.%${safeQ}%`)
+          .order('updated_at', { ascending: false })
+          .limit(PAGE_SIZE);
+      } else {
+        const from = state.page * PAGE_SIZE;
+        const to = from + PAGE_SIZE - 1;
+        query = query
+          .order('updated_at', { ascending: false })
+          .range(from, to);
+      }
+
+      const { data, count, error } = await query;
+      const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
+
+      if (error) {
+        elStatus.textContent = 'เกิดข้อผิดพลาดในการโหลด: ' + error.message;
+        return;
+      }
+
+      state.rows = Array.isArray(data) ? data : [];
+      state.totalCount = typeof count === 'number' ? count : state.rows.length;
+
+      elKpiTotal.textContent = state.totalCount.toLocaleString('en-US');
+      elKpiPageCount.textContent = String(state.rows.length);
+      elKpiLatency.textContent = elapsedSec + ' วิ';
+
+      renderTable();
+      updatePaginationControls();
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderTable() {
+      if (state.rows.length === 0) {
+        elTbody.innerHTML =
+          '<tr><td colspan="9" style="text-align:center;padding:28px;color:#64748B;">ไม่พบรายการสินค้าตามเงื่อนไขที่ค้นหา</td></tr>';
+        return;
+      }
+
+      elTbody.innerHTML = state.rows
+        .map((item) => {
+          const priceStr = Number(item.price || 0).toLocaleString('en-US', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+          return `
+            <tr>
+              <td><span class="code-tag">${escapeHtml(item.code)}</span></td>
+              <td><strong>${escapeHtml(item.name)}</strong><div style="font-size:11px;color:#64748B;">${escapeHtml(item.note)}</div></td>
+              <td>${escapeHtml(item.pkg)}</td>
+              <td>${escapeHtml(item.unit)}</td>
+              <td class="text-right mono"><strong>${priceStr}</strong></td>
+              <td>${escapeHtml(item.discount)}</td>
+              <td>${escapeHtml(item.cash_percent)}</td>
+              <td>${escapeHtml(item.category)}</td>
+              <td class="text-right">
+                <button type="button" class="btn btn-sm btn-outline" onclick="openEditProduct('${escapeHtml(item.id)}')">แก้ไข</button>
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+
+    function updatePaginationControls() {
+      if (state.searchQuery.trim()) {
+        elPageSummary.textContent = `ผลการค้นหา ${state.rows.length} รายการ (จำกัดสูงสุด ${PAGE_SIZE} แถวต่อคำค้น)`;
+        elBtnPrev.disabled = true;
+        elBtnNext.disabled = true;
+        return;
+      }
+      const totalPages = Math.max(1, Math.ceil(state.totalCount / PAGE_SIZE));
+      elPageSummary.textContent = `หน้า ${state.page + 1} / ${totalPages} (ทั้งหมด ${state.totalCount.toLocaleString('en-US')} รายการ)`;
+      elBtnPrev.disabled = state.page <= 0;
+      elBtnNext.disabled = state.page + 1 >= totalPages;
+    }
+
+    // =====================================================================
+    // 5. Supabase Realtime (Broadcast 'live-alerts' + Postgres Changes)
+    // =====================================================================
+    function initRealtimeSubscription() {
+      if (!supabaseClient) return;
+      if (state.realtimeChannel) {
+        supabaseClient.removeChannel(state.realtimeChannel);
+      }
+
+      const channel = supabaseClient.channel('live-alerts', {
+        config: {
+          broadcast: { self: false }
+        }
+      });
+
+      // 1) รับ Broadcast ด่วนทันที (< 1 วินาที) เมื่อเครื่องอื่นกดบันทึก
+      channel.on('broadcast', { event: 'product-alert' }, ({ payload }) => {
+        const title = (payload && payload.title) || 'อัปเดตสินค้าด่วน';
+        const body = (payload && payload.body) || 'มีการแก้ไขหรือเพิ่มสินค้าใหม่ในระบบ';
+        const productId = (payload && payload.productId) || '';
+        pushSystemNotification(title, body, true, productId);
+      });
+
+      // 2) ซิงก์ตารางอัตโนมัติเมื่อฐานข้อมูลเปลี่ยน (postgres_changes)
+      channel.on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'products' },
+        () => {
+          fetchProducts();
+        }
+      );
+
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          elStatus.textContent = 'เชื่อมต่อ Realtime ออนไลน์พร้อมแจ้งเตือน (< 1 วินาที)';
+        } else {
+          elStatus.textContent = 'สถานะ Realtime: ' + status;
+        }
+      });
+
+      state.realtimeChannel = channel;
+    }
+
+    // =====================================================================
+    // 6. ลำดับการบันทึก: Broadcast + Supabase ก่อน -> Google Apps Script เบื้องหลัง
+    // =====================================================================
+    async function saveProductHandler(event) {
+      event.preventDefault();
+      if (!supabaseClient) {
+        alert('กรุณาตั้งค่า SUPABASE_URL และ SUPABASE_ANON_KEY ก่อน');
+        return;
+      }
+
+      const code = document.getElementById('f-code').value.trim();
+      const name = document.getElementById('f-name').value.trim();
+      if (!code || !name) return;
+
+      const existingId = document.getElementById('f-id').value.trim();
+      const id = existingId || code;
+
+      const record = {
+        id: id,
+        code: code,
+        name: name,
+        pkg: document.getElementById('f-pkg').value.trim() || '-',
+        unit: document.getElementById('f-unit').value.trim() || 'ชิ้น',
+        price: Number(document.getElementById('f-price').value || 0),
+        discount: document.getElementById('f-discount').value.trim() || '0%',
+        cash_percent: document.getElementById('f-cash').value.trim() || '3%',
+        note: document.getElementById('f-note').value.trim() || '-',
+        category: document.getElementById('f-category').value.trim() || 'อื่นๆ',
+        updated_by: 'Vercel Web App',
+      };
+
+      const saveBtn = document.getElementById('btn-save-product');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'กำลังบันทึก...';
+
+      try {
+        // ขั้นตอนที่ 1: ยิง Broadcast แจ้งเตือนเครื่องอื่นทันที + อัปเดต Supabase
+        if (state.realtimeChannel) {
+          state.realtimeChannel.send({
+            type: 'broadcast',
+            event: 'product-alert',
+            payload: {
+              title: existingId ? 'แก้ไขข้อมูลสินค้า' : 'เพิ่มสินค้าใหม่',
+              body: `${record.code} - ${record.name} (฿${record.price.toLocaleString('en-US')})`,
+              productId: record.id,
+              timestamp: new Date().toISOString(),
+            },
+          });
+        }
+
+        const { error } = await supabaseClient
+          .from('products')
+          .upsert(record, { onConflict: 'id' })
+          .select(PRODUCT_COLUMNS)
+          .single();
+
+        if (error) throw error;
+
+        closeProductModal();
+        await fetchProducts();
+        loadCategoriesDropdown();
+
+        // ขั้นตอนที่ 2: ส่งไปบันทึกสำรองใน Google Apps Script Web App ในเบื้องหลัง (text/plain ไม่รอเสร็จ)
+        if (APPS_SCRIPT_URL.startsWith('https://') && !APPS_SCRIPT_URL.includes('YOUR_SCRIPT_ID')) {
+          fetch(APPS_SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'upsertProduct', product: record }),
+            keepalive: true,
+          }).catch((err) => console.warn('Apps Script background backup warning:', err));
+        }
+      } catch (err) {
+        alert('บันทึกไม่สำเร็จ: ' + (err && err.message ? err.message : err));
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'บันทึกและแจ้งเตือนทันที';
+      }
+    }
+
+    // Modal Helpers
+    function openAddProduct() {
+      elForm.reset();
+      document.getElementById('f-id').value = '';
+      document.getElementById('f-pkg').value = '-';
+      document.getElementById('f-unit').value = 'ชิ้น';
+      document.getElementById('f-discount').value = '0%';
+      document.getElementById('f-cash').value = '3%';
+      document.getElementById('f-note').value = '-';
+      document.getElementById('f-category').value = 'อื่นๆ';
+      document.getElementById('modal-heading').textContent = 'เพิ่มสินค้าใหม่';
+      elModal.classList.add('open');
+    }
+
+    window.openEditProduct = function (id) {
+      const item = state.rows.find((r) => r.id === id);
+      if (!item) return;
+      document.getElementById('f-id').value = item.id;
+      document.getElementById('f-code').value = item.code;
+      document.getElementById('f-name').value = item.name;
+      document.getElementById('f-pkg').value = item.pkg || '-';
+      document.getElementById('f-unit').value = item.unit || 'ชิ้น';
+      document.getElementById('f-price').value = String(item.price ?? 0);
+      document.getElementById('f-discount').value = item.discount || '0%';
+      document.getElementById('f-cash').value = item.cash_percent || '3%';
+      document.getElementById('f-note').value = item.note || '-';
+      document.getElementById('f-category').value = item.category || 'อื่นๆ';
+      document.getElementById('modal-heading').textContent = 'แก้ไขข้อมูลสินค้า';
+      elModal.classList.add('open');
+    };
+
+    function closeProductModal() {
+      elModal.classList.remove('open');
+    }
+
+    // Event Listeners
+    elSearchInput.addEventListener('input', (e) => {
+      state.searchQuery = e.target.value;
+      state.page = 0;
+      clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(() => {
+        fetchProducts();
+      }, SEARCH_DEBOUNCE_MS);
+    });
+
+    elCategoryFilter.addEventListener('change', (e) => {
+      state.categoryFilter = e.target.value;
+      state.page = 0;
+      fetchProducts();
+    });
+
+    elBtnPrev.addEventListener('click', () => {
+      if (state.page > 0) {
+        state.page -= 1;
+        fetchProducts();
+      }
+    });
+
+    elBtnNext.addEventListener('click', () => {
+      state.page += 1;
+      fetchProducts();
+    });
+
+    document.getElementById('btn-refresh').addEventListener('click', () => {
+      fetchProducts();
+      loadCategoriesDropdown();
+    });
+    document.getElementById('btn-add-product').addEventListener('click', openAddProduct);
+    document.getElementById('btn-close-modal').addEventListener('click', closeProductModal);
+    document.getElementById('btn-cancel-modal').addEventListener('click', closeProductModal);
+    document.getElementById('btn-enable-notif').addEventListener('click', requestNotificationPermission);
+    document.getElementById('btn-ack-alert').addEventListener('click', clearAlertsAndBadge);
+    elForm.addEventListener('submit', saveProductHandler);
+
+    window.addEventListener('focus', clearAlertsAndBadge);
+
+    // Boot
+    (async function init() {
+      await registerServiceWorker();
+      await Promise.all([fetchProducts(), loadCategoriesDropdown()]);
+      initRealtimeSubscription();
+    })();
+  </script>
+</body>
+</html>
