@@ -10,7 +10,9 @@ import {
   Users,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { CategoryIcon } from './CategoryIcon';
 import { buildCategoryCards } from '../shared/categoryRules';
+import { getCategoryVisualTheme } from '../shared/categoryVisuals';
 import type { BackorderRecord, CategoryRuleItem, PageId, Product, UserRole } from '../shared/types';
 
 interface HomePageProps {
@@ -23,45 +25,6 @@ interface HomePageProps {
   onNavigate: (page: PageId) => void;
   onSelectCategory: (categoryKey: string) => void;
 }
-
-const CARD_THEMES = [
-  {
-    bg: 'bg-blue-50 dark:bg-blue-950/40',
-    text: 'text-blue-600 dark:text-blue-400',
-    border: 'border-blue-200 dark:border-blue-800',
-    bar: 'bg-blue-600',
-  },
-  {
-    bg: 'bg-emerald-50 dark:bg-emerald-950/40',
-    text: 'text-emerald-600 dark:text-emerald-400',
-    border: 'border-emerald-200 dark:border-emerald-800',
-    bar: 'bg-emerald-600',
-  },
-  {
-    bg: 'bg-amber-50 dark:bg-amber-950/40',
-    text: 'text-amber-600 dark:text-amber-400',
-    border: 'border-amber-200 dark:border-amber-800',
-    bar: 'bg-amber-500',
-  },
-  {
-    bg: 'bg-indigo-50 dark:bg-indigo-950/40',
-    text: 'text-indigo-600 dark:text-indigo-400',
-    border: 'border-indigo-200 dark:border-indigo-800',
-    bar: 'bg-indigo-600',
-  },
-  {
-    bg: 'bg-rose-50 dark:bg-rose-950/40',
-    text: 'text-rose-600 dark:text-rose-400',
-    border: 'border-rose-200 dark:border-rose-800',
-    bar: 'bg-rose-600',
-  },
-  {
-    bg: 'bg-teal-50 dark:bg-teal-950/40',
-    text: 'text-teal-600 dark:text-teal-400',
-    border: 'border-teal-200 dark:border-teal-800',
-    bar: 'bg-teal-600',
-  },
-];
 
 export const HomePage: React.FC<HomePageProps> = ({
   products,
@@ -159,18 +122,19 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {categoryCards.map((cat, idx) => {
-            const theme = CARD_THEMES[idx % CARD_THEMES.length];
+          {categoryCards.map((cat) => {
+            const theme = getCategoryVisualTheme(cat.name, cat.codes);
 
             return (
               <div
                 key={cat.key}
+                data-visual-key={theme.visualKey}
                 onClick={() => onSelectCategory(cat.key)}
                 className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:border-slate-300 dark:hover:border-slate-700 transition-all cursor-pointer group flex flex-col justify-between space-y-4"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className={`w-12 h-12 rounded-2xl ${theme.bg} ${theme.text} flex items-center justify-center shrink-0 border ${theme.border}`}>
-                    <Package className="w-6 h-6" />
+                    <CategoryIcon visualKey={theme.visualKey} className="w-6 h-6" />
                   </div>
                   <div className="text-right">
                     <span className="text-2xl font-bold text-slate-900 dark:text-slate-100 tabular-nums">
@@ -217,9 +181,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
 
           <div className="space-y-4 pt-2">
-            {categoryCards.map((cat, idx) => {
+            {categoryCards.map((cat) => {
               const pct = totalProducts > 0 ? Math.round((cat.count / totalProducts) * 100) : 0;
-              const theme = CARD_THEMES[idx % CARD_THEMES.length];
+              const theme = getCategoryVisualTheme(cat.name, cat.codes);
 
               return (
                 <div
@@ -228,8 +192,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                   className="space-y-1.5 p-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group"
                 >
                   <div className="flex items-center justify-between text-xs gap-2">
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 group-hover:text-[#16325C] dark:group-hover:text-sky-400 truncate">
-                      {cat.name}
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 group-hover:text-[#16325C] dark:group-hover:text-sky-400 truncate flex items-center gap-2">
+                      <span className={`inline-flex items-center justify-center w-5 h-5 rounded-md ${theme.bg} ${theme.text} shrink-0`}>
+                        <CategoryIcon visualKey={theme.visualKey} className="w-3.5 h-3.5" />
+                      </span>
+                      <span className="truncate">{cat.name}</span>
                     </span>
                     <span className="font-mono-nums font-bold text-slate-900 dark:text-slate-100 shrink-0">
                       {cat.count.toLocaleString('en-US')} {t('รายการ', 'items')} ({pct}%)
