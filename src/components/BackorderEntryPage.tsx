@@ -541,12 +541,12 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
     const unit = cUnit.trim();
     const price = parseFloat(cPrice);
     const qty = parseQtyValue(cQty);
-    if (!code || !name || !unit || Number.isNaN(price) || price < 0) {
+    if (!name || !unit || Number.isNaN(price) || price < 0) {
       onAlert(
         t('ข้อมูลไม่ครบถ้วน', 'Incomplete Details'),
         t(
-          'กรุณากรอกรหัส ชื่อสินค้า หน่วยนับ และราคาให้ถูกต้อง',
-          'Please enter valid code, description, unit, and price'
+          'กรุณากรอกชื่อสินค้า หน่วยนับ และราคาให้ถูกต้อง',
+          'Please enter valid description, unit, and price'
         ),
         'warning'
       );
@@ -1756,13 +1756,13 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
       {/* Custom Item Modal */}
       {customModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-3"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-label={t('เพิ่มสินค้าเอง', 'Add Custom Item')}
         >
-          <div className="bg-white dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]">
-            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="bg-white dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[85vh] sm:max-h-[90vh] my-auto">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 {t('เพิ่มสินค้าเอง (กำหนดเอง)', 'Add Custom Item')}
               </h3>
@@ -1777,18 +1777,17 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
             </div>
             <form
               onSubmit={handleSaveCustomItem}
-              className="p-4 sm:p-5 space-y-3 overflow-y-auto scroll-touch"
+              className="p-4 sm:p-5 space-y-3 overflow-y-auto scroll-touch flex-1"
             >
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {t('รหัสสินค้า *', 'Product Code *')}
+                  {t('รหัสสินค้า', 'Product Code')}
                 </label>
                 <input
                   type="text"
-                  required
                   value={cCode}
                   onChange={(e) => setCCode(e.target.value)}
-                  placeholder={t('เช่น 01-01-9999', 'e.g. 01-01-9999')}
+                  placeholder={t('เช่น 01-01-9999 (เว้นว่างได้)', 'e.g. 01-01-9999 (optional)')}
                   className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
                 />
               </div>
@@ -1912,7 +1911,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800 safe-bottom">
+              <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800 pb-safe">
                 <button
                   type="button"
                   onClick={() => setCustomModalOpen(false)}
