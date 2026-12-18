@@ -109,40 +109,53 @@ export function getCategoryLabel(
   code: CategoryCode,
   lang: Language
 ): { label: string; description: string } {
+  const clean = String(code || '').trim();
   if (lang === 'en') {
-    if (code === 'CONSTRUCTION') {
+    if (clean === 'CONSTRUCTION') {
       return {
         label: 'Construction, Electrical & Plumbing',
         description: 'Trowels, cement, adhesives, paint, plumbing, electrical',
       };
     }
-    if (code === 'TOOLS') {
+    if (clean === 'TOOLS') {
       return {
         label: 'Hand Tools & Safety Equipment',
         description: 'Pliers, hammers, screwdrivers, tapes, cutting discs',
       };
     }
+    if (!clean || clean === 'HARDWARE') {
+      return {
+        label: 'Hardware & Door Fittings',
+        description: 'Latches, locks, screws, hinges, door accessories',
+      };
+    }
     return {
-      label: 'Hardware & Door Fittings',
-      description: 'Latches, locks, screws, hinges, door accessories',
+      label: clean,
+      description: clean,
     };
   }
 
-  if (code === 'CONSTRUCTION') {
+  if (clean === 'CONSTRUCTION') {
     return {
-      label: 'หมวดวัสดุก่อสร้างและไฟฟ้าประปา',
+      label: 'วัสดุก่อสร้างและไฟฟ้าประปา',
       description: 'เกรียง, ปูน, กาว, สี, ประปา, ไฟฟ้า',
     };
   }
-  if (code === 'TOOLS') {
+  if (clean === 'TOOLS') {
     return {
-      label: 'หมวดเครื่องมือช่างและอุปกรณ์เซฟตี้',
+      label: 'เครื่องมือช่างและอุปกรณ์เซฟตี้',
       description: 'คีม, ค้อน, ไขควง, ตลับเมตร, ใบตัด',
     };
   }
+  if (!clean || clean === 'HARDWARE') {
+    return {
+      label: 'ฮาร์ดแวร์',
+      description: 'กลอน, กุญแจ, สกรู, บานพับ, อุปกรณ์ประตู',
+    };
+  }
   return {
-    label: 'หมวดฮาร์ดแวร์',
-    description: 'กลอน, กุญแจ, สกรู, บานพับ, อุปกรณ์ประตู',
+    label: clean,
+    description: clean,
   };
 }
 

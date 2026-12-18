@@ -29,7 +29,8 @@ test('arabicNumberToEnglishText converts zero, whole Baht, and Baht+Satang accur
 
 test('getCategoryLabel and getPaymentTermLabel return localized corporate labels', () => {
   assert.equal(getCategoryLabel('HARDWARE', 'en').label, 'Hardware & Door Fittings');
-  assert.equal(getCategoryLabel('TOOLS', 'th').label, 'หมวดเครื่องมือช่างและอุปกรณ์เซฟตี้');
+  assert.equal(getCategoryLabel('TOOLS', 'th').label, 'เครื่องมือช่างและอุปกรณ์เซฟตี้');
+  assert.equal(getCategoryLabel('อุปกรณ์ไฟฟ้า', 'th').label, 'อุปกรณ์ไฟฟ้า');
   assert.equal(getPaymentTermLabel('เงินสด', 'en'), 'Cash');
   assert.equal(getPaymentTermLabel('30', 'en'), '30 Days');
   assert.equal(getPaymentTermLabel('30', 'th'), '30 วัน');

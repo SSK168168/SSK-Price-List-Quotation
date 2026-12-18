@@ -146,7 +146,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       </div>
 
-      {/* Section 2: Product Type Cards (Fetched dynamically from Category_Rules sheet) */}
+      {/* Section 2: Product Type Cards (Fetched dynamically from Price list Column I) */}
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">

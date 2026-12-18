@@ -1,6 +1,6 @@
 export type UserRole = 'Super Admin' | 'Admin' | 'Users';
 export type UserStatus = 'Active' | 'Inactive';
-export type CategoryCode = 'HARDWARE' | 'CONSTRUCTION' | 'TOOLS';
+export type CategoryCode = 'HARDWARE' | 'CONSTRUCTION' | 'TOOLS' | (string & {});
 export type QuotationStatusMode = 'normal' | 'free' | 'dash';
 
 export type PageId =

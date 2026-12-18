@@ -33,11 +33,11 @@ export function detectCategoryCode(
   name = '',
   explicitCategory = ''
 ): CategoryCode {
-  if (explicitCategory) {
-    const upper = String(explicitCategory).trim().toUpperCase();
-    if (upper === 'HARDWARE' || upper.includes('ฮาร์ดแวร์')) return 'HARDWARE';
-    if (upper === 'CONSTRUCTION' || upper.includes('ก่อสร้าง')) return 'CONSTRUCTION';
-    if (upper === 'TOOLS' || upper.includes('เครื่องมือช่าง')) return 'TOOLS';
+  const rawExplicit = String(explicitCategory || '')
+    .replace(/\u00a0/g, ' ')
+    .trim();
+  if (rawExplicit) {
+    return rawExplicit;
   }
 
   const prefix = String(code || '').trim().split('-')[0];

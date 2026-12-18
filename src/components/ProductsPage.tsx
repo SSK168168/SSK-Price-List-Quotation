@@ -192,7 +192,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
         discount: normalizeDiscountColumn(fDiscount),
         cashPercent: normalizeCashPercentColumn(fCash),
         note: fNote.trim() || '-',
-        category: detectCategoryCode(fCode, fName),
+        category: editingProduct?.category || detectCategoryCode(fCode, fName),
       };
       if (editingProduct) {
         await onUpdateProduct(editingProduct.id, payload);
@@ -205,7 +205,10 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
     }
   };
 
-  const previewCategory = getCategoryLabel(detectCategoryCode(fCode, fName), lang);
+  const previewCategory = getCategoryLabel(
+    editingProduct?.category || detectCategoryCode(fCode, fName),
+    lang
+  );
 
   return (
     <div className="space-y-4 md:space-y-0 md:flex md:flex-col md:gap-4 md:flex-1 md:min-h-0">

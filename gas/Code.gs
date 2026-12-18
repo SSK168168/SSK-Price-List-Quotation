@@ -87,7 +87,7 @@ var PROP_NOTIFICATIONS = 'GAS_NOTIFICATIONS';
 var PROP_FAVICON_URL = 'SSK_FAVICON_URL';
 var PROP_FAVICON_FILE_ID = 'SSK_FAVICON_FILE_ID';
 
-var CACHE_PRODUCTS_PREFIX = 'SSK_PRODUCTS_V2';
+var CACHE_PRODUCTS_PREFIX = 'SSK_PRODUCTS_V3';
 var CACHE_ENTITY_PREFIX = 'SSK_ENTITY_V2';
 var CACHE_HEADER_PREFIX = 'SSK_HDR_V1';
 var CACHE_TABS_PREFIX = 'SSK_TABS_V1';
@@ -1288,11 +1288,11 @@ function normalizeValidDays_(raw) {
 }
 
 function detectCategoryCode_(code, name, explicitCategory) {
-  if (explicitCategory) {
-    var upper = String(explicitCategory).trim().toUpperCase();
-    if (upper === 'HARDWARE' || upper.indexOf('ฮาร์ดแวร์') !== -1) return 'HARDWARE';
-    if (upper === 'CONSTRUCTION' || upper.indexOf('ก่อสร้าง') !== -1) return 'CONSTRUCTION';
-    if (upper === 'TOOLS' || upper.indexOf('เครื่องมือช่าง') !== -1) return 'TOOLS';
+  var rawExplicit = String(explicitCategory === undefined || explicitCategory === null ? '' : explicitCategory)
+    .replace(/\u00a0/g, ' ')
+    .trim();
+  if (rawExplicit) {
+    return rawExplicit;
   }
   var prefix = String(code || '').trim().split('-')[0];
   var desc = String(name || '').toLowerCase();
@@ -1459,7 +1459,19 @@ var PRODUCT_ALIASES_ = {
   discount: ['ส่วนลด', 'discount', 'disc'],
   cashPercent: ['เงินสด', 'ส่วนลดเงินสด', 'cash', 'cashpercent', 'cashdiscount'],
   note: ['หมายเหตุ', 'note', 'remarks', 'remark'],
-  category: ['ประเภทสินค้า', 'หมวดหมู่', 'category']
+  category: [
+    'ประเภทสินค้า',
+    'ประเภทสินค้าหลัก',
+    'หมวดหมู่',
+    'หมวดหมู่สินค้า',
+    'ประเภท',
+    'กลุ่มสินค้า',
+    'producttype',
+    'product type',
+    'maincategory',
+    'main category',
+    'category'
+  ]
 };
 
 var PRODUCT_ORDER_ = ['code', 'name', 'pkg', 'unit', 'price', 'discount', 'cashPercent', 'note', 'category'];
@@ -1730,7 +1742,7 @@ function rowCellsToProduct_(cells, rowIndex, nowIso, columnMap) {
   var colDisc = columnMap ? columnMap.discount : 5;
   var colCash = columnMap ? columnMap.cashPercent : 6;
   var colNote = columnMap ? columnMap.note : 7;
-  var colCat = columnMap ? columnMap.category : 8;
+  var colCat = (columnMap && columnMap.category >= 0) ? columnMap.category : 8;
 
   var code = rawCode || '-';
   var name = rawName || rawCode;
@@ -1743,7 +1755,8 @@ function rowCellsToProduct_(cells, rowIndex, nowIso, columnMap) {
   if (parsedPrice.priceNote) {
     note = note === '-' ? 'ราคา: ' + parsedPrice.priceNote : note + ' (ราคา: ' + parsedPrice.priceNote + ')';
   }
-  var category = detectCategoryCode_(code, name, colCat >= 0 && cells[colCat] !== undefined ? String(cells[colCat]).trim() : '');
+  var rawCategory = colCat >= 0 && cells[colCat] !== undefined ? String(cells[colCat]).replace(/\u00a0/g, ' ').trim() : '';
+  var category = detectCategoryCode_(code, name, rawCategory);
   return {
     id: 'prod-row-' + rowIndex,
     code: code,

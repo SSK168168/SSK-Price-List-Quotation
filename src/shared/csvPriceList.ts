@@ -167,7 +167,19 @@ export const PRODUCT_HEADER_ALIASES: Record<ProductColumnKey, readonly string[]>
   discount: ['ส่วนลด', 'discount', 'disc'],
   cashPercent: ['เงินสด', 'ส่วนลดเงินสด', 'cash', 'cashpercent', 'cashdiscount'],
   note: ['หมายเหตุ', 'note', 'remarks', 'remark'],
-  category: ['ประเภทสินค้า', 'หมวดหมู่', 'category'],
+  category: [
+    'ประเภทสินค้า',
+    'ประเภทสินค้าหลัก',
+    'หมวดหมู่',
+    'หมวดหมู่สินค้า',
+    'ประเภท',
+    'กลุ่มสินค้า',
+    'producttype',
+    'product type',
+    'maincategory',
+    'main category',
+    'category',
+  ],
 };
 
 export const PRODUCT_COLUMN_ORDER: readonly ProductColumnKey[] = [
@@ -216,7 +228,11 @@ export function rowCellsToProduct(
   if (priceNote) {
     note = note === '-' ? `ราคา: ${priceNote}` : `${note} (ราคา: ${priceNote})`;
   }
-  const category = detectCategoryCode(code, name, get('category', 8).trim());
+  const getCategory = (): string => {
+    const idx = columnMap && columnMap.category >= 0 ? columnMap.category : 8;
+    return idx >= 0 ? String(cells[idx] ?? '').replace(/\u00a0/g, ' ').trim() : '';
+  };
+  const category = detectCategoryCode(code, name, getCategory());
 
   return {
     id: `prod-row-${rowIndex}`,
