@@ -604,8 +604,21 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Mobile Bottom Tab Bar (54px height, <= 15% total sticky chrome) */}
       <nav
         aria-label={t('แถบนำทางมือถือ', 'Mobile navigation')}
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-[54px] bg-white/95 dark:bg-[#101826]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-4 items-center safe-bottom print:hidden"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-[54px] bg-white/95 dark:bg-[#101826]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-5 items-center safe-bottom print:hidden"
       >
+        <button
+          type="button"
+          onClick={() => handleMobileNavClick('home')}
+          className={`h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+            activePage === 'home'
+              ? 'text-[#16325C] dark:text-sky-400 font-semibold'
+              : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          <Home className="w-5 h-5" />
+          <span>{t('หน้าหลัก', 'Home')}</span>
+        </button>
+
         <button
           type="button"
           onClick={() => handleMobileNavClick('products')}
