@@ -144,7 +144,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   <div className="w-10 h-10 rounded-xl bg-[#18191B] ring-1 ring-amber-400/50 overflow-hidden shrink-0">
                     <img
                       src={logoSrc}
-                      alt="Price list"
+                      alt="SSK"
                       className="w-full h-full object-cover scale-[1.1]"
                     />
                   </div>
@@ -153,7 +153,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                       id="pwa-install-guide-title"
                       className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate"
                     >
-                      {t('ติดตั้งแอป Price list', 'Install Price list App')}
+                      {t('ติดตั้งแอป SSK', 'Install SSK App')}
                     </h3>
                     <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug">
                       {isGas

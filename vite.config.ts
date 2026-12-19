@@ -37,9 +37,9 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: basePath,
-          name: 'Price list',
-          short_name: 'Price list',
-          description: 'Price list',
+          name: 'SSK',
+          short_name: 'SSK',
+          description: 'SSK Price List & Quotation',
           theme_color: '#0F213A',
           background_color: '#0B111B',
           display: 'standalone',

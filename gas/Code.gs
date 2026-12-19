@@ -280,9 +280,9 @@ function buildGasManifest_() {
   var startUrl = serviceUrl || '/';
   var manifest = {
     id: startUrl,
-    name: 'Price list',
-    short_name: 'Price list',
-    description: 'Price list',
+    name: 'SSK',
+    short_name: 'SSK',
+    description: 'SSK Price List & Quotation',
     start_url: startUrl,
     scope: serviceUrl ? serviceUrl.replace(/[^/]*$/, '') : '/',
     display: 'standalone',
@@ -421,7 +421,7 @@ function doGet(e) {
       .addMetaTag('mobile-web-app-capable', 'yes')
       .addMetaTag('apple-mobile-web-app-capable', 'yes')
       .addMetaTag('apple-mobile-web-app-status-bar-style', 'black-translucent')
-      .addMetaTag('apple-mobile-web-app-title', 'Price list');
+      .addMetaTag('apple-mobile-web-app-title', 'SSK');
     var faviconUrl = getAppFaviconUrl_();
     if (faviconUrl && typeof output.setFaviconUrl === 'function') {
       try {
