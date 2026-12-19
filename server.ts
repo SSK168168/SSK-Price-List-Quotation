@@ -1,9 +1,9 @@
 import 'dotenv/config';
-import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
+import { resolveGasPushSecret, verifyGasWebhookSecret } from './server/gasPushSecret.ts';
 import {
   ServiceAccountTokenProvider,
   sanitizeSheetsErrorMessage,
@@ -22,6 +22,7 @@ import {
   isValidPushSubscriptionInput,
   isValidPushUsername,
 } from './server/pushService.ts';
+import { startSupabaseRealtimeListener } from './server/supabaseRealtimeListener.ts';
 import { store } from './server/store.ts';
 import { canAccessBackorders, canViewBackorderRecords } from './src/shared/backorderUtils.ts';
 import { computeUnreadCount } from './src/shared/notificationHelpers.ts';
@@ -99,11 +100,98 @@ async function startServer() {
     }
   }
 
+  const gasPushSecret = resolveGasPushSecret();
+  const seenExternalAlertIds = new Set<string>();
+  const markExternalAlertSeen = (id: string) => {
+    const clean = String(id || '').trim();
+    if (!clean) return false;
+    if (seenExternalAlertIds.has(clean)) return false;
+    seenExternalAlertIds.add(clean);
+    if (seenExternalAlertIds.size > 300) {
+      const oldest = seenExternalAlertIds.values().next().value;
+      if (oldest !== undefined) seenExternalAlertIds.delete(oldest);
+    }
+    return true;
+  };
+
+  async function processExternalGoogleSheetsAlert(raw: {
+    id?: string;
+    createdAt?: string;
+    category: RealtimeNotification['category'];
+    action: RealtimeNotification['action'];
+    title: string;
+    message: string;
+    actor: string;
+    targetId?: string;
+  }) {
+    const notifId = String(raw.id || `gas-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+      .trim()
+      .slice(0, 128);
+    if (!markExternalAlertSeen(notifId)) {
+      const existing = store.getSnapshot().notifications.find((n) => n.id === notifId);
+      return {
+        notification: existing || null,
+        duplicate: true,
+        recipients: 0,
+        sent: 0,
+        failed: 0,
+        removedExpired: 0,
+      };
+    }
+
+    const savedNotif = store.addNotification({
+      id: notifId,
+      createdAt: raw.createdAt,
+      category: raw.category,
+      action: raw.action,
+      title: raw.title,
+      message: raw.message,
+      actor: raw.actor,
+      targetId: raw.targetId,
+    });
+
+    if (raw.category === 'backorder') {
+      broadcastToBackorderRoles({ type: 'notification:new', payload: savedNotif });
+    } else {
+      broadcast({ type: 'notification:new', payload: savedNotif });
+    }
+
+    const allNotifications = store.getSnapshot().notifications;
+    const pushResult = await pushService.sendNotification(savedNotif, {
+      excludeUsername: raw.actor,
+      backorderOnly: raw.category === 'backorder',
+      getUserRole: (username) =>
+        store.getUserRole(username) || (isValidPushUsername(username) ? 'Users' : null),
+      getUnreadCount: (username) => computeUnreadCount(allNotifications, username),
+    });
+
+    return { notification: savedNotif, duplicate: false, ...pushResult };
+  }
+
+  const supabaseListener = startSupabaseRealtimeListener({
+    onAlert: async (notif) => {
+      await processExternalGoogleSheetsAlert({
+        id: notif.id,
+        createdAt: notif.createdAt,
+        category: notif.category,
+        action: notif.action,
+        title: notif.title,
+        message: notif.message,
+        actor: notif.actor || 'Google Sheets',
+        targetId: notif.targetId,
+      });
+    },
+  });
+
   function emitRealtimeNotification(
     notification: RealtimeNotification | undefined,
     options?: { excludeUsername?: string; backorderOnly?: boolean }
   ) {
     if (!notification) return;
+    supabaseListener.markHandledId(notification.id);
+    if (notification.targetId) {
+      supabaseListener.markHandledTarget(notification.targetId);
+    }
     if (options?.backorderOnly) {
       broadcastToBackorderRoles({ type: 'notification:new', payload: notification });
     } else {
@@ -635,6 +723,11 @@ async function startServer() {
       readBy: [actor.username.toLowerCase()],
     };
 
+    supabaseListener.markHandledId(notifId);
+    if (raw.targetId) {
+      supabaseListener.markHandledTarget(String(raw.targetId));
+    }
+
     const result = await pushService.sendNotification(notification, {
       excludeUsername: actor.username,
       backorderOnly: category === 'backorder',
@@ -646,24 +739,32 @@ async function startServer() {
     res.json({ success: true, ...result });
   });
 
-  // Google Apps Script webhook relay: persists Sheets alerts to กิจกรรมล่าสุด & sends closed-app Web Push
-  app.post('/api/push/gas-event', async (req, res) => {
-    const expectedSecret = String(process.env.GAS_PUSH_SECRET || '').trim();
-    if (!expectedSecret) {
-      res.status(503).json({
+  // Admin-only endpoint exposing auto-generated webhook relay credentials (optional backup for GAS)
+  app.get('/api/push/gas-relay-config', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({
         success: false,
-        message: 'GAS_PUSH_SECRET is not configured on the server.',
+        message: 'ไม่มีสิทธิ์เข้าถึงการตั้งค่า Webhook Relay',
       });
       return;
     }
+    const envAppUrl = String(process.env.APP_URL || '').trim().replace(/\/+$/, '');
+    const inferredOrigin = `${req.protocol}://${req.get('host')}`;
+    const serverUrl = envAppUrl && envAppUrl.startsWith('https://') ? envAppUrl : inferredOrigin;
+    res.json({
+      success: true,
+      serverUrl,
+      webhookUrl: `${serverUrl}/api/push/gas-event`,
+      secret: gasPushSecret,
+      supabaseListenerStatus: supabaseListener.getStatus(),
+    });
+  });
 
+  // Google Apps Script webhook relay: persists Sheets alerts to กิจกรรมล่าสุด & sends closed-app Web Push
+  app.post('/api/push/gas-event', async (req, res) => {
     const providedSecret = String(req.header('x-gas-webhook-secret') || '').trim();
-    const expectedBuf = Buffer.from(expectedSecret, 'utf8');
-    const providedBuf = Buffer.from(providedSecret, 'utf8');
-    if (
-      providedBuf.length !== expectedBuf.length ||
-      !crypto.timingSafeEqual(providedBuf, expectedBuf)
-    ) {
+    if (!verifyGasWebhookSecret(providedSecret, gasPushSecret)) {
       res.status(401).json({
         success: false,
         message: 'Unauthorized webhook request.',
@@ -694,7 +795,12 @@ async function startServer() {
         ? raw.createdAt
         : new Date().toISOString();
 
-    const savedNotif = store.addNotification({
+    supabaseListener.markHandledId(notifId);
+    if (targetId) {
+      supabaseListener.markHandledTarget(targetId);
+    }
+
+    const outcome = await processExternalGoogleSheetsAlert({
       id: notifId,
       createdAt,
       category,
@@ -705,22 +811,7 @@ async function startServer() {
       targetId,
     });
 
-    if (category === 'backorder') {
-      broadcastToBackorderRoles({ type: 'notification:new', payload: savedNotif });
-    } else {
-      broadcast({ type: 'notification:new', payload: savedNotif });
-    }
-
-    const allNotifications = store.getSnapshot().notifications;
-    const pushResult = await pushService.sendNotification(savedNotif, {
-      excludeUsername: actor,
-      backorderOnly: category === 'backorder',
-      getUserRole: (username) =>
-        store.getUserRole(username) || (isValidPushUsername(username) ? 'Users' : null),
-      getUnreadCount: (username) => computeUnreadCount(allNotifications, username),
-    });
-
-    res.json({ success: true, notification: savedNotif, ...pushResult });
+    res.json({ success: true, ...outcome });
   });
 
   // CSV Price List Import
