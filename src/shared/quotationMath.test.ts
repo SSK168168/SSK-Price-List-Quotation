@@ -14,6 +14,7 @@ import {
   normalizeValidDaysValue,
   parseThaiOrIsoDate,
   resolveSalesContactForUser,
+  resolveSalesPhoneForUser,
 } from './quotationMath';
 import type { Product, QuotationItem } from './types';
 
@@ -52,7 +53,7 @@ test('normalizePaymentTermValue & normalizeValidDaysValue map cash & credit days
   assert.equal(normalizeValidDaysValue(''), '30');
 });
 
-test('resolveSalesContactForUser returns user name for Users role and empty for Super Admin / Admin', () => {
+test('resolveSalesContactForUser and resolveSalesPhoneForUser return info for Users and Admin, empty for Super Admin', () => {
   assert.equal(
     resolveSalesContactForUser({ role: 'Users', name: 'พนักงานขาย ก', username: 'user1' }),
     'พนักงานขาย ก'
@@ -63,13 +64,28 @@ test('resolveSalesContactForUser returns user name for Users role and empty for 
   );
   assert.equal(
     resolveSalesContactForUser({ role: 'Admin', name: 'แอดมิน', username: 'staff1' }),
-    ''
+    'แอดมิน'
   );
   assert.equal(
     resolveSalesContactForUser({ role: 'Super Admin', name: 'ผู้ดูแลระบบสูงสุด', username: 'admin' }),
     ''
   );
   assert.equal(resolveSalesContactForUser(null), '');
+
+  assert.equal(
+    resolveSalesPhoneForUser({ role: 'Users', phone: '081-234-5678' }),
+    '081-234-5678'
+  );
+  assert.equal(
+    resolveSalesPhoneForUser({ role: 'Admin', phone: ' 089-999-0000 ' }),
+    '089-999-0000'
+  );
+  assert.equal(
+    resolveSalesPhoneForUser({ role: 'Super Admin', phone: '080-000-0000' }),
+    ''
+  );
+  assert.equal(resolveSalesPhoneForUser({ role: 'Users', phone: '' }), '');
+  assert.equal(resolveSalesPhoneForUser(null), '');
 });
 
 test('calculateQuotationLine applies cascading main discount, extra %, cash %, and free/dash modes', () => {

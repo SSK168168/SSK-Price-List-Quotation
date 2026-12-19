@@ -31,7 +31,8 @@ var QUOTATION_HEADERS = [
   'ยืนราคา(วัน)',
   'เงื่อนไขชำระ',
   'หมายเหตุเอกสาร',
-  'ผู้ติดต่อ'
+  'ผู้ดูแล',
+  'เบอร์โทรผู้ดูแล'
 ];
 
 var CUSTOMER_HEADERS = [
@@ -44,7 +45,7 @@ var CUSTOMER_HEADERS = [
   'เงื่อนไขชำระ'
 ];
 
-var USER_HEADERS = ['Username', 'Password', 'Role', 'Name', 'Status'];
+var USER_HEADERS = ['Username', 'Password', 'Role', 'Name', 'Status', 'เบอร์โทร'];
 
 var BACKORDER_HEADERS = [
   'รหัสอ้างอิง',
@@ -1266,9 +1267,9 @@ function seedUsersIfEmpty_(ss, usersTabName) {
     var target = ensureSheetWithHeaders_(ss, usersTabName, USER_HEADERS);
     if (target.getLastRow() <= 1) {
       var seed = [
-        ['admin', '1234', 'Super Admin', 'ผู้ดูแลระบบสูงสุด', 'Active'],
-        ['staff1', '123', 'Admin', 'พนักงานขาย 1', 'Active'],
-        ['user1', '123', 'Users', 'ผู้ใช้งานทั่วไป', 'Active']
+        ['admin', '1234', 'Super Admin', 'ผู้ดูแลระบบสูงสุด', 'Active', ''],
+        ['staff1', '123', 'Admin', 'พนักงานขาย 1', 'Active', ''],
+        ['user1', '123', 'Users', 'ผู้ใช้งานทั่วไป', 'Active', '']
       ];
       target.getRange(2, 1, seed.length, USER_HEADERS.length).setValues(seed);
     }
@@ -1589,13 +1590,14 @@ var QUOTATION_ALIASES_ = {
     'term'
   ],
   note: ['หมายเหตุเอกสาร', 'หมายเหตุใบเสนอราคา', 'หมายเหตุ', 'note', 'remarks'],
-  salesContact: ['ผู้ติดต่อ', 'ชื่อผู้ติดต่อ', 'พนักงานขาย', 'ผู้เสนอราคา', 'salescontact', 'contactperson', 'salesperson']
+  salesContact: ['ผู้ดูแล', 'ผู้ติดต่อ', 'ชื่อผู้ติดต่อ', 'พนักงานขาย', 'ผู้เสนอราคา', 'salescontact', 'contactperson', 'salesperson'],
+  salesPhone: ['เบอร์โทรผู้ดูแล', 'เบอร์ผู้ดูแล', 'เบอร์โทรผู้ติดต่อ', 'เบอร์ผู้ติดต่อ', 'salesphone', 'sales_phone', 'caretakerphone']
 };
 
 var QUOTATION_ORDER_ = [
   'quoteNumber', 'date', 'customerId', 'customerName', 'customerAddress',
   'customerContact', 'customerShipping', 'grandTotal', 'items',
-  'customerTaxId', 'includeVat', 'validDays', 'paymentTerm', 'note', 'salesContact'
+  'customerTaxId', 'includeVat', 'validDays', 'paymentTerm', 'note', 'salesContact', 'salesPhone'
 ];
 
 var USER_ALIASES_ = {
@@ -1603,10 +1605,11 @@ var USER_ALIASES_ = {
   password: ['password', 'pass', 'pwd', 'รหัสผ่าน'],
   role: ['role', 'สิทธิ์', 'สิทธิ์ (Role)', 'ตำแหน่ง', 'บทบาท'],
   name: ['name', 'fullname', 'ชื่อ-นามสกุล', 'ชื่อ-สกุล', 'ชื่อ'],
-  status: ['status', 'สถานะ', 'active']
+  status: ['status', 'สถานะ', 'active'],
+  phone: ['เบอร์โทร', 'เบอร์โทรศัพท์', 'โทร', 'เบอร์ติดต่อ', 'phone', 'tel', 'telephone', 'mobile']
 };
 
-var USER_ORDER_ = ['username', 'password', 'role', 'name', 'status'];
+var USER_ORDER_ = ['username', 'password', 'role', 'name', 'status', 'phone'];
 
 var BACKORDER_ALIASES_ = {
   id: ['id', 'backorderid', 'รหัสอ้างอิง', 'รหัสรายการ', 'เลขที่อ้างอิง'],
@@ -1885,7 +1888,7 @@ function computeQuotationsHash_(quotations) {
       q.quoteNumber + '|' + q.date + '|' + q.customerId + '|' + q.customerName + '|' +
       q.customerAddress + '|' + q.customerTaxId + '|' + q.customerContact + '|' +
       q.customerShipping + '|' + q.grandTotal + '|' + (q.includeVat ? '1' : '0') + '|' +
-      q.validDays + '|' + q.paymentTerm + '|' + (q.note || '') + '|' + (q.salesContact || '') + '|' + JSON.stringify(q.items || [])
+      q.validDays + '|' + q.paymentTerm + '|' + (q.note || '') + '|' + (q.salesContact || '') + '|' + (q.salesPhone || '') + '|' + JSON.stringify(q.items || [])
     );
   }
   return quotations.length + ':' + fnv1aHash_(parts.join('\n'));
@@ -1895,7 +1898,7 @@ function computeUsersHash_(users) {
   var parts = [String(users.length)];
   for (var i = 0; i < users.length; i++) {
     var u = users[i];
-    parts.push(u.id + '|' + u.username + '|' + u.role + '|' + u.name + '|' + u.status);
+    parts.push(u.id + '|' + u.username + '|' + u.role + '|' + u.name + '|' + (u.phone || '') + '|' + u.status);
   }
   return users.length + ':' + fnv1aHash_(parts.join('\n'));
 }
@@ -2337,6 +2340,7 @@ function readQuotationsWithMeta_(ss, tabName) {
       : (items.length > 0 ? computeQuotationGrandTotalFallback_(items, includeVat) : 0);
     var rawQuotePaymentTerm = indices.paymentTerm >= 0 && r[indices.paymentTerm] !== undefined ? String(r[indices.paymentTerm]).trim() : '';
     var rawSalesContact = indices.salesContact >= 0 && r[indices.salesContact] !== undefined ? String(r[indices.salesContact]).trim() : '';
+    var rawSalesPhone = indices.salesPhone >= 0 && r[indices.salesPhone] !== undefined ? String(r[indices.salesPhone]).trim() : '';
     var quoteRec = {
       _rowNum: i + 1,
       quoteNumber: quoteNumber,
@@ -2357,6 +2361,9 @@ function readQuotationsWithMeta_(ss, tabName) {
     };
     if (rawSalesContact) {
       quoteRec.salesContact = rawSalesContact;
+    }
+    if (rawSalesPhone) {
+      quoteRec.salesPhone = rawSalesPhone;
     }
     out.push(quoteRec);
   }
@@ -2626,12 +2633,14 @@ function readUsersWithMeta_(ss, tabName) {
     var roleRaw = indices.role >= 0 && r[indices.role] !== undefined ? String(r[indices.role]).trim() : '';
     var nameRaw = indices.name >= 0 && r[indices.name] !== undefined ? String(r[indices.name]).trim() : '';
     var statusRaw = indices.status >= 0 && r[indices.status] !== undefined ? String(r[indices.status]).trim() : '';
+    var phoneRaw = indices.phone >= 0 && r[indices.phone] !== undefined ? String(r[indices.phone]).trim() : '';
     out.push({
       id: 'user-row-' + (i + 1),
       username: username,
       password: pwd || '1234',
       role: normalizeRoleName_(roleRaw),
       name: nameRaw || username,
+      phone: phoneRaw,
       status: parseUserStatusCell_(statusRaw),
       updatedAt: nowIso
     });
@@ -2655,6 +2664,7 @@ function stripPassword_(u) {
     username: u.username,
     role: u.role,
     name: u.name,
+    phone: String(u.phone || '').trim(),
     status: u.status,
     updatedAt: u.updatedAt
   };
@@ -3741,7 +3751,8 @@ function quotationToDefaultRow_(q) {
     q.validDays,
     q.paymentTerm,
     q.note || '',
-    q.salesContact || ''
+    q.salesContact || '',
+    q.salesPhone || ''
   ];
 }
 
@@ -3766,7 +3777,8 @@ function buildAlignedQuotationRow_(sheet, q, existingRowCells) {
       validDays: q.validDays,
       paymentTerm: q.paymentTerm,
       note: q.note || '',
-      salesContact: q.salesContact || ''
+      salesContact: q.salesContact || '',
+      salesPhone: q.salesPhone || ''
     },
     quotationToDefaultRow_(q),
     existingRowCells
@@ -3820,12 +3832,26 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
       paymentTerm: body.paymentTerm
     });
 
-    var resolvedSalesContact =
-      body.salesContact !== undefined
-        ? String(body.salesContact || '').trim()
-        : actor.role === 'Users'
-          ? String(actor.name || actor.username || '').trim()
-          : '';
+    var existingQuote = existingIdx !== -1 ? quotations[existingIdx] : null;
+    var actorDisplayName =
+      actor && actor.role !== 'Super Admin'
+        ? String(actor.name || actor.username || '').trim()
+        : '';
+    var actorPhone =
+      actor && actor.role !== 'Super Admin'
+        ? String(actor.phone || '').trim()
+        : '';
+    var resolvedSalesContact = existingQuote
+      ? String(existingQuote.salesContact || '').trim()
+      : actorDisplayName;
+    var resolvedSalesPhone = existingQuote
+      ? String(
+          existingQuote.salesPhone ||
+            (actorDisplayName && resolvedSalesContact === actorDisplayName ? actorPhone : '') ||
+            body.salesPhone ||
+            ''
+        ).trim()
+      : actorPhone;
     var rawBodyPaymentTerm =
       body.paymentTerm !== undefined ? String(body.paymentTerm).trim() : '30';
 
@@ -3850,9 +3876,12 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
     if (resolvedSalesContact) {
       record.salesContact = resolvedSalesContact;
     }
+    if (resolvedSalesPhone) {
+      record.salesPhone = resolvedSalesPhone;
+    }
 
     var sheet = ensureSheetWithHeaders_(ss, mapping.quotations, QUOTATION_HEADERS);
-    ensureMissingHeaderColumns_(sheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['paymentTerm', 'salesContact']);
+    ensureMissingHeaderColumns_(sheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['paymentTerm', 'salesContact', 'salesPhone']);
     if (existingIdx !== -1) {
       var existingRowNum = Number(quotations[existingIdx]._rowNum);
       if (!isNaN(existingRowNum) && existingRowNum >= 2 && existingRowNum <= sheet.getLastRow()) {
@@ -4191,7 +4220,7 @@ function handleDeleteBackorder_(ss, mapping, actor, clientId, backorderId) {
 }
 
 function buildAlignedUserRow_(sheet, u, existingRowCells) {
-  var defaultCells = [u.username, u.password || '', u.role, u.name, u.status];
+  var defaultCells = [u.username, u.password || '', u.role, u.name, u.status, u.phone || ''];
   return buildAlignedRowValues_(
     sheet,
     USER_ORDER_,
@@ -4202,7 +4231,8 @@ function buildAlignedUserRow_(sheet, u, existingRowCells) {
       password: u.password || '',
       role: u.role,
       name: u.name,
-      status: u.status
+      status: u.status,
+      phone: u.phone || ''
     },
     defaultCells,
     existingRowCells
@@ -4272,11 +4302,13 @@ function handleSaveUser_(ss, mapping, actor, clientId, body) {
       password: password || (base ? base.password : '1234'),
       role: nextRole,
       name: String(body.name || username).trim() || username,
+      phone: String(body.phone !== undefined ? body.phone : (base ? base.phone || '' : '')).trim(),
       status: nextStatus,
       updatedAt: new Date().toISOString()
     };
 
     var sheet = ensureSheetWithHeaders_(ss, mapping.users, USER_HEADERS);
+    ensureMissingHeaderColumns_(sheet, USER_ORDER_, USER_ALIASES_, USER_HEADERS, ['phone']);
     if (idx !== -1) {
       var rowNum = parseInt(base.id.replace('user-row-', ''), 10);
       if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow()) {
@@ -4291,7 +4323,7 @@ function handleSaveUser_(ss, mapping, actor, clientId, body) {
           sheet,
           [USER_HEADERS].concat(
             users.map(function (u) {
-              return [u.username, u.password || '', u.role, u.name, u.status];
+              return [u.username, u.password || '', u.role, u.name, u.status, u.phone || ''];
             })
           )
         );
@@ -4385,7 +4417,7 @@ function handleDeleteUser_(ss, mapping, actor, clientId, userId) {
         sheet,
         [USER_HEADERS].concat(
           remaining.map(function (u) {
-            return [u.username, u.password || '', u.role, u.name, u.status];
+            return [u.username, u.password || '', u.role, u.name, u.status, u.phone || ''];
           })
         )
       );
@@ -4472,7 +4504,7 @@ function handleCreateSpreadsheet_(currentSs, currentMapping, actor, body) {
       uSheet,
       [USER_HEADERS].concat(
         users.map(function (u) {
-          return [u.username, u.password || '', u.role, u.name, u.status];
+          return [u.username, u.password || '', u.role, u.name, u.status, u.phone || ''];
         })
       )
     );

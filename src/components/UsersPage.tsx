@@ -31,6 +31,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('Users');
   const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
   const [status, setStatus] = useState<UserStatus>('Active');
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
 
@@ -62,6 +63,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
     setPassword('');
     setRole('Users');
     setName('');
+    setPhone('');
     setStatus('Active');
     setFormOpen(true);
   };
@@ -72,6 +74,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
     setPassword(u.password || '');
     setRole(u.role);
     setName(u.name);
+    setPhone(u.phone || '');
     setStatus(u.status);
     setFormOpen(true);
   };
@@ -87,6 +90,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
         password: password.trim(),
         role,
         name: name.trim(),
+        phone: phone.trim(),
         status,
       });
       setFormOpen(false);
@@ -110,6 +114,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
           password: u.password,
           role: u.role,
           name: u.name,
+          phone: u.phone || '',
           status: nextStatus,
         });
       }
@@ -211,6 +216,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                     <th className="p-3.5">{t('ชื่อผู้ใช้', 'Username')}</th>
                     <th className="p-3.5">{t('สิทธิ์ (Role)', 'Role')}</th>
                     <th className="p-3.5">{t('ชื่อ-นามสกุล', 'Full Name')}</th>
+                    <th className="p-3.5">{t('เบอร์โทร', 'Phone')}</th>
                     <th className="p-3.5 text-center">{t('สถานะ', 'Status')}</th>
                     <th className="p-3.5 text-center">{t('จัดการ', 'Actions')}</th>
                   </tr>
@@ -251,6 +257,9 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                         </td>
                         <td className="p-3.5 text-slate-700 dark:text-slate-300">
                           {u.name}
+                        </td>
+                        <td className="p-3.5 text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                          {u.phone?.trim() || '-'}
                         </td>
                         <td className="p-3.5 text-center">
                           {renderStatusSwitch(u, isSelf)}
@@ -332,6 +341,11 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                           {u.role}
                         </span>
                       </div>
+                      {u.phone?.trim() && (
+                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                          {t('เบอร์โทร :', 'Phone :')} {u.phone.trim()}
+                        </div>
+                      )}
                       <div className="flex items-center gap-2 pt-1">
                         <button
                           type="button"
@@ -437,6 +451,18 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
+                      className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {t('เบอร์โทร', 'Phone Number')}
+                    </label>
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder={t('เช่น 081-234-5678', 'e.g. 081-234-5678')}
                       className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
                     />
                   </div>

@@ -68,7 +68,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         q.quoteNumber.toLowerCase().includes(kw) ||
         q.customerName.toLowerCase().includes(kw) ||
         q.customerId.toLowerCase().includes(kw) ||
-        (q.salesContact || '').toLowerCase().includes(kw)
+        (q.salesContact || '').toLowerCase().includes(kw) ||
+        (q.salesPhone || '').toLowerCase().includes(kw)
     );
   }, [sortedQuotations, deferredSearchQuery]);
 
@@ -177,7 +178,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     <th className="p-3.5">{t('เลขที่ใบเสนอราคา', 'Quotation No.')}</th>
                     <th className="p-3.5">{t('วันที่', 'Date')}</th>
                     <th className="p-3.5">{t('ชื่อร้าน / ลูกค้า', 'Customer Name')}</th>
-                    <th className="p-3.5">{t('ผู้ติดต่อ', 'Contact Person')}</th>
+                    <th className="p-3.5">{t('ผู้ดูแล', 'Caretaker')}</th>
                     <th className="p-3.5">{t('ยอดสุทธิ (บาท)', 'Grand Total (THB)')}</th>
                     <th className="p-3.5">{t('ภาษี', 'VAT')}</th>
                     <th className="p-3.5">{t('จัดการ', 'Actions')}</th>
@@ -222,7 +223,12 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         {q.customerName}
                       </td>
                       <td className="p-3.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {q.salesContact?.trim() || '-'}
+                        <div>{q.salesContact?.trim() || '-'}</div>
+                        {q.salesPhone?.trim() && (
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                            {q.salesPhone.trim()}
+                          </div>
+                        )}
                       </td>
                       <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
                         {formatPrice(q.grandTotal)}
@@ -348,11 +354,12 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       >
                         {q.includeVat ? 'VAT 7%' : t('ไม่คิด VAT', 'No VAT')}
                       </span>
-                      {q.salesContact?.trim() && (
+                      {(q.salesContact?.trim() || q.salesPhone?.trim()) && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="text-[#16325C] dark:text-sky-400 font-medium">
-                            {t('ผู้ติดต่อ :', 'Contact :')} {q.salesContact.trim()}
+                            {t('ผู้ดูแล :', 'Caretaker :')} {q.salesContact?.trim() || '-'}
+                            {q.salesPhone?.trim() ? ` (${q.salesPhone.trim()})` : ''}
                           </span>
                         </>
                       )}
@@ -411,6 +418,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       paymentTerm={previewRecord.paymentTerm}
                       note={previewRecord.note}
                       salesContact={previewRecord.salesContact}
+                      salesPhone={previewRecord.salesPhone}
                       includeVat={previewRecord.includeVat}
                       items={previewRecord.items}
                       lang={lang}
@@ -469,6 +477,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               paymentTerm={previewRecord.paymentTerm}
               note={previewRecord.note}
               salesContact={previewRecord.salesContact}
+              salesPhone={previewRecord.salesPhone}
               includeVat={previewRecord.includeVat}
               items={previewRecord.items}
               lang={lang}
@@ -490,6 +499,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                 paymentTerm={previewRecord.paymentTerm}
                 note={previewRecord.note}
                 salesContact={previewRecord.salesContact}
+                salesPhone={previewRecord.salesPhone}
                 includeVat={previewRecord.includeVat}
                 items={previewRecord.items}
                 lang={lang}

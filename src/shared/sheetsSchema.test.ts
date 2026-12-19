@@ -7,8 +7,10 @@ import {
   rowsToBackorders,
   rowsToCustomers,
   rowsToQuotations,
+  rowsToUsers,
+  usersToRows,
 } from './sheetsSchema';
-import type { BackorderRecord, Customer, QuotationRecord } from './types';
+import type { BackorderRecord, Customer, QuotationRecord, UserAccount } from './types';
 
 test('rowsToQuotations maps reordered and aliased Google Sheets headers accurately', () => {
   const sampleItems = [
@@ -49,6 +51,7 @@ test('rowsToQuotations maps reordered and aliased Google Sheets headers accurate
       'รายการสินค้า(JSON)',
       'ยอดสุทธิ',
       'ผู้ติดต่อ',
+      'เบอร์โทรผู้ดูแล',
     ],
     [
       'ส่งด่วนภายในวัน',
@@ -66,6 +69,7 @@ test('rowsToQuotations maps reordered and aliased Google Sheets headers accurate
       JSON.stringify(sampleItems),
       '', // Blank grandTotal should fallback-compute accurately (180 * 1.07 = 192.6)
       'สมชาย ฝ่ายขาย',
+      '081-234-5678',
     ],
   ];
 
@@ -83,6 +87,7 @@ test('rowsToQuotations maps reordered and aliased Google Sheets headers accurate
   assert.equal(parsed[0].validDays, '45');
   assert.equal(parsed[0].paymentTerm, '90');
   assert.equal(parsed[0].salesContact, 'สมชาย ฝ่ายขาย');
+  assert.equal(parsed[0].salesPhone, '081-234-5678');
   assert.equal(parsed[0].note, 'ส่งด่วนภายในวัน');
   assert.equal(parsed[0].items.length, 1);
   assert.equal(parsed[0].grandTotal, 192.6);
@@ -124,6 +129,7 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
     validDays: '90',
     paymentTerm: 'เงินสด',
     salesContact: 'ผู้ใช้งานทั่วไป',
+    salesPhone: '089-111-2222',
     note: 'ทดสอบหมายเหตุ',
     includeVat: true,
     grandTotal: 535,
@@ -131,13 +137,44 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
     updatedAt: '2026-12-14T00:00:00.000Z',
   };
   const qRows = quotationsToRows([quote]).map((r) => r.map(String));
+  assert.ok(qRows[0].includes('ผู้ดูแล'));
+  assert.ok(qRows[0].includes('เบอร์โทรผู้ดูแล'));
   const qParsed = rowsToQuotations(qRows);
   assert.equal(qParsed[0].validDays, '90');
   assert.equal(qParsed[0].paymentTerm, 'เงินสด');
   assert.equal(qParsed[0].salesContact, 'ผู้ใช้งานทั่วไป');
+  assert.equal(qParsed[0].salesPhone, '089-111-2222');
   assert.equal(qParsed[0].customerTaxId, '0103534038184');
   assert.equal(qParsed[0].includeVat, true);
   assert.equal(qParsed[0].note, 'ทดสอบหมายเหตุ');
+});
+
+test('usersToRows and rowsToUsers round-trip with เบอร์โทร column and stay backward-compatible', () => {
+  const users: UserAccount[] = [
+    {
+      id: 'u-1',
+      username: 'staff1',
+      password: '123',
+      role: 'Admin',
+      name: 'พนักงานขาย 1',
+      phone: '081-999-8888',
+      status: 'Active',
+    },
+  ];
+  const rows = usersToRows(users);
+  assert.deepEqual(rows[0], ['Username', 'Password', 'Role', 'Name', 'Status', 'เบอร์โทร']);
+  const parsed = rowsToUsers(rows);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].phone, '081-999-8888');
+
+  // Legacy 5-column sheet without เบอร์โทร still parses cleanly
+  const legacyParsed = rowsToUsers([
+    ['Username', 'Password', 'Role', 'Name', 'Status'],
+    ['user1', '123', 'Users', 'สมหญิง', 'Active'],
+  ]);
+  assert.equal(legacyParsed.length, 1);
+  assert.equal(legacyParsed[0].name, 'สมหญิง');
+  assert.equal(legacyParsed[0].phone, '');
 });
 
 test('backordersToRows and rowsToBackorders round-trip with per-item delivery dates', () => {

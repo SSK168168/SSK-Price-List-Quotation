@@ -132,8 +132,17 @@ export function resolveSalesContactForUser(
 ): string {
   if (!user) return '';
   const role = normalizeRoleName(user.role);
-  if (role === 'Super Admin' || role === 'Admin') return '';
+  if (role === 'Super Admin') return '';
   return String(user.name || user.username || '').trim();
+}
+
+export function resolveSalesPhoneForUser(
+  user?: { role?: UserRole | string; phone?: string } | null
+): string {
+  if (!user) return '';
+  const role = normalizeRoleName(user.role);
+  if (role === 'Super Admin') return '';
+  return String(user.phone || '').trim();
 }
 
 export function normalizePaymentTermValue(rawTerm: unknown): string {

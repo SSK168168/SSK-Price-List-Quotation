@@ -27,6 +27,7 @@ export interface QuotationA4SheetProps {
   paymentTerm: string;
   note: string;
   salesContact?: string;
+  salesPhone?: string;
   includeVat: boolean;
   items: QuotationItem[];
   id?: string;
@@ -48,6 +49,7 @@ export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = ({
   paymentTerm,
   note,
   salesContact,
+  salesPhone,
   includeVat,
   items,
   id,
@@ -77,6 +79,7 @@ export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = ({
         ? `${normalizedTerm} วัน หลังวันส่งมอบ`
         : normalizedTerm;
   const trimmedSalesContact = String(salesContact || '').trim();
+  const trimmedSalesPhone = String(salesPhone || '').trim();
 
   const headers = isEn
     ? [
@@ -237,8 +240,14 @@ export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = ({
             </div>
             {trimmedSalesContact && (
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-                <strong>{isEn ? 'Contact Person:' : 'ผู้ติดต่อ :'}</strong>
+                <strong>{isEn ? 'Caretaker :' : 'ผู้ดูแล :'}</strong>
                 <span>{trimmedSalesContact}</span>
+              </div>
+            )}
+            {trimmedSalesPhone && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                <strong>{isEn ? 'Phone :' : 'เบอร์โทร :'}</strong>
+                <span>{trimmedSalesPhone}</span>
               </div>
             )}
           </div>

@@ -387,6 +387,7 @@ class DataStore {
       username: u.username,
       role: u.role,
       name: u.name,
+      phone: String(u.phone || '').trim(),
       status: u.status,
       updatedAt: u.updatedAt,
     }));
@@ -418,6 +419,7 @@ class DataStore {
       username: found.username,
       role: normalizeRoleName(found.role),
       name: found.name,
+      phone: String(found.phone || '').trim(),
       status: found.status,
       updatedAt: found.updatedAt,
     };
@@ -448,6 +450,7 @@ class DataStore {
         username: found.username,
         role: normalizeRoleName(found.role),
         name: found.name,
+        phone: String(found.phone || '').trim(),
         status: found.status,
       },
     };
@@ -813,12 +816,27 @@ class DataStore {
     }
 
     const actorUser = this.getSafeUserByUsername(actorUsername);
-    const resolvedSalesContact =
-      input.salesContact !== undefined
-        ? String(input.salesContact || '').trim()
-        : actorUser && actorUser.role === 'Users'
-          ? String(actorUser.name || actorUser.username || '').trim()
-          : '';
+    const existingQuote = isUpdate ? this.state.quotations[existingIdx] : null;
+    const actorDisplayName =
+      actorUser && actorUser.role !== 'Super Admin'
+        ? String(actorUser.name || actorUser.username || '').trim()
+        : '';
+    const actorPhone =
+      actorUser && actorUser.role !== 'Super Admin'
+        ? String(actorUser.phone || '').trim()
+        : '';
+
+    const resolvedSalesContact = existingQuote
+      ? String(existingQuote.salesContact || '').trim()
+      : actorDisplayName;
+    const resolvedSalesPhone = existingQuote
+      ? String(
+          existingQuote.salesPhone ||
+            (actorDisplayName && resolvedSalesContact === actorDisplayName ? actorPhone : '') ||
+            input.salesPhone ||
+            ''
+        ).trim()
+      : actorPhone;
 
     const rawPaymentTermInput =
       input.paymentTerm !== undefined ? String(input.paymentTerm).trim() : '30';
@@ -845,6 +863,7 @@ class DataStore {
       grandTotal: Math.round((Number(input.grandTotal) || 0) * 100) / 100,
       items,
       ...(resolvedSalesContact ? { salesContact: resolvedSalesContact } : {}),
+      ...(resolvedSalesPhone ? { salesPhone: resolvedSalesPhone } : {}),
       updatedBy: actorUsername,
       updatedAt: new Date().toISOString(),
     };
@@ -1077,6 +1096,7 @@ class DataStore {
       password: password || base?.password || '1234',
       role,
       name,
+      phone: String(input.phone !== undefined ? input.phone : base?.phone || '').trim(),
       status,
       updatedAt: new Date().toISOString(),
     };

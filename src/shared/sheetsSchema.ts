@@ -56,7 +56,8 @@ export const QUOTATION_SHEET_HEADERS = [
   'ยืนราคา(วัน)',
   'เงื่อนไขชำระ',
   'หมายเหตุเอกสาร',
-  'ผู้ติดต่อ',
+  'ผู้ดูแล',
+  'เบอร์โทรผู้ดูแล',
 ] as const;
 
 export const CUSTOMER_SHEET_HEADERS = [
@@ -75,6 +76,7 @@ export const USER_SHEET_HEADERS = [
   'Role',
   'Name',
   'Status',
+  'เบอร์โทร',
 ] as const;
 
 export const BACKORDER_SHEET_HEADERS = [
@@ -391,7 +393,8 @@ type QuotationColumnKey =
   | 'validDays'
   | 'paymentTerm'
   | 'note'
-  | 'salesContact';
+  | 'salesContact'
+  | 'salesPhone';
 
 const QUOTATION_HEADER_ALIASES: Record<QuotationColumnKey, readonly string[]> = {
   quoteNumber: [
@@ -484,6 +487,7 @@ const QUOTATION_HEADER_ALIASES: Record<QuotationColumnKey, readonly string[]> = 
   ],
   note: ['หมายเหตุเอกสาร', 'หมายเหตุใบเสนอราคา', 'หมายเหตุ', 'note', 'remarks'],
   salesContact: [
+    'ผู้ดูแล',
     'ผู้ติดต่อ',
     'ชื่อผู้ติดต่อ',
     'พนักงานขาย',
@@ -491,6 +495,15 @@ const QUOTATION_HEADER_ALIASES: Record<QuotationColumnKey, readonly string[]> = 
     'salescontact',
     'contactperson',
     'salesperson',
+  ],
+  salesPhone: [
+    'เบอร์โทรผู้ดูแล',
+    'เบอร์ผู้ดูแล',
+    'เบอร์โทรผู้ติดต่อ',
+    'เบอร์ผู้ติดต่อ',
+    'salesphone',
+    'sales_phone',
+    'caretakerphone',
   ],
 };
 
@@ -510,6 +523,7 @@ const QUOTATION_COLUMN_ORDER: readonly QuotationColumnKey[] = [
   'paymentTerm',
   'note',
   'salesContact',
+  'salesPhone',
 ];
 
 function normalizeQuotationItemsFromSheet(rawItems: unknown, rowIndex: number): QuotationItem[] {
@@ -614,6 +628,7 @@ export function rowsToQuotations(
 
     const rawPaymentTerm = get('paymentTerm');
     const rawSalesContact = get('salesContact');
+    const rawSalesPhone = get('salesPhone');
     out.push({
       quoteNumber,
       date: get('date'),
@@ -630,6 +645,7 @@ export function rowsToQuotations(
       paymentTerm: normalizePaymentTermValue(rawPaymentTerm !== '' ? rawPaymentTerm : '30'),
       note: get('note'),
       ...(rawSalesContact ? { salesContact: rawSalesContact } : {}),
+      ...(rawSalesPhone ? { salesPhone: rawSalesPhone } : {}),
       updatedAt: nowIso,
     });
   }
@@ -655,11 +671,12 @@ export function quotationsToRows(quotations: QuotationRecord[]): (string | numbe
       q.paymentTerm,
       q.note || '',
       q.salesContact || '',
+      q.salesPhone || '',
     ]),
   ];
 }
 
-type UserColumnKey = 'username' | 'password' | 'role' | 'name' | 'status';
+type UserColumnKey = 'username' | 'password' | 'role' | 'name' | 'status' | 'phone';
 
 const USER_HEADER_ALIASES: Record<UserColumnKey, readonly string[]> = {
   username: [
@@ -675,6 +692,7 @@ const USER_HEADER_ALIASES: Record<UserColumnKey, readonly string[]> = {
   role: ['role', 'สิทธิ์', 'สิทธิ์ (Role)', 'ตำแหน่ง', 'บทบาท'],
   name: ['name', 'fullname', 'ชื่อ-นามสกุล', 'ชื่อ-สกุล', 'ชื่อ'],
   status: ['status', 'สถานะ', 'active'],
+  phone: ['เบอร์โทร', 'เบอร์โทรศัพท์', 'โทร', 'เบอร์ติดต่อ', 'phone', 'tel', 'telephone', 'mobile'],
 };
 
 const USER_COLUMN_ORDER: readonly UserColumnKey[] = [
@@ -683,6 +701,7 @@ const USER_COLUMN_ORDER: readonly UserColumnKey[] = [
   'role',
   'name',
   'status',
+  'phone',
 ];
 
 function parseUserStatusCell(raw: string): 'Active' | 'Inactive' {
@@ -729,12 +748,14 @@ export function rowsToUsers(
     const prev = byUsername.get(username.toLowerCase());
     const rawPwd = get('password');
     const rawName = get('name');
+    const rawPhone = get('phone');
     out.push({
       id: prev?.id || `user-row-${i + 1}`,
       username,
       password: rawPwd || prev?.password || '1234',
       role: normalizeRoleName(get('role')),
       name: rawName || prev?.name || username,
+      phone: rawPhone,
       status: parseUserStatusCell(get('status')),
       updatedAt: nowIso,
     });
@@ -751,6 +772,7 @@ export function usersToRows(users: UserAccount[]): string[][] {
       u.role,
       u.name,
       u.status,
+      u.phone || '',
     ]),
   ];
 }

@@ -20,6 +20,7 @@ export interface UserAccount {
   password?: string;
   role: UserRole;
   name: string;
+  phone?: string;
   status: UserStatus;
   updatedAt?: string;
 }
@@ -84,6 +85,7 @@ export interface QuotationRecord {
   grandTotal: number;
   items: QuotationItem[];
   salesContact?: string;
+  salesPhone?: string;
   updatedBy?: string;
   updatedAt: string;
 }

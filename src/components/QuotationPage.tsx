@@ -71,6 +71,7 @@ export interface QuotationDraft {
   validDays: string;
   paymentTerm: string;
   salesContact?: string;
+  salesPhone?: string;
   note: string;
   includeVat: boolean;
   items: QuotationItem[];
@@ -1150,21 +1151,44 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             </div>
           </div>
 
-          {(userRole === 'Users' || Boolean(draft.salesContact?.trim())) && (
-            <div>
-              <label
-                htmlFor="qt-sales-contact"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
-              >
-                {t('ผู้ติดต่อ :', 'Contact Person :')}
-              </label>
-              <input
-                id="qt-sales-contact"
-                type="text"
-                readOnly
-                value={draft.salesContact || ''}
-                className="w-full min-h-[42px] bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm font-semibold text-slate-900 dark:text-slate-100"
-              />
+          {(userRole === 'Users' ||
+            userRole === 'Admin' ||
+            Boolean(draft.salesContact?.trim()) ||
+            Boolean(draft.salesPhone?.trim())) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="qt-sales-contact"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  {t('ผู้ดูแล :', 'Caretaker :')}
+                </label>
+                <input
+                  id="qt-sales-contact"
+                  type="text"
+                  readOnly
+                  aria-readonly="true"
+                  value={draft.salesContact || ''}
+                  className="w-full min-h-[42px] bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm font-semibold text-slate-900 dark:text-slate-100 cursor-not-allowed select-text"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="qt-sales-phone"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  {t('เบอร์โทร :', 'Phone :')}
+                </label>
+                <input
+                  id="qt-sales-phone"
+                  type="text"
+                  readOnly
+                  aria-readonly="true"
+                  value={draft.salesPhone || ''}
+                  placeholder="-"
+                  className="w-full min-h-[42px] bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums cursor-not-allowed select-text"
+                />
+              </div>
             </div>
           )}
 
@@ -1966,6 +1990,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             validDays={draft.validDays}
             paymentTerm={draft.paymentTerm}
             salesContact={draft.salesContact}
+            salesPhone={draft.salesPhone}
             note={draft.note}
             includeVat={draft.includeVat}
             items={draft.items}
@@ -2315,6 +2340,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                     validDays={draft.validDays}
                     paymentTerm={draft.paymentTerm}
                     salesContact={draft.salesContact}
+                    salesPhone={draft.salesPhone}
                     note={draft.note}
                     includeVat={draft.includeVat}
                     items={draft.items}

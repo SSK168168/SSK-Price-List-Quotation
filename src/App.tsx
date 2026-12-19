@@ -138,6 +138,7 @@ import {
   normalizePaymentTermValue,
   normalizeValidDaysValue,
   resolveSalesContactForUser,
+  resolveSalesPhoneForUser,
 } from './shared/quotationMath';
 import { upsertQuotationList } from './shared/pwaHelpers';
 import {
@@ -168,7 +169,8 @@ syncRemoteGasUrlFromWindowSearch();
 function createBlankDraft(
   quoteNumber = '',
   lang: Language = 'th',
-  salesContact = ''
+  salesContact = '',
+  salesPhone = ''
 ): QuotationDraft {
   const today = new Date().toLocaleDateString(getLocale(lang), {
     year: 'numeric',
@@ -187,6 +189,7 @@ function createBlankDraft(
     validDays: '30',
     paymentTerm: '30',
     salesContact,
+    salesPhone,
     note: '',
     includeVat: false,
     items: [],
@@ -285,7 +288,12 @@ export default function App() {
 
   const [isEditingQuotation, setIsEditingQuotation] = useState(false);
   const [draft, setDraft] = useState<QuotationDraft>(() =>
-    createBlankDraft('', lang, resolveSalesContactForUser(user))
+    createBlankDraft(
+      '',
+      lang,
+      resolveSalesContactForUser(user),
+      resolveSalesPhoneForUser(user)
+    )
   );
   const [isEditingBackorder, setIsEditingBackorder] = useState(false);
   const [backorderDraft, setBackorderDraft] = useState<BackorderDraft>(() =>
@@ -650,14 +658,18 @@ export default function App() {
         if (
           snap.currentUser.role !== user.role ||
           snap.currentUser.name !== user.name ||
+          (snap.currentUser.phone || '') !== (user.phone || '') ||
           snap.currentUser.status !== user.status
         ) {
           const updatedUser: UserAccount = { ...user, ...snap.currentUser };
           setUser(updatedUser);
           if (!isEditingQuotationRef.current) {
             const nextContact = resolveSalesContactForUser(updatedUser);
+            const nextPhone = resolveSalesPhoneForUser(updatedUser);
             setDraft((prev) =>
-              prev.salesContact === nextContact ? prev : { ...prev, salesContact: nextContact }
+              prev.salesContact === nextContact && (prev.salesPhone || '') === nextPhone
+                ? prev
+                : { ...prev, salesContact: nextContact, salesPhone: nextPhone }
             );
           }
           try {
@@ -975,13 +987,20 @@ export default function App() {
               );
               return;
             }
-            if (selfUpdated.role !== user.role || selfUpdated.name !== user.name) {
+            if (
+              selfUpdated.role !== user.role ||
+              selfUpdated.name !== user.name ||
+              (selfUpdated.phone || '') !== (user.phone || '')
+            ) {
               const updatedUser: UserAccount = { ...user, ...selfUpdated };
               setUser(updatedUser);
               if (!isEditingQuotationRef.current) {
                 const nextContact = resolveSalesContactForUser(updatedUser);
+                const nextPhone = resolveSalesPhoneForUser(updatedUser);
                 setDraft((prev) =>
-                  prev.salesContact === nextContact ? prev : { ...prev, salesContact: nextContact }
+                  prev.salesContact === nextContact && (prev.salesPhone || '') === nextPhone
+                    ? prev
+                    : { ...prev, salesContact: nextContact, salesPhone: nextPhone }
                 );
               }
               if (!canViewBackorderRecords(selfUpdated.role)) {
@@ -1700,6 +1719,7 @@ export default function App() {
       setDraft((prev) => ({
         ...prev,
         salesContact: resolveSalesContactForUser(loggedInUser),
+        salesPhone: resolveSalesPhoneForUser(loggedInUser),
       }));
     }
     try {
@@ -2013,7 +2033,14 @@ export default function App() {
         const nextNum =
           res.nextQuoteNumber ||
           getNextQuoteNumber(nextQuotations.map((q) => q.quoteNumber));
-        setDraft(createBlankDraft(nextNum, lang, resolveSalesContactForUser(user)));
+        setDraft(
+          createBlankDraft(
+            nextNum,
+            lang,
+            resolveSalesContactForUser(user),
+            resolveSalesPhoneForUser(user)
+          )
+        );
         showAlert(
           t('บันทึกสำเร็จ', 'Saved'),
           t(
@@ -2053,7 +2080,14 @@ export default function App() {
       setDraft((prev) => ({ ...prev, items: [] }));
     } else {
       const nextNum = getNextQuoteNumber(quotations.map((q) => q.quoteNumber));
-      setDraft(createBlankDraft(nextNum, lang, resolveSalesContactForUser(user)));
+      setDraft(
+        createBlankDraft(
+          nextNum,
+          lang,
+          resolveSalesContactForUser(user),
+          resolveSalesPhoneForUser(user)
+        )
+      );
     }
 
     pushUndoToast({
@@ -2075,13 +2109,26 @@ export default function App() {
       () => {
         setIsEditingQuotation(false);
         const nextNum = getNextQuoteNumber(quotations.map((q) => q.quoteNumber));
-        setDraft(createBlankDraft(nextNum, lang, resolveSalesContactForUser(user)));
+        setDraft(
+          createBlankDraft(
+            nextNum,
+            lang,
+            resolveSalesContactForUser(user),
+            resolveSalesPhoneForUser(user)
+          )
+        );
       }
     );
   };
 
   const handleEditQuotationFromHistory = (record: QuotationRecord) => {
     setIsEditingQuotation(true);
+    const savedContact = String(record.salesContact || '').trim();
+    const savedPhone = String(record.salesPhone || '').trim();
+    const fallbackPhone =
+      !savedPhone && savedContact && savedContact === resolveSalesContactForUser(user)
+        ? resolveSalesPhoneForUser(user)
+        : '';
     setDraft({
       quoteNumber: record.quoteNumber,
       date: record.date,
@@ -2093,7 +2140,8 @@ export default function App() {
       customerShipping: record.customerShipping,
       validDays: normalizeValidDaysValue(record.validDays || '30'),
       paymentTerm: normalizePaymentTermValue(record.paymentTerm),
-      salesContact: String(record.salesContact || '').trim(),
+      salesContact: savedContact,
+      salesPhone: savedPhone || fallbackPhone,
       note: record.note || '',
       includeVat: Boolean(record.includeVat),
       items: JSON.parse(JSON.stringify(record.items || [])),
@@ -2135,7 +2183,8 @@ export default function App() {
                   ).map((q) => q.quoteNumber)
                 ),
                 lang,
-                resolveSalesContactForUser(user)
+                resolveSalesContactForUser(user),
+                resolveSalesPhoneForUser(user)
               )
             );
           }
@@ -2268,7 +2317,12 @@ export default function App() {
   const handleStartQuoteForCustomer = (customer: Customer) => {
     setIsEditingQuotation(false);
     const nextNum = getNextQuoteNumber(quotations.map((q) => q.quoteNumber));
-    const blank = createBlankDraft(nextNum, lang, resolveSalesContactForUser(user));
+    const blank = createBlankDraft(
+      nextNum,
+      lang,
+      resolveSalesContactForUser(user),
+      resolveSalesPhoneForUser(user)
+    );
     setDraft({
       ...blank,
       customerId: customer.code,
