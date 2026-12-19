@@ -99,7 +99,7 @@ export const GuidePage: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-5 md:space-y-0 md:flex md:flex-col md:gap-5 md:flex-1 md:min-h-0">
+    <div className="flex flex-col gap-3 sm:gap-5 flex-1 min-w-0 min-h-0 overflow-hidden">
       <div className="shrink-0">
         <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
           {t('คู่มือการใช้งานและตัวอย่างเอกสาร', 'User Guide & Live Document Sample')}
@@ -112,7 +112,7 @@ export const GuidePage: React.FC = () => {
         </p>
       </div>
 
-      <div className="space-y-5 md:flex-1 md:min-h-0 md:overflow-y-auto md:pr-1">
+      <div className="space-y-5 flex-1 min-h-0 overflow-y-auto scroll-touch pr-1 pb-4">
         {/* 4 Steps */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {stepCards.map((card) => (

@@ -46,7 +46,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const totalBackorders = backorders.length;
 
   return (
-    <div className="space-y-6 md:space-y-8 animate-data-reveal pb-8 w-full max-w-full overflow-x-hidden">
+    <div className="flex-1 min-h-0 overflow-y-auto scroll-touch space-y-6 md:space-y-8 animate-data-reveal pb-6 pr-0.5 w-full max-w-full overflow-x-hidden">
       {/* Section 1: KPI Summary Cards (Fully responsive: 1 col on mobile, 3 cols on tablet/PC) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Card 1: Total Products */}

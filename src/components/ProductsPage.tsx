@@ -211,14 +211,14 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   );
 
   return (
-    <div className="space-y-4 md:space-y-0 md:flex md:flex-col md:gap-4 md:flex-1 md:min-h-0">
+    <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden">
       {/* Page Action Header */}
-      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
+      <div className="shrink-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
             {t('รายการสินค้า', 'Product Catalog')}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-[11px] sm:text-sm text-slate-500 dark:text-slate-400">
             {t(
               `ทั้งหมด ${products.length.toLocaleString('en-US')} รายการ`,
               `${products.length.toLocaleString('en-US')} items total`
@@ -226,16 +226,16 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
           {selectedProductIds.size > 0 && !isEditingQuotation && (
             <button
               type="button"
               onClick={onOpenQuotationPage}
-              className="min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center px-4 py-2 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white transition-colors"
+              className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white transition-colors whitespace-nowrap"
             >
               {t(
-                `ไปหน้าใบเสนอราคา (${selectedProductIds.size})`,
-                `Go to Quotation (${selectedProductIds.size})`
+                `เสนอราคา (${selectedProductIds.size})`,
+                `Quote (${selectedProductIds.size})`
               )}
             </button>
           )}
@@ -243,9 +243,9 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
             <button
               type="button"
               onClick={openAddForm}
-              className="min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors"
+              className="min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               <span>{t('เพิ่มสินค้า', 'Add Product')}</span>
             </button>
           )}
@@ -273,17 +273,17 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
       )}
 
       {/* Search & Filter */}
-      <div className="shrink-0 bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-          <div className="lg:col-span-6">
+      <div className="shrink-0 bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 sm:p-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 sm:gap-3">
+          <div className="lg:col-span-6 min-w-0">
             <label
               htmlFor="product-search-input"
-              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5"
+              className="hidden sm:block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
             >
               {t('ค้นหาสินค้า', 'Search Products')}
             </label>
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 id="product-search-input"
@@ -314,15 +314,15 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                   'พิมพ์รหัสสินค้า, ชื่อสินค้า หรือหมายเหตุ...',
                   'Search by product code, name, or remarks...'
                 )}
-                className="w-full min-h-[44px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-10 pr-4 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-[#16325C] dark:focus:border-sky-500"
+                className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-9 pr-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-[#16325C] dark:focus:border-sky-500"
               />
             </div>
           </div>
 
-          <div className="lg:col-span-6">
+          <div className="lg:col-span-6 min-w-0">
             <label
               htmlFor="product-category-select"
-              className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5"
+              className="hidden sm:block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
             >
               {t('ประเภทสินค้า', 'Category')}
             </label>
@@ -333,7 +333,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                 setCategoryFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full min-h-[44px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-3.5 pr-8 py-2 text-base sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#16325C] dark:focus:border-sky-500"
+              className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-3 pr-8 py-1.5 text-base sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#16325C] dark:focus:border-sky-500"
             >
               <option value="">
                 {t('ทุกประเภทสินค้า', 'All Categories')} ({products.length.toLocaleString('en-US')})
@@ -349,9 +349,9 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
       </div>
 
       {/* Product Table (Desktop & Tablet) / Card List (Mobile) */}
-      <div className="md:flex-1 md:min-h-[260px] md:flex md:flex-col bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         {pageItems.length === 0 ? (
-          <div className="py-16 text-center px-4 space-y-3">
+          <div className="flex-1 flex flex-col items-center justify-center py-12 text-center px-4 space-y-3">
             <PackageOpen className="w-10 h-10 text-slate-300 dark:text-slate-700 mx-auto" />
             <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
               {t('ไม่พบรายการสินค้าที่ตรงกับเงื่อนไข', 'No matching products found')}
@@ -360,7 +360,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
         ) : (
           <>
             {/* Desktop / Tablet Table */}
-            <div className="hidden md:block flex-1 min-h-0 overflow-auto">
+            <div className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">
@@ -425,14 +425,18 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                             searchInputRef.current?.focus();
                           }
                         }}
-                        className={`transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400 ${
+                        onClick={() => setDetailProduct(p)}
+                        className={`cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60 focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400 ${
                           isSelected ? 'bg-amber-50/70 dark:bg-amber-950/25' : ''
                         }`}
                       >
                         <td className="p-3 text-center">
                           <button
                             type="button"
-                            onClick={() => onToggleSelect(p, !isSelected)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleSelect(p, !isSelected);
+                            }}
                             aria-label={t(
                               `เลือก ${p.name} เข้าใบเสนอราคา`,
                               `Select ${p.name} for quotation`
@@ -474,7 +478,10 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => setDetailProduct(p)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDetailProduct(p);
+                              }}
                               aria-label={t(`ดูรายละเอียด ${p.name}`, `View ${p.name} details`)}
                               className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
                             >
@@ -484,7 +491,10 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => openEditForm(p)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditForm(p);
+                                  }}
                                   aria-label={t(`แก้ไข ${p.name}`, `Edit ${p.name}`)}
                                   className="p-2 rounded-lg text-[#16325C] dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                                 >
@@ -492,7 +502,10 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => onDeleteProduct(p)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDeleteProduct(p);
+                                  }}
                                   aria-label={t(`ลบ ${p.name}`, `Delete ${p.name}`)}
                                   className="p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60"
                                 >
@@ -509,8 +522,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
               </table>
             </div>
 
-            {/* Mobile Cards */}
-            <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800">
+            {/* Mobile Cards (swipe-to-reveal actions only; tap card to open details) */}
+            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-slate-200 dark:divide-slate-800">
               {pageItems.map((p) => {
                 const isSelected = !isEditingQuotation && selectedProductIds.has(p.id);
                 return (
@@ -542,7 +555,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                     ]}
                   >
                     <div
-                      className={`p-3.5 transition-colors ${
+                      onClick={() => setDetailProduct(p)}
+                      className={`cursor-pointer p-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50 ${
                         isSelected
                           ? 'bg-amber-50/70 dark:bg-amber-950/25'
                           : 'bg-white dark:bg-[#111A29]'
@@ -551,12 +565,15 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                       <div className="flex items-start gap-2.5">
                         <button
                           type="button"
-                          onClick={() => onToggleSelect(p, !isSelected)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleSelect(p, !isSelected);
+                          }}
                           aria-label={t(
                             `เลือก ${p.name} เข้าใบเสนอราคา`,
                             `Select ${p.name} for quotation`
                           )}
-                          className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-amber-600 dark:text-amber-400 shrink-0 active:scale-[0.94] transition-transform"
+                          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-amber-600 dark:text-amber-400 shrink-0 active:scale-[0.94] transition-transform"
                         >
                           {isSelected ? (
                             <CheckSquare className="w-5 h-5 animate-pop-check" />
@@ -570,7 +587,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                             <span className="font-mono-nums text-xs font-bold text-[#16325C] dark:text-sky-400">
                               {p.code}
                             </span>
-                            <span className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                            <span className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums shrink-0">
                               {formatPrice(p.price)} ฿
                             </span>
                           </div>
@@ -595,33 +612,6 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                               {t('หมายเหตุ:', 'Remarks:')} {p.note}
                             </p>
                           )}
-                          <div className="flex items-center gap-2 mt-3">
-                            <button
-                              type="button"
-                              onClick={() => setDetailProduct(p)}
-                              className="flex-1 min-h-[42px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-                            >
-                              {t('รายละเอียด', 'Details')}
-                            </button>
-                            {canManage && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => openEditForm(p)}
-                                  className="flex-1 min-h-[42px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-[#16325C] dark:text-sky-300"
-                                >
-                                  {t('แก้ไข', 'Edit')}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onDeleteProduct(p)}
-                                  className="min-h-[42px] min-w-[56px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-medium bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300"
-                                >
-                                  {t('ลบ', 'Delete')}
-                                </button>
-                              </>
-                            )}
-                          </div>
                         </div>
                       </div>
                     </div>
@@ -633,7 +623,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
         )}
 
         {/* Pagination */}
-        <div className="shrink-0 px-4 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+        <div className="shrink-0 px-3 sm:px-4 py-2 sm:py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-1.5 sm:gap-2 text-xs text-slate-600 dark:text-slate-400">
           <span className="tabular-nums">
             {t('แสดง', 'Showing')}{' '}
             {filteredProducts.length === 0

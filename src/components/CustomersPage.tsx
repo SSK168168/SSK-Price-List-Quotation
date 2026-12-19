@@ -42,6 +42,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   });
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
+  const [detailCustomer, setDetailCustomer] = useState<Customer | null>(null);
   const [saving, setSaving] = useState(false);
 
   const [code, setCode] = useState('');
@@ -75,18 +76,19 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   }, [sortedCustomers, deferredSearchQuery]);
 
   useEffect(() => {
-    if (!formOpen) return;
+    if (!formOpen && !detailCustomer) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isImeComposingEvent(e)) return;
       if (document.querySelector('[aria-labelledby="dialog-title"]')) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        setFormOpen(false);
+        if (formOpen) setFormOpen(false);
+        else setDetailCustomer(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [formOpen]);
+  }, [formOpen, detailCustomer]);
 
   const focusRow = (index: number) => {
     const target = rowRefs.current[index];
@@ -142,13 +144,13 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   };
 
   return (
-    <div className="space-y-4 md:space-y-0 md:flex md:flex-col md:gap-4 md:flex-1 md:min-h-0">
-      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
+    <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden">
+      <div className="shrink-0 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
             {t('ฐานข้อมูลลูกค้า', 'Customer Directory')}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-[11px] sm:text-sm text-slate-500 dark:text-slate-400">
             {t(
               `ทั้งหมด ${customers.length} รายชื่อ`,
               `${customers.length} customers`
@@ -158,17 +160,17 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
         <button
           type="button"
           onClick={openAdd}
-          className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors"
+          className="shrink-0 min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors whitespace-nowrap"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-4 h-4 shrink-0" />
           <span>{t('เพิ่มลูกค้า', 'Add Customer')}</span>
         </button>
       </div>
 
       {/* Search */}
-      <div className="shrink-0 bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+      <div className="shrink-0 bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 sm:p-4">
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             ref={searchInputRef}
             type="text"
@@ -191,15 +193,15 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
               'ค้นหารหัสลูกค้า, ชื่อร้าน, เบอร์โทร หรือเลขผู้เสียภาษี...',
               'Search by customer code, company name, phone, or tax ID...'
             )}
-            className="w-full min-h-[44px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-10 pr-4 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400"
+            className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-9 pr-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400"
           />
         </div>
       </div>
 
       {/* List */}
-      <div className="md:flex-1 md:min-h-[260px] md:flex md:flex-col bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="py-16 text-center space-y-2">
+          <div className="flex-1 flex flex-col items-center justify-center py-12 text-center space-y-2">
             <Users className="w-9 h-9 text-slate-300 dark:text-slate-700 mx-auto" />
             <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
               {t('ไม่พบข้อมูลลูกค้า', 'No customers found')}
@@ -207,7 +209,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
           </div>
         ) : (
           <>
-            <div className="hidden md:block flex-1 min-h-0 overflow-auto">
+            <div className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">
@@ -240,13 +242,14 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                           else focusRow(rowIdx - 1);
                         } else if (e.key === 'Enter') {
                           e.preventDefault();
-                          openEdit(c);
+                          setDetailCustomer(c);
                         } else if (e.key === 'Escape') {
                           e.preventDefault();
                           searchInputRef.current?.focus();
                         }
                       }}
-                      className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400"
+                      onClick={() => setDetailCustomer(c)}
+                      className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400"
                     >
                       <td className="p-3.5 font-mono-nums text-xs font-bold text-[#16325C] dark:text-sky-400 whitespace-nowrap">
                         {c.code}
@@ -275,7 +278,10 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => onStartQuoteForCustomer(c)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onStartQuoteForCustomer(c);
+                            }}
                             aria-label={t(`สร้างใบเสนอราคาให้ ${c.name}`, `Create quotation for ${c.name}`)}
                             className="p-2 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60"
                           >
@@ -283,7 +289,10 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => openEdit(c)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEdit(c);
+                            }}
                             aria-label={t(`แก้ไขลูกค้า ${c.name}`, `Edit customer ${c.name}`)}
                             className="p-2 rounded-lg text-[#16325C] dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                           >
@@ -292,7 +301,10 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                           {canDelete && (
                             <button
                               type="button"
-                              onClick={() => onDeleteCustomer(c)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeleteCustomer(c);
+                              }}
                               aria-label={t(`ลบลูกค้า ${c.name}`, `Delete customer ${c.name}`)}
                               className="p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60"
                             >
@@ -307,7 +319,8 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
               </table>
             </div>
 
-            <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800">
+            {/* Mobile Cards (swipe-to-reveal actions only; tap card to open details) */}
+            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-slate-200 dark:divide-slate-800">
               {filtered.map((c) => (
                 <SwipeableRow
                   key={c.id}
@@ -336,48 +349,26 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                       : []),
                   ]}
                 >
-                  <div className="p-4 space-y-2 bg-white dark:bg-[#111A29]">
+                  <div
+                    onClick={() => setDetailCustomer(c)}
+                    className="cursor-pointer p-3.5 space-y-1.5 bg-white dark:bg-[#111A29] hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono-nums text-xs font-bold text-[#16325C] dark:text-sky-400">
                         {c.code}
                       </span>
-                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 shrink-0">
                         {getPaymentTermLabel(c.paymentTerm, lang)}
                       </span>
                     </div>
                     <div className="text-sm font-bold text-slate-900 dark:text-slate-100 break-words">
                       {c.name}
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 break-words">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 break-words">
                       {c.address || '-'}
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums break-words">
-                      {t('โทร:', 'Tel:')} {c.phone || '-'} · {t('ขนส่ง:', 'Ship:')} {c.shipping || '-'}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 pt-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onStartQuoteForCustomer(c)}
-                        className="flex-1 min-w-[130px] min-h-[42px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
-                      >
-                        {t('สร้างใบเสนอราคา', 'Create Quotation')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(c)}
-                        className="min-h-[42px] min-w-[68px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-[#16325C] dark:text-sky-300"
-                      >
-                        {t('แก้ไข', 'Edit')}
-                      </button>
-                      {canDelete && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteCustomer(c)}
-                          className="min-h-[42px] min-w-[56px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-medium bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300"
-                        >
-                          {t('ลบ', 'Delete')}
-                        </button>
-                      )}
+                      {t('โทร:', 'Tel:')} {c.phone || '-'}
                     </div>
                   </div>
                 </SwipeableRow>
@@ -386,6 +377,125 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
           </>
         )}
       </div>
+
+      {/* Customer Detail Modal */}
+      {detailCustomer && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-3"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('รายละเอียดลูกค้า', 'Customer Details')}
+          onClick={() => setDetailCustomer(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] animate-modal-enter"
+          >
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-mono-nums text-xs font-bold text-[#16325C] dark:text-sky-400">
+                  {detailCustomer.code || '-'}
+                </div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {detailCustomer.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailCustomer(null)}
+                aria-label={t('ปิดรายละเอียดลูกค้า', 'Close customer details')}
+                className="min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 sm:p-5 space-y-3 overflow-y-auto scroll-touch text-sm">
+              <div>
+                <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                  {t('ที่อยู่', 'Address')}
+                </div>
+                <div className="text-slate-900 dark:text-slate-100 break-words">
+                  {detailCustomer.address || '-'}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                    {t('เบอร์โทรศัพท์', 'Phone')}
+                  </div>
+                  <div className="font-medium tabular-nums text-slate-900 dark:text-slate-100">
+                    {detailCustomer.phone || '-'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                    {t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')}
+                  </div>
+                  <div className="font-mono-nums font-medium text-slate-900 dark:text-slate-100">
+                    {detailCustomer.taxId || '-'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                    {t('การขนส่ง', 'Shipping Method')}
+                  </div>
+                  <div className="font-medium text-slate-900 dark:text-slate-100">
+                    {detailCustomer.shipping || '-'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                    {t('เงื่อนไขชำระ', 'Payment Terms')}
+                  </div>
+                  <div className="font-medium text-slate-900 dark:text-slate-100">
+                    {getPaymentTermLabel(detailCustomer.paymentTerm, lang)}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2 safe-bottom">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = detailCustomer;
+                  setDetailCustomer(null);
+                  onStartQuoteForCustomer(target);
+                }}
+                className="flex-1 min-w-[130px] min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                <FilePlus2 className="w-4 h-4" />
+                <span>{t('สร้างใบเสนอราคา', 'Create Quotation')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = detailCustomer;
+                  setDetailCustomer(null);
+                  openEdit(target);
+                }}
+                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>{t('แก้ไข', 'Edit')}</span>
+              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailCustomer;
+                    setDetailCustomer(null);
+                    onDeleteCustomer(target);
+                  }}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{t('ลบ', 'Delete')}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Form Modal */}
       {formOpen && (

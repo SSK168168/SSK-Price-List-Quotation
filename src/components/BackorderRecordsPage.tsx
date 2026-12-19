@@ -135,9 +135,9 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
   };
 
   return (
-    <div className="space-y-4 md:space-y-0 md:flex md:flex-col md:gap-4 md:flex-1 md:min-h-0">
+    <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden">
       {/* Header & Controls */}
-      <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3">
         <div>
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
             {t('ข้อมูลค้างส่ง', 'Saved Backorders')}
@@ -201,7 +201,13 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
       </div>
 
       {/* Content Area */}
-      <div className="md:flex-1 md:min-h-0 md:overflow-y-auto md:pr-1">
+      <div
+        className={
+          viewMode === 'table' && sortedRows.length > 0
+            ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
+            : 'flex-1 min-h-0 overflow-y-auto scroll-touch pr-0.5 sm:pr-1 pb-4'
+        }
+      >
         {sortedRows.length === 0 ? (
           <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl py-16 text-center px-6 space-y-3">
             <Calendar className="w-10 h-10 text-slate-300 dark:text-slate-700 mx-auto" />
@@ -223,12 +229,12 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
           </div>
         ) : viewMode === 'table' ? (
           /* FORMAT 1: Table View (sorted closest to real today on top) */
-          <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             {/* Desktop Table */}
-            <div className="hidden lg:block overflow-x-auto">
+            <div className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 font-bold text-slate-700 dark:text-slate-300">
+                <thead className="sticky top-0 z-10">
+                  <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 font-bold text-slate-700 dark:text-slate-300">
                     <th className="p-3 whitespace-nowrap">{t('วันที่', 'Date')}</th>
                     <th className="p-3 whitespace-nowrap">{t('เลขที่ PO', 'PO No.')}</th>
                     <th className="p-3 whitespace-nowrap">{t('รหัสลูกค้า', 'Cust ID')}</th>
@@ -247,7 +253,12 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                   {sortedRows.map((row: FlattenedBackorderRow) => (
                     <tr
                       key={row.rowKey}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 align-top"
+                      onClick={() => {
+                        if (!readOnly) onEditBackorder(row.record);
+                      }}
+                      className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/40 align-top ${
+                        !readOnly ? 'cursor-pointer' : ''
+                      }`}
                     >
                       <td className="p-3 whitespace-nowrap space-y-1">
                         <div className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
@@ -296,7 +307,10 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => onEditBackorder(row.record)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onEditBackorder(row.record);
+                              }}
                               aria-label={t(`แก้ไข ${row.customerName}`, `Edit ${row.customerName}`)}
                               title={t('แก้ไขรายการ', 'Edit')}
                               className="p-1.5 rounded-lg text-[#16325C] dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/50"
@@ -305,7 +319,10 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onDeleteBackorder(row.record)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeleteBackorder(row.record);
+                              }}
                               aria-label={t(`ลบ ${row.customerName}`, `Delete ${row.customerName}`)}
                               title={t('ลบรายการ', 'Delete')}
                               className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
@@ -321,8 +338,8 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
               </table>
             </div>
 
-            {/* Mobile/Tablet List inside Table View */}
-            <div className="lg:hidden divide-y divide-slate-200 dark:divide-slate-800">
+            {/* Mobile List inside Table View */}
+            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-slate-200 dark:divide-slate-800">
               {sortedRows.map((row) => (
                 <SwipeableRow
                   key={row.rowKey}
@@ -345,7 +362,14 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                         ]
                   }
                 >
-                  <div className="p-4 space-y-2 bg-white dark:bg-[#111A29]">
+                  <div
+                    onClick={() => {
+                      if (!readOnly) onEditBackorder(row.record);
+                    }}
+                    className={`p-3.5 space-y-2 bg-white dark:bg-[#111A29] ${
+                      !readOnly ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50' : ''
+                    }`}
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -379,7 +403,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                         {row.item.qty} {row.item.unit}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                       <span className="truncate">
                         {row.customerShipping ? `${t('ขนส่ง:', 'Ship:')} ${row.customerShipping}` : ''}
                         {row.note ? ` · ${t('หมายเหตุ:', 'Note:')} ${row.note}` : ''}
@@ -388,14 +412,20 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => onEditBackorder(row.record)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEditBackorder(row.record);
+                            }}
                             className="min-h-[36px] px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[#16325C] dark:text-sky-300 font-semibold"
                           >
                             {t('แก้ไข', 'Edit')}
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteBackorder(row.record)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteBackorder(row.record);
+                            }}
                             className="min-h-[36px] px-3 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 font-semibold"
                           >
                             {t('ลบ', 'Delete')}

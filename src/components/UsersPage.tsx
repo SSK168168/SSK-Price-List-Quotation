@@ -127,7 +127,10 @@ export const UsersPage: React.FC<UsersPageProps> = ({
           role="switch"
           aria-checked={isActive}
           disabled={isSelf || isBusy}
-          onClick={() => toggleStatus(u)}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleStatus(u);
+          }}
           aria-label={t(
             `สลับสถานะผู้ใช้ ${u.username} (ปัจจุบัน ${u.status})`,
             `Toggle ${u.username} status (currently ${u.status})`
@@ -167,13 +170,13 @@ export const UsersPage: React.FC<UsersPageProps> = ({
   };
 
   return (
-    <div className="space-y-4 md:space-y-0 md:flex md:flex-col md:gap-4 md:flex-1 md:min-h-0">
-      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
+    <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden">
+      <div className="shrink-0 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
             {t('จัดการผู้ใช้งานระบบ', 'User Management')}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-[11px] sm:text-sm text-slate-500 dark:text-slate-400 truncate">
             {t(
               `ทั้งหมด ${users.length} บัญชี · เฉพาะ Super Admin`,
               `${users.length} accounts · Super Admin only`
@@ -183,14 +186,14 @@ export const UsersPage: React.FC<UsersPageProps> = ({
         <button
           type="button"
           onClick={openAdd}
-          className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors"
+          className="shrink-0 min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors whitespace-nowrap"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-4 h-4 shrink-0" />
           <span>{t('เพิ่มผู้ใช้งาน', 'Add User')}</span>
         </button>
       </div>
 
-      <div className="md:flex-1 md:min-h-[240px] md:flex md:flex-col bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         {users.length === 0 ? (
           <div className="py-16 text-center space-y-2">
             <UserCog className="w-9 h-9 text-slate-300 dark:text-slate-700 mx-auto" />
@@ -200,7 +203,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
           </div>
         ) : (
           <>
-            <div className="hidden md:block flex-1 min-h-0 overflow-auto">
+            <div className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">
@@ -236,7 +239,8 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                             openEdit(u);
                           }
                         }}
-                        className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400"
+                        onClick={() => openEdit(u)}
+                        className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400"
                       >
                         <td className="p-3.5 font-mono-nums font-bold text-slate-900 dark:text-slate-100">
                           {u.username}
@@ -254,7 +258,10 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => openEdit(u)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEdit(u);
+                              }}
                               aria-label={t(`แก้ไขผู้ใช้ ${u.username}`, `Edit user ${u.username}`)}
                               className="p-2 rounded-lg text-[#16325C] dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                             >
@@ -263,7 +270,10 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                             {!isSelf && (
                               <button
                                 type="button"
-                                onClick={() => onDeleteUser(u)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onDeleteUser(u);
+                                }}
                                 aria-label={t(`ลบผู้ใช้ ${u.username}`, `Delete user ${u.username}`)}
                                 className="p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60"
                               >
@@ -279,7 +289,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
               </table>
             </div>
 
-            <div className="md:hidden divide-y divide-slate-200 dark:divide-slate-800">
+            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-slate-200 dark:divide-slate-800">
               {users.map((u) => {
                 const isSelf =
                   u.username.toLowerCase() === currentUsername.toLowerCase();
@@ -305,7 +315,10 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                         : []),
                     ]}
                   >
-                    <div className="p-4 space-y-2 bg-white dark:bg-[#111A29]">
+                    <div
+                      onClick={() => openEdit(u)}
+                      className="cursor-pointer p-3.5 space-y-2 bg-white dark:bg-[#111A29] hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono-nums font-bold text-sm text-slate-900 dark:text-slate-100">
                           {u.username}
@@ -318,19 +331,25 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                           {u.role}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 pt-1.5">
+                      <div className="flex items-center gap-2 pt-1">
                         <button
                           type="button"
-                          onClick={() => openEdit(u)}
-                          className="flex-1 min-h-[42px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-[#16325C] dark:text-sky-300"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEdit(u);
+                          }}
+                          className="flex-1 min-h-[40px] inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-[#16325C] dark:text-sky-300"
                         >
                           {t('แก้ไข', 'Edit')}
                         </button>
                         {!isSelf && (
                           <button
                             type="button"
-                            onClick={() => onDeleteUser(u)}
-                            className="min-h-[42px] min-w-[64px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-medium bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteUser(u);
+                            }}
+                            className="min-h-[40px] min-w-[64px] inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300"
                           >
                             {t('ลบ', 'Delete')}
                           </button>

@@ -2579,7 +2579,7 @@ export default function App() {
           <PageLoadingSkeleton activePage={activePage} />
         ) : (
           <Suspense fallback={<PageLoadingSkeleton activePage={activePage} />}>
-            <div className="animate-data-reveal md:flex md:flex-col md:flex-1 md:min-h-0 print:block">
+            <div className="animate-data-reveal flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden print:block print:overflow-visible">
               {activePage === 'home' && (
                 <HomePage
                   products={products}

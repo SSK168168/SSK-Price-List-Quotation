@@ -708,9 +708,9 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   };
 
   return (
-    <div className="space-y-4 md:space-y-0 md:flex md:flex-col md:gap-4 md:flex-1 md:min-h-0 print:block print:space-y-0">
+    <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden print:block print:space-y-0 print:overflow-visible">
       {/* Top Toolbar */}
-      <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3 print:hidden">
+      <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3 print:hidden">
         <div>
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100">
             {isEditingMode
@@ -775,7 +775,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       </div>
 
       {/* Scrollable Quotation Editor Content */}
-      <div className="space-y-4 md:flex-1 md:min-h-0 md:overflow-y-auto md:pr-1 print:hidden">
+      <div className="space-y-4 flex-1 min-h-0 overflow-y-auto scroll-touch pr-0.5 sm:pr-1 pb-4 print:hidden">
       {/* Edit Mode Lock Banner */}
       {isEditingMode && (
         <div className="bg-slate-100 dark:bg-[#111A29] border border-slate-300 dark:border-slate-700 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-800 dark:text-slate-200 print:hidden">
