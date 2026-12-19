@@ -125,6 +125,7 @@ export function resolveDevicePopupState(params: {
 export interface ActorNameSource {
   username?: string | null;
   name?: string | null;
+  role?: string | null;
 }
 
 export function resolveNotificationActorName(
@@ -178,6 +179,68 @@ export function formatNotificationMessageWithActorName(
     }
   }
 
+  return msg;
+}
+
+export function deleteNotificationOptimistic(
+  notifications: readonly RealtimeNotification[],
+  notificationId: string
+): RealtimeNotification[] {
+  const targetId = String(notificationId ?? '').trim();
+  if (!targetId) return [...notifications];
+  return notifications.filter((n) => n.id !== targetId);
+}
+
+export function isSuperAdminNotificationActor(
+  actor: string | null | undefined,
+  users: readonly ActorNameSource[] = [],
+  onlineUsers: readonly ActorNameSource[] = [],
+  currentUser?: ActorNameSource | null
+): boolean {
+  const raw = String(actor ?? '').trim();
+  if (!raw) return false;
+  const needle = raw.toLowerCase();
+
+  const pools: Array<readonly ActorNameSource[]> = [
+    users,
+    onlineUsers,
+    currentUser ? [currentUser] : [],
+  ];
+
+  for (const pool of pools) {
+    for (const candidate of pool) {
+      const u = String(candidate?.username ?? '').trim().toLowerCase();
+      const n = String(candidate?.name ?? '').trim().toLowerCase();
+      const role = String(candidate?.role ?? '').trim().toLowerCase();
+      if ((u && u === needle) || (n && n === needle)) {
+        return role === 'super admin';
+      }
+    }
+  }
+
+  return false;
+}
+
+export function stripLeadingActorFromMessage(
+  message: string | null | undefined,
+  rawActor: string | null | undefined,
+  resolvedActorName?: string | null | undefined
+): string {
+  const msg = String(message ?? '').trim();
+  if (!msg) return '';
+  const candidates = [String(resolvedActorName ?? '').trim(), String(rawActor ?? '').trim()]
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+
+  for (const label of candidates) {
+    if (msg.toLowerCase().startsWith(label.toLowerCase())) {
+      const rest = msg.slice(label.length);
+      if (!rest) return '';
+      if (/^[\s:：,\-·]/.test(rest)) {
+        return rest.replace(/^[\s:：,\-·]+/, '').trim();
+      }
+    }
+  }
   return msg;
 }
 
@@ -275,26 +338,38 @@ export function formatGasSheetChangeSummary(params: {
     }
   }
 
-  const label = [first.code, first.name].filter(Boolean).join(' - ') || first.id;
-  const extra = params.records.length > 1 ? ` (และอีก ${params.records.length - 1} รายการ)` : '';
+  const displayName = String(first.name || first.code || first.id).trim();
+  const extra =
+    params.records.length > 1 ? ` (และอีก ${params.records.length - 1} รายการ)` : '';
 
   if (createdCount > 0 && createdCount === params.records.length) {
     return {
       action: 'created',
       title: 'เพิ่มสินค้าใหม่จาก Google Sheets',
-      message: `${label} (ราคา ${fmtPrice(first.price)} บาท)${extra}`,
+      message: `${displayName} (ราคา ${fmtPrice(first.price)} บาท)${extra}`,
       targetId: first.id,
     };
   }
   if (priceChangedCount > 0) {
-    const detail =
-      sampleOldPrice !== null && sampleNewPrice !== null
-        ? ` (${fmtPrice(sampleOldPrice)} → ${fmtPrice(sampleNewPrice)} บาท)`
-        : '';
+    const newPriceVal = sampleNewPrice !== null ? sampleNewPrice : first.price;
+    const priceDetail =
+      sampleOldPrice !== null
+        ? ` · ราคาใหม่ ${fmtPrice(newPriceVal)} บาท (เดิม ${fmtPrice(sampleOldPrice)} บาท)`
+        : ` · ราคาใหม่ ${fmtPrice(newPriceVal)} บาท`;
+    const priceChangedName =
+      sampleNewPrice !== null
+        ? String(
+            params.records.find(
+              (r) =>
+                params.existingById[r.id]?.price === sampleOldPrice &&
+                Math.abs(r.price - sampleNewPrice) < 0.0001
+            )?.name || displayName
+          ).trim()
+        : displayName;
     return {
       action: 'updated',
       title: 'แก้ไขราคาสินค้าใน Google Sheets',
-      message: `${label}${detail}${extra}`,
+      message: `${priceChangedName}${priceDetail}${extra}`,
       targetId: first.id,
     };
   }
@@ -302,14 +377,14 @@ export function formatGasSheetChangeSummary(params: {
     return {
       action: 'created',
       title: 'เพิ่มสินค้าใหม่จาก Google Sheets',
-      message: `${label} (ราคา ${fmtPrice(first.price)} บาท)${extra}`,
+      message: `${displayName} (ราคา ${fmtPrice(first.price)} บาท)${extra}`,
       targetId: first.id,
     };
   }
   return {
     action: 'updated',
     title: 'อัปเดตสินค้าใน Google Sheets',
-    message: `${label}${extra}`,
+    message: `${displayName}${extra}`,
     targetId: first.id,
   };
 }

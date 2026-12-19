@@ -602,6 +602,17 @@ export async function markNotificationReadRequest(
   );
 }
 
+export async function deleteNotificationRequest(
+  notificationId: string,
+  username: string
+) {
+  return apiFetch<{ success: boolean; notifications: RealtimeNotification[] }>(
+    `/api/notifications/${encodeURIComponent(notificationId)}`,
+    { method: 'DELETE' },
+    username
+  );
+}
+
 export async function clearNotificationsRequest(username: string) {
   return apiFetch<{ success: boolean; notifications: RealtimeNotification[] }>(
     '/api/notifications',

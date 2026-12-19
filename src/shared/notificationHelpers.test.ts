@@ -2,14 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeUnreadCount,
+  deleteNotificationOptimistic,
   extractNewUnreadNotifications,
   formatDocumentTitleWithBadge,
   formatGasSheetChangeSummary,
   formatNotificationMessageWithActorName,
+  isSuperAdminNotificationActor,
   markNotificationsReadOptimistic,
   resolveDevicePopupState,
   resolveNotificationActorName,
   shouldSkipDuplicatePgAlert,
+  stripLeadingActorFromMessage,
   syncAppBadgeSafe,
 } from './notificationHelpers';
 import type { RealtimeNotification } from './types';
@@ -209,7 +212,7 @@ test('formatGasSheetChangeSummary formats new products, price diffs, single-cell
   });
   assert.equal(created.action, 'created');
   assert.equal(created.title, 'เพิ่มสินค้าใหม่จาก Google Sheets');
-  assert.equal(created.message, 'P1 - ท่อ PVC (ราคา 120.00 บาท)');
+  assert.equal(created.message, 'ท่อ PVC (ราคา 120.00 บาท)');
   assert.equal(created.targetId, 'P1');
 
   const priceDiff = formatGasSheetChangeSummary({
@@ -218,7 +221,7 @@ test('formatGasSheetChangeSummary formats new products, price diffs, single-cell
   });
   assert.equal(priceDiff.action, 'updated');
   assert.equal(priceDiff.title, 'แก้ไขราคาสินค้าใน Google Sheets');
-  assert.equal(priceDiff.message, 'P1 - ท่อ PVC (120.00 → 150.00 บาท)');
+  assert.equal(priceDiff.message, 'ท่อ PVC · ราคาใหม่ 150.00 บาท (เดิม 120.00 บาท)');
 
   const singleCell = formatGasSheetChangeSummary({
     records: [{ id: 'P2', code: 'P2', name: 'วาล์วน้ำ', price: 95 }],
@@ -227,7 +230,7 @@ test('formatGasSheetChangeSummary formats new products, price diffs, single-cell
   });
   assert.equal(singleCell.action, 'updated');
   assert.equal(singleCell.title, 'แก้ไขราคาสินค้าใน Google Sheets');
-  assert.equal(singleCell.message, 'P2 - วาล์วน้ำ (80.00 → 95.00 บาท)');
+  assert.equal(singleCell.message, 'วาล์วน้ำ · ราคาใหม่ 95.00 บาท (เดิม 80.00 บาท)');
 
   const multiRow = formatGasSheetChangeSummary({
     records: [
@@ -239,7 +242,43 @@ test('formatGasSheetChangeSummary formats new products, price diffs, single-cell
   });
   assert.equal(multiRow.action, 'updated');
   assert.equal(multiRow.title, 'แก้ไขราคาสินค้าใน Google Sheets');
-  assert.equal(multiRow.message, 'P1 - ท่อ PVC (10.00 → 15.00 บาท) (และอีก 2 รายการ)');
+  assert.equal(multiRow.message, 'ข้อต่อ · ราคาใหม่ 15.00 บาท (เดิม 10.00 บาท) (และอีก 2 รายการ)');
+});
+
+test('deleteNotificationOptimistic removes only the requested item', () => {
+  const list = [makeNotif('n1'), makeNotif('n2'), makeNotif('n3')];
+  const next = deleteNotificationOptimistic(list, 'n2');
+  assert.deepEqual(
+    next.map((n) => n.id),
+    ['n1', 'n3']
+  );
+  assert.equal(list.length, 3);
+});
+
+test('isSuperAdminNotificationActor matches Super Admin only and stripLeadingActorFromMessage cleans prefix', () => {
+  const users = [
+    { username: 'root', name: 'สมศักดิ์ ผู้ดูแลสูงสุด', role: 'Super Admin' },
+    { username: 'admin1', name: 'สุดา ใจดี', role: 'Admin' },
+    { username: 'staff1', name: 'วิชัย ขายเก่ง', role: 'Users' },
+  ];
+  assert.equal(isSuperAdminNotificationActor('ROOT', users), true);
+  assert.equal(isSuperAdminNotificationActor('สมศักดิ์ ผู้ดูแลสูงสุด', users), true);
+  assert.equal(isSuperAdminNotificationActor('admin1', users), false);
+  assert.equal(isSuperAdminNotificationActor('staff1', users), false);
+  assert.equal(isSuperAdminNotificationActor('Google Sheets', users), false);
+
+  assert.equal(
+    stripLeadingActorFromMessage('สมศักดิ์ ผู้ดูแลสูงสุด แก้ไขสินค้า ท่อ PVC', 'root', 'สมศักดิ์ ผู้ดูแลสูงสุด'),
+    'แก้ไขสินค้า ท่อ PVC'
+  );
+  assert.equal(
+    stripLeadingActorFromMessage('root: อัปเดตใบเสนอราคา QT-1', 'root', 'สมศักดิ์ ผู้ดูแลสูงสุด'),
+    'อัปเดตใบเสนอราคา QT-1'
+  );
+  assert.equal(
+    stripLeadingActorFromMessage('ท่อ PVC · ราคาใหม่ 150.00 บาท', 'Google Sheets', 'Google Sheets'),
+    'ท่อ PVC · ราคาใหม่ 150.00 บาท'
+  );
 });
 
 

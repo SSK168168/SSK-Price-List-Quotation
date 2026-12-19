@@ -134,6 +134,7 @@ export interface SupabaseServerListenerHandle {
 export function startSupabaseRealtimeListener(options: {
   config?: ServerSupabaseConfig | null;
   onAlert: (notification: RealtimeNotification) => Promise<void> | void;
+  lookupPreviousPrice?: (idOrCode: string) => number | null;
 }): SupabaseServerListenerHandle {
   const config = options.config !== undefined ? options.config : resolveServerSupabaseConfig();
   const seenIds = new Set<string>();
@@ -296,7 +297,10 @@ export function startSupabaseRealtimeListener(options: {
       if (eventName === 'postgres_changes' && msgTopic === topic) {
         const change = normalizePhoenixPostgresChange(outerPayload);
         if (!change) return;
-        const notif = buildRealtimeNotificationFromDbChange(change);
+        const rowId = String(change.new?.id ?? change.new?.code ?? change.old?.id ?? '').trim();
+        const previousPrice =
+          rowId && options.lookupPreviousPrice ? options.lookupPreviousPrice(rowId) : null;
+        const notif = buildRealtimeNotificationFromDbChange(change, { previousPrice });
         if (!notif) return;
         if (shouldSkipDuplicatePgAlert(recentBroadcastTargets, notif.targetId)) {
           return;

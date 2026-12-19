@@ -795,6 +795,15 @@ function gasApiDispatch(request) {
         onlineUsers: touchPresence_(actor, clientId)
       };
     }
+    if (method === 'DELETE' && path.indexOf('/api/notifications/') === 0) {
+      var delNotifId = decodeURIComponent(path.slice('/api/notifications/'.length));
+      return {
+        success: true,
+        status: 200,
+        notifications: deleteSingleNotification_(delNotifId),
+        onlineUsers: touchPresence_(actor, clientId)
+      };
+    }
     if (method === 'DELETE' && path === '/api/notifications') {
       if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
         return errRes_(403, 'ไม่มีสิทธิ์ล้างการแจ้งเตือน');
@@ -3000,6 +3009,18 @@ function markSingleNotificationRead_(username, notificationId) {
   return saveNotifications_(list);
 }
 
+function deleteSingleNotification_(notificationId) {
+  var targetId = String(notificationId || '').trim();
+  var list = getNotifications_();
+  if (!targetId) return list;
+  var next = [];
+  for (var i = 0; i < list.length; i++) {
+    if (list[i] && list[i].id === targetId) continue;
+    next.push(list[i]);
+  }
+  return saveNotifications_(next);
+}
+
 function writeSheetMatrix_(sheet, matrix) {
   if (!matrix || matrix.length === 0) return;
   sheet.clearContents();
@@ -4862,26 +4883,42 @@ function summarizeGasEditedProducts_(records, existingById, e) {
     }
   }
 
-  var label = (first.code ? first.code + ' - ' : '') + first.name;
+  var displayName = String(first.name || first.code || first.id || '').trim();
   var extra = records.length > 1 ? ' (และอีก ' + (records.length - 1) + ' รายการ)' : '';
 
   if (createdCount > 0 && createdCount === records.length) {
     return {
       action: 'created',
       title: 'เพิ่มสินค้าใหม่จาก Google Sheets',
-      message: label + ' (ราคา ' + formatGasPrice_(first.price) + ' บาท)' + extra,
+      message: displayName + ' (ราคา ' + formatGasPrice_(first.price) + ' บาท)' + extra,
       targetId: first.id
     };
   }
   if (priceChangedCount > 0) {
+    var targetName = displayName;
+    var finalNewPrice = sampleNewPrice !== null ? sampleNewPrice : first.price;
+    if (sampleOldPrice !== null && sampleNewPrice !== null) {
+      for (var pIdx = 0; pIdx < records.length; pIdx++) {
+        var rItem = records[pIdx];
+        var exItem = existingById ? existingById[rItem.id] : null;
+        if (
+          exItem &&
+          Math.abs(Number(exItem.price) - sampleOldPrice) < 0.0001 &&
+          Math.abs(rItem.price - sampleNewPrice) < 0.0001
+        ) {
+          targetName = String(rItem.name || rItem.code || rItem.id || displayName).trim();
+          break;
+        }
+      }
+    }
     var priceDetail =
-      sampleOldPrice !== null && sampleNewPrice !== null
-        ? ' (' + formatGasPrice_(sampleOldPrice) + ' → ' + formatGasPrice_(sampleNewPrice) + ' บาท)'
-        : '';
+      sampleOldPrice !== null
+        ? ' · ราคาใหม่ ' + formatGasPrice_(finalNewPrice) + ' บาท (เดิม ' + formatGasPrice_(sampleOldPrice) + ' บาท)'
+        : ' · ราคาใหม่ ' + formatGasPrice_(finalNewPrice) + ' บาท';
     return {
       action: 'updated',
       title: 'แก้ไขราคาสินค้าใน Google Sheets',
-      message: label + priceDetail + extra,
+      message: targetName + priceDetail + extra,
       targetId: first.id
     };
   }
@@ -4889,14 +4926,14 @@ function summarizeGasEditedProducts_(records, existingById, e) {
     return {
       action: 'created',
       title: 'เพิ่มสินค้าใหม่จาก Google Sheets',
-      message: label + ' (ราคา ' + formatGasPrice_(first.price) + ' บาท)' + extra,
+      message: displayName + ' (ราคา ' + formatGasPrice_(first.price) + ' บาท)' + extra,
       targetId: first.id
     };
   }
   return {
     action: 'updated',
     title: 'อัปเดตสินค้าใน Google Sheets',
-    message: label + extra,
+    message: displayName + extra,
     targetId: first.id
   };
 }

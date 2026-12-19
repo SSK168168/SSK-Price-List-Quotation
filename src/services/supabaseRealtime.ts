@@ -236,8 +236,22 @@ export function buildRealtimeNotificationFromBroadcast(
   };
 }
 
+function parseOptionalPrice(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const num = Number(String(raw).replace(/,/g, '').trim());
+  return Number.isFinite(num) ? num : null;
+}
+
+function formatThaiBahtPrice(val: number): string {
+  return val.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
 export function buildRealtimeNotificationFromDbChange(
-  payload: SupabaseDbChangePayload
+  payload: SupabaseDbChangePayload,
+  options?: { previousPrice?: number | null }
 ): RealtimeNotification | null {
   const eventType = String(payload.eventType ?? '').toUpperCase();
   const record = eventType === 'DELETE' ? payload.old : payload.new;
@@ -251,14 +265,24 @@ export function buildRealtimeNotificationFromDbChange(
   const updatedBy = String(record.updated_by ?? 'Supabase').trim() || 'Supabase';
   const updatedAt = String(record.updated_at ?? new Date().toISOString());
   const label = [code, name].filter(Boolean).join(' - ') || id;
+  const displayName = name || code || id;
+  const newPrice = parseOptionalPrice(record.price);
+  const oldPrice =
+    options?.previousPrice !== undefined && options?.previousPrice !== null
+      ? options.previousPrice
+      : parseOptionalPrice(payload.old?.price);
+  const isFromSheets = updatedBy.toLowerCase() === 'google sheets';
 
   if (eventType === 'INSERT') {
     return {
       id: `pg-ins-${id}-${updatedAt}`,
       category: 'product',
       action: 'created',
-      title: 'เพิ่มสินค้าใหม่',
-      message: label,
+      title: isFromSheets ? 'เพิ่มสินค้าใหม่จาก Google Sheets' : 'เพิ่มสินค้าใหม่',
+      message:
+        newPrice !== null
+          ? `${displayName} (ราคา ${formatThaiBahtPrice(newPrice)} บาท)`
+          : label,
       actor: updatedBy,
       targetId: id,
       createdAt: updatedAt,
@@ -270,20 +294,42 @@ export function buildRealtimeNotificationFromDbChange(
       id: `pg-del-${id}-${updatedAt}`,
       category: 'product',
       action: 'deleted',
-      title: 'ลบรายการสินค้า',
-      message: label,
+      title: isFromSheets ? 'ลบสินค้าใน Google Sheets' : 'ลบรายการสินค้า',
+      message: displayName,
       actor: updatedBy,
       targetId: id,
       createdAt: updatedAt,
       readBy: [],
     };
   }
+
+  if (
+    newPrice !== null &&
+    oldPrice !== null &&
+    Math.abs(newPrice - oldPrice) > 0.0001
+  ) {
+    return {
+      id: `pg-upd-${id}-${updatedAt}`,
+      category: 'product',
+      action: 'updated',
+      title: isFromSheets ? 'แก้ไขราคาสินค้าใน Google Sheets' : 'แก้ไขราคาสินค้า',
+      message: `${displayName} · ราคาใหม่ ${formatThaiBahtPrice(newPrice)} บาท (เดิม ${formatThaiBahtPrice(oldPrice)} บาท)`,
+      actor: updatedBy,
+      targetId: id,
+      createdAt: updatedAt,
+      readBy: [],
+    };
+  }
+
   return {
     id: `pg-upd-${id}-${updatedAt}`,
     category: 'product',
     action: 'updated',
-    title: 'อัปเดตสินค้า',
-    message: label,
+    title: isFromSheets ? 'อัปเดตสินค้าใน Google Sheets' : 'อัปเดตสินค้า',
+    message:
+      newPrice !== null && isFromSheets
+        ? `${displayName} (ราคา ${formatThaiBahtPrice(newPrice)} บาท)`
+        : label,
     actor: updatedBy,
     targetId: id,
     createdAt: updatedAt,

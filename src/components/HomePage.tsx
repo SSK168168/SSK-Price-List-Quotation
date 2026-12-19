@@ -18,7 +18,9 @@ import { buildCategoryCards } from '../shared/categoryRules';
 import { getCategoryVisualTheme } from '../shared/categoryVisuals';
 import {
   formatNotificationMessageWithActorName,
+  isSuperAdminNotificationActor,
   resolveNotificationActorName,
+  stripLeadingActorFromMessage,
   type ActorNameSource,
 } from '../shared/notificationHelpers';
 import { formatNotificationTimestamp } from '../shared/syncDisplay';
@@ -254,17 +256,26 @@ export const HomePage: React.FC<HomePageProps> = ({
                 const isRead = currentUserKey
                   ? item.readBy.some((r) => r.trim().toLowerCase() === currentUserKey)
                   : true;
+                const hideSuperAdminActor = isSuperAdminNotificationActor(
+                  item.actor,
+                  users,
+                  onlineUsers,
+                  currentUser
+                );
                 const actorDisplayName = resolveNotificationActorName(
                   item.actor,
                   users,
                   onlineUsers,
                   currentUser
                 );
-                const displayMessage = formatNotificationMessageWithActorName(
+                const resolvedMessage = formatNotificationMessageWithActorName(
                   item.message,
                   item.actor,
                   actorDisplayName
                 );
+                const displayMessage = hideSuperAdminActor
+                  ? stripLeadingActorFromMessage(resolvedMessage, item.actor, actorDisplayName)
+                  : resolvedMessage;
 
                 return (
                   <button
@@ -294,10 +305,14 @@ export const HomePage: React.FC<HomePageProps> = ({
                         {displayMessage}
                       </p>
                       <div className="flex items-center gap-1.5 text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums truncate">
-                        <span className="truncate font-medium text-slate-500 dark:text-slate-400">
-                          {actorDisplayName}
-                        </span>
-                        <span aria-hidden="true">·</span>
+                        {!hideSuperAdminActor && (
+                          <>
+                            <span className="truncate font-medium text-slate-500 dark:text-slate-400">
+                              {actorDisplayName}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        )}
                         <span className="shrink-0">
                           {formatNotificationTimestamp(item.createdAt, lang, false)}
                         </span>

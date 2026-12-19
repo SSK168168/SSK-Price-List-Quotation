@@ -550,6 +550,17 @@ class DataStore {
     return [...this.state.notifications];
   }
 
+  public deleteNotification(notificationId: string): RealtimeNotification[] {
+    const targetId = String(notificationId || '').trim();
+    if (!targetId) return [...this.state.notifications];
+    const next = this.state.notifications.filter((n) => n.id !== targetId);
+    if (next.length !== this.state.notifications.length) {
+      this.state.notifications = next;
+      this.persist();
+    }
+    return [...this.state.notifications];
+  }
+
   public clearNotifications(): RealtimeNotification[] {
     this.state.notifications = [];
     this.persist();

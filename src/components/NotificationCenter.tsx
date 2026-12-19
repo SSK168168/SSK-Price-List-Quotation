@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Bell,
@@ -108,6 +108,211 @@ export const NotificationToasts: React.FC<NotificationToastProps> = ({
   );
 };
 
+interface SwipeableNotificationRowProps {
+  id: string;
+  title: string;
+  message: string;
+  actorDisplayName: string;
+  timestampLabel: string;
+  isRead: boolean;
+  readLabel: string;
+  newLabel: string;
+  byLabel: string;
+  deleteLabel: string;
+  onMarkOneRead: (id: string) => void;
+  onDeleteOne?: (id: string) => void;
+}
+
+const SWIPE_DELETE_THRESHOLD_PX = 88;
+
+const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
+  id,
+  title,
+  message,
+  actorDisplayName,
+  timestampLabel,
+  isRead,
+  readLabel,
+  newLabel,
+  byLabel,
+  deleteLabel,
+  onMarkOneRead,
+  onDeleteOne,
+}) => {
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const startXRef = useRef<number | null>(null);
+  const startYRef = useRef<number | null>(null);
+  const lockingAxisRef = useRef<'none' | 'horizontal' | 'vertical'>('none');
+  const didSwipeRef = useRef(false);
+  const [dragX, setDragX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const canSwipeDelete = Boolean(onDeleteOne);
+
+  const triggerDelete = () => {
+    if (!onDeleteOne || isDeleting) return;
+    setIsDeleting(true);
+    setDragX(rowRef.current?.offsetWidth || 320);
+    window.setTimeout(() => {
+      onDeleteOne(id);
+    }, 180);
+  };
+
+  const resetSwipe = () => {
+    startXRef.current = null;
+    startYRef.current = null;
+    lockingAxisRef.current = 'none';
+    setIsDragging(false);
+    setDragX(0);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!canSwipeDelete || isDeleting || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    startXRef.current = touch.clientX;
+    startYRef.current = touch.clientY;
+    lockingAxisRef.current = 'none';
+    didSwipeRef.current = false;
+    setIsDragging(true);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (
+      !canSwipeDelete ||
+      isDeleting ||
+      startXRef.current === null ||
+      startYRef.current === null ||
+      e.touches.length !== 1
+    ) {
+      return;
+    }
+    const touch = e.touches[0];
+    const dx = touch.clientX - startXRef.current;
+    const dy = touch.clientY - startYRef.current;
+
+    if (lockingAxisRef.current === 'none') {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        lockingAxisRef.current = 'horizontal';
+      } else {
+        lockingAxisRef.current = 'vertical';
+        setIsDragging(false);
+        setDragX(0);
+        return;
+      }
+    }
+
+    if (lockingAxisRef.current !== 'horizontal') return;
+    didSwipeRef.current = true;
+    const clamped = Math.max(0, Math.min(dx, (rowRef.current?.offsetWidth || 360) * 0.78));
+    setDragX(clamped);
+  };
+
+  const handleTouchEnd = () => {
+    if (!canSwipeDelete || isDeleting) return;
+    const width = rowRef.current?.offsetWidth || 320;
+    const threshold = Math.min(SWIPE_DELETE_THRESHOLD_PX, width * 0.3);
+    if (lockingAxisRef.current === 'horizontal' && dragX >= threshold) {
+      triggerDelete();
+      return;
+    }
+    resetSwipe();
+  };
+
+  const handleCardClick = () => {
+    if (didSwipeRef.current || isDeleting) {
+      didSwipeRef.current = false;
+      return;
+    }
+    onMarkOneRead(id);
+  };
+
+  return (
+    <div
+      ref={rowRef}
+      className={`relative overflow-hidden transition-[max-height,opacity] duration-200 ${
+        isDeleting ? 'opacity-0 max-h-0' : 'opacity-100 max-h-60'
+      }`}
+    >
+      {/* Left reveal backdrop shown while swiping right */}
+      {canSwipeDelete && (
+        <div
+          aria-hidden="true"
+          className={`absolute inset-0 bg-rose-500 text-white flex items-center pl-4 gap-2 transition-opacity ${
+            dragX > 6 ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          <Trash2 className="w-4 h-4 shrink-0" />
+          <span className="text-xs font-bold">{deleteLabel}</span>
+        </div>
+      )}
+
+      <div
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={resetSwipe}
+        style={{
+          transform: dragX > 0 ? `translateX(${dragX}px)` : undefined,
+          touchAction: 'pan-y',
+        }}
+        className={`relative flex items-start gap-2 px-4 py-3.5 group ${
+          isDragging ? 'transition-none' : 'transition-transform duration-200 ease-out'
+        } ${
+          isRead
+            ? 'bg-white dark:bg-[#111A29]'
+            : 'bg-sky-50/70 dark:bg-sky-950/25'
+        } hover:bg-slate-50 dark:hover:bg-slate-800/40`}
+      >
+        <button
+          type="button"
+          onClick={handleCardClick}
+          className="flex-1 min-w-0 text-left cursor-pointer"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+              {title}
+            </span>
+            <span
+              className={`text-[11px] font-semibold shrink-0 ${
+                isRead
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-[#16325C] dark:text-sky-400'
+              }`}
+            >
+              {isRead ? readLabel : newLabel}
+            </span>
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed break-words">
+            {message}
+          </p>
+          <div className="flex items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500 mt-1.5 tabular-nums">
+            <span className="truncate">{byLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span className="shrink-0">{timestampLabel}</span>
+          </div>
+        </button>
+
+        {canSwipeDelete && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              triggerDelete();
+            }}
+            aria-label={deleteLabel}
+            title={deleteLabel}
+            className="shrink-0 mt-0.5 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
 interface NotificationDrawerProps {
   open: boolean;
   onClose: () => void;
@@ -122,6 +327,7 @@ interface NotificationDrawerProps {
   pushSubscriptionState?: 'idle' | 'connecting' | 'subscribed' | 'unavailable' | 'unsupported';
   onMarkOneRead: (id: string) => void;
   onMarkAllRead: () => void;
+  onDeleteOne?: (id: string) => void;
   onClearAll: () => void;
 }
 
@@ -139,6 +345,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   pushSubscriptionState,
   onMarkOneRead,
   onMarkAllRead,
+  onDeleteOne,
   onClearAll,
 }) => {
   const { lang, t } = useLanguage();
@@ -373,6 +580,11 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             <CheckCheck className="w-4 h-4" />
             <span>{t('ทำเครื่องหมายอ่านแล้วทั้งหมด', 'Mark all as read')}</span>
           </button>
+          {onDeleteOne && notifications.length > 0 && (
+            <span className="text-[11px] text-slate-400 dark:text-slate-500 lg:hidden">
+              {t('ปัดขวาเพื่อลบรายการ', 'Swipe right to delete')}
+            </span>
+          )}
           {canClear && notifications.length > 0 && (
             <button
               type="button"
@@ -409,41 +621,21 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 actorDisplayName
               );
               return (
-                <button
+                <SwipeableNotificationRow
                   key={n.id}
-                  type="button"
-                  onClick={() => onMarkOneRead(n.id)}
-                  className={`w-full text-left px-4 py-3.5 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
-                    isRead
-                      ? 'bg-white dark:bg-[#111A29]'
-                      : 'bg-sky-50/70 dark:bg-sky-950/25'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                      {n.title}
-                    </span>
-                    <span
-                      className={`text-[11px] font-semibold shrink-0 ${
-                        isRead
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-[#16325C] dark:text-sky-400'
-                      }`}
-                    >
-                      {isRead ? t('อ่านแล้ว', 'Read') : t('ใหม่', 'New')}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-                    {displayMessage}
-                  </p>
-                  <div className="flex items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500 mt-1.5 tabular-nums">
-                    <span>{t(`โดย ${actorDisplayName}`, `By ${actorDisplayName}`)}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {formatNotificationTimestamp(n.createdAt, lang, true)}
-                    </span>
-                  </div>
-                </button>
+                  id={n.id}
+                  title={n.title}
+                  message={displayMessage}
+                  actorDisplayName={actorDisplayName}
+                  timestampLabel={formatNotificationTimestamp(n.createdAt, lang, true)}
+                  isRead={isRead}
+                  readLabel={t('อ่านแล้ว', 'Read')}
+                  newLabel={t('ใหม่', 'New')}
+                  byLabel={t(`โดย ${actorDisplayName}`, `By ${actorDisplayName}`)}
+                  deleteLabel={t('ลบรายการ', 'Delete')}
+                  onMarkOneRead={onMarkOneRead}
+                  onDeleteOne={onDeleteOne}
+                />
               );
             })
           )}

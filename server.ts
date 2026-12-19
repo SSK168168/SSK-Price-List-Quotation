@@ -169,6 +169,16 @@ async function startServer() {
   }
 
   const supabaseListener = startSupabaseRealtimeListener({
+    lookupPreviousPrice: (idOrCode) => {
+      const needle = String(idOrCode || '').trim();
+      if (!needle) return null;
+      const found = store
+        .getSnapshot()
+        .products.find((p) => p.id === needle || p.code === needle);
+      return found && typeof found.price === 'number' && Number.isFinite(found.price)
+        ? found.price
+        : null;
+    },
     onAlert: async (notif) => {
       await processExternalGoogleSheetsAlert({
         id: notif.id,
@@ -583,6 +593,26 @@ async function startServer() {
     const notifications = store.markNotificationRead(req.params.id, actor.username);
     pushService.syncUserUnreadState(actor.username, {
       readNotificationId: req.params.id,
+      unreadCount: computeUnreadCount(notifications, actor.username),
+    });
+    broadcast({ type: 'notifications:updated', payload: notifications });
+    res.json({ success: true, notifications });
+  });
+
+  app.delete('/api/notifications/:id', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const targetId = String(req.params.id || '').trim();
+    if (!targetId) {
+      res.status(400).json({ success: false, message: 'ไม่พบรหัสรายการแจ้งเตือน' });
+      return;
+    }
+    const notifications = store.deleteNotification(targetId);
+    pushService.syncUserUnreadState(actor.username, {
+      readNotificationId: targetId,
       unreadCount: computeUnreadCount(notifications, actor.username),
     });
     broadcast({ type: 'notifications:updated', payload: notifications });

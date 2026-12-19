@@ -85,6 +85,39 @@ test('buildRealtimeNotificationFromDbChange handles INSERT, UPDATE, and DELETE e
   assert.equal(ins.action, 'created');
   assert.equal(ins.message, 'A-100 - น็อตสกรู');
 
+  const insWithPrice = buildRealtimeNotificationFromDbChange({
+    eventType: 'INSERT',
+    new: {
+      id: '101',
+      code: 'A-101',
+      name: 'ประแจปากตาย',
+      price: 185,
+      updated_by: 'Google Sheets',
+      updated_at: '2026-12-18T11:02:00Z',
+    },
+  });
+  assert.ok(insWithPrice);
+  assert.equal(insWithPrice.title, 'เพิ่มสินค้าใหม่จาก Google Sheets');
+  assert.equal(insWithPrice.message, 'ประแจปากตาย (ราคา 185.00 บาท)');
+
+  const updPrice = buildRealtimeNotificationFromDbChange(
+    {
+      eventType: 'UPDATE',
+      new: {
+        id: '101',
+        code: 'A-101',
+        name: 'ประแจปากตาย',
+        price: 210,
+        updated_by: 'Google Sheets',
+        updated_at: '2026-12-18T11:04:00Z',
+      },
+    },
+    { previousPrice: 185 }
+  );
+  assert.ok(updPrice);
+  assert.equal(updPrice.title, 'แก้ไขราคาสินค้าใน Google Sheets');
+  assert.equal(updPrice.message, 'ประแจปากตาย · ราคาใหม่ 210.00 บาท (เดิม 185.00 บาท)');
+
   const del = buildRealtimeNotificationFromDbChange({
     eventType: 'DELETE',
     old: { id: '100', code: 'A-100', name: 'น็อตสกรู', updated_by: 'Admin', updated_at: '2026-12-18T11:05:00Z' },

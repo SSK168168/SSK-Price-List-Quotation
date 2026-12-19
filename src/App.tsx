@@ -49,6 +49,7 @@ import {
   createProductRequest,
   deleteBackorderRequest,
   deleteCustomerRequest,
+  deleteNotificationRequest,
   deleteProductRequest,
   deleteQuotationRequest,
   deleteUserRequest,
@@ -123,6 +124,7 @@ import { resolvePublicAssetUrl } from './shared/gasRemoteHelpers';
 import { getLocale, type Language } from './shared/i18n';
 import {
   computeUnreadCount,
+  deleteNotificationOptimistic,
   extractNewUnreadNotifications,
   formatDocumentTitleWithBadge,
   markNotificationsReadOptimistic,
@@ -313,6 +315,8 @@ export default function App() {
   const notificationsInitializedRef = useRef(false);
   const notificationsRef = useRef<RealtimeNotification[]>(notifications);
   notificationsRef.current = notifications;
+  const productsRef = useRef<Product[]>(products);
+  productsRef.current = products;
   const notifDrawerOpenRef = useRef(notifDrawerOpen);
   notifDrawerOpenRef.current = notifDrawerOpen;
   const baseDocumentTitleRef = useRef<string>(
@@ -1173,6 +1177,11 @@ export default function App() {
         scheduleBackgroundRefresh(notif.category);
       },
       onProductUpsert: (incomingProduct, notif) => {
+        const existingProduct = productsRef.current.find(
+          (p) =>
+            p.id === incomingProduct.id ||
+            (incomingProduct.code && p.code === incomingProduct.code)
+        );
         setProducts((prev) => {
           const idx = prev.findIndex(
             (p) =>
@@ -1187,18 +1196,37 @@ export default function App() {
           return [...prev, incomingProduct];
         });
         setLastSyncedAt(new Date().toISOString());
-        const targetKey = notif?.targetId || incomingProduct.id || incomingProduct.code;
+        let enrichedNotif = notif;
         if (
-          notif &&
+          enrichedNotif &&
+          existingProduct &&
+          typeof existingProduct.price === 'number' &&
+          typeof incomingProduct.price === 'number' &&
+          Math.abs(existingProduct.price - incomingProduct.price) > 0.0001 &&
+          !enrichedNotif.title.includes('ราคา')
+        ) {
+          const fmt = (v: number) =>
+            v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          const displayName = incomingProduct.name || incomingProduct.code || incomingProduct.id;
+          const isSheets = enrichedNotif.actor.toLowerCase() === 'google sheets';
+          enrichedNotif = {
+            ...enrichedNotif,
+            title: isSheets ? 'แก้ไขราคาสินค้าใน Google Sheets' : 'แก้ไขราคาสินค้า',
+            message: `${displayName} · ราคาใหม่ ${fmt(incomingProduct.price)} บาท (เดิม ${fmt(existingProduct.price)} บาท)`,
+          };
+        }
+        const targetKey = enrichedNotif?.targetId || incomingProduct.id || incomingProduct.code;
+        if (
+          enrichedNotif &&
           !shouldSkipDuplicatePgAlert(recentBroadcastTargets, targetKey) &&
-          !shouldSkipSelfActor(notif.actor, user.name, user.username)
+          !shouldSkipSelfActor(enrichedNotif.actor, user.name, user.username)
         ) {
           setNotifications((prev) =>
-            prev.some((n) => n.id === notif.id)
+            prev.some((n) => n.id === enrichedNotif.id)
               ? prev
-              : [notif, ...prev].slice(0, 60)
+              : [enrichedNotif, ...prev].slice(0, 60)
           );
-          processIncomingNotifications([notif]);
+          processIncomingNotifications([enrichedNotif]);
         }
       },
       onProductDelete: (deletedId, notif) => {
@@ -2675,6 +2703,32 @@ export default function App() {
   );
   openNotificationsRef.current = handleOpenNotifications;
 
+  const handleDeleteOneNotification = useCallback(
+    async (notificationId: string) => {
+      if (!user) return;
+      const optimistic = deleteNotificationOptimistic(
+        notificationsRef.current,
+        notificationId
+      );
+      setNotifications(optimistic);
+      setToasts((prev) => prev.filter((item) => item.id !== notificationId));
+      const nextCount = computeUnreadCount(optimistic, user.username);
+      void syncAppBadgeSafe(nextCount);
+      void syncServiceWorkerBadge(nextCount);
+      void syncPushBadgeState(user.username, {
+        readNotificationId: notificationId,
+        unreadCount: nextCount,
+      });
+      try {
+        const res = await deleteNotificationRequest(notificationId, user.username);
+        setNotifications(res.notifications);
+      } catch {
+        // Keep optimistic deletion in UI on transient network issues
+      }
+    },
+    [user]
+  );
+
   const handleClearNotifications = async () => {
     if (!user) return;
     void syncAppBadgeSafe(0);
@@ -2887,6 +2941,7 @@ export default function App() {
         pushSubscriptionState={pushSubscriptionState}
         onMarkOneRead={handleMarkOneRead}
         onMarkAllRead={handleMarkAllRead}
+        onDeleteOne={handleDeleteOneNotification}
         onClearAll={handleClearNotifications}
       />
 
