@@ -101,7 +101,6 @@ import {
   saveCachedSnapshot,
 } from './services/snapshotCache';
 import {
-  broadcastProductAlert,
   broadcastRealtimeAlert,
   clearServiceWorkerBadge,
   deleteProductRowFromSupabase,
@@ -472,6 +471,8 @@ export default function App() {
         for (const n of notificationsRef.current) mergedById.set(n.id, n);
         for (const n of incoming) mergedById.set(n.id, n);
         const exactUnread = computeUnreadCount(Array.from(mergedById.values()), activeUser);
+        void syncAppBadgeSafe(exactUnread);
+        void syncServiceWorkerBadge(exactUnread);
         for (const notif of newlyArrived.slice(0, 3)) {
           pushToast(notif);
           showBrowserPopupNotification(notif, exactUnread);
@@ -1748,6 +1749,55 @@ export default function App() {
     });
   };
 
+  const emitInstantAlert = useCallback(
+    (params: {
+      category: RealtimeNotification['category'];
+      actionType: 'create' | 'update' | 'delete';
+      targetId?: string;
+      productId?: string;
+      code?: string;
+      name?: string;
+      title: string;
+      message: string;
+    }) => {
+      if (!user) return;
+      const alertId = `ssk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const timestamp = new Date().toISOString();
+      const actorDisplayName = user.name || user.username;
+      const actionMap: Record<'create' | 'update' | 'delete', RealtimeNotification['action']> = {
+        create: 'created',
+        update: 'updated',
+        delete: 'deleted',
+      };
+      void broadcastRealtimeAlert({
+        id: alertId,
+        category: params.category,
+        actionType: params.actionType,
+        targetId: params.targetId || params.productId || params.code,
+        productId: params.productId,
+        code: params.code,
+        name: params.name,
+        title: params.title,
+        body: params.message,
+        sender: actorDisplayName,
+        timestamp,
+      });
+      void dispatchPushNotification({
+        username: user.username,
+        actorDisplayName,
+        notification: {
+          id: alertId,
+          category: params.category,
+          action: actionMap[params.actionType],
+          title: params.title,
+          message: params.message,
+          createdAt: timestamp,
+        },
+      });
+    },
+    [user]
+  );
+
   const handleCreateProduct = async (data: Partial<Product>) => {
     if (!user) return;
     try {
@@ -1756,24 +1806,14 @@ export default function App() {
       knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
       applyMutationMeta(res);
       void syncProductRowToSupabase(res.product, user.name || user.username);
-      void broadcastProductAlert({
+      emitInstantAlert({
+        category: 'product',
         actionType: 'create',
         productId: res.product.id,
         code: res.product.code,
         name: res.product.name,
         title: 'เพิ่มสินค้าใหม่',
-        body: [res.product.code, res.product.name].filter(Boolean).join(' - '),
-        sender: user.name || user.username,
-      });
-      void dispatchPushNotification({
-        username: user.username,
-        actorDisplayName: user.name || user.username,
-        notification: {
-          category: 'product',
-          action: 'created',
-          title: 'เพิ่มสินค้าใหม่',
-          message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
-        },
+        message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
       });
       await autoPushToSheets(['products']);
       await refreshAfterMutationIfNoWs();
@@ -1795,24 +1835,14 @@ export default function App() {
       knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
       applyMutationMeta(res);
       void syncProductRowToSupabase(res.product, user.name || user.username);
-      void broadcastProductAlert({
+      emitInstantAlert({
+        category: 'product',
         actionType: 'update',
         productId: res.product.id,
         code: res.product.code,
         name: res.product.name,
         title: 'อัปเดตรายการสินค้า',
-        body: [res.product.code, res.product.name].filter(Boolean).join(' - '),
-        sender: user.name || user.username,
-      });
-      void dispatchPushNotification({
-        username: user.username,
-        actorDisplayName: user.name || user.username,
-        notification: {
-          category: 'product',
-          action: 'updated',
-          title: 'อัปเดตรายการสินค้า',
-          message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
-        },
+        message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
       });
       await autoPushToSheets(['products']);
       await refreshAfterMutationIfNoWs();
@@ -1841,24 +1871,14 @@ export default function App() {
           knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
           applyMutationMeta(res);
           void deleteProductRowFromSupabase(product.id);
-          void broadcastProductAlert({
+          emitInstantAlert({
+            category: 'product',
             actionType: 'delete',
             productId: product.id,
             code: product.code,
             name: product.name,
             title: 'ลบรายการสินค้า',
-            body: [product.code, product.name].filter(Boolean).join(' - '),
-            sender: user.name || user.username,
-          });
-          void dispatchPushNotification({
-            username: user.username,
-            actorDisplayName: user.name || user.username,
-            notification: {
-              category: 'product',
-              action: 'deleted',
-              title: 'ลบรายการสินค้า',
-              message: [product.code, product.name].filter(Boolean).join(' - '),
-            },
+            message: [product.code, product.name].filter(Boolean).join(' - '),
           });
           await autoPushToSheets(['products']);
           await refreshAfterMutationIfNoWs();
@@ -1884,24 +1904,14 @@ export default function App() {
       knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
       applyMutationMeta(res);
       void syncProductRowToSupabase(res.product, user.name || user.username);
-      void broadcastProductAlert({
+      emitInstantAlert({
+        category: 'product',
         actionType: 'create',
         productId: res.product.id,
         code: res.product.code,
         name: res.product.name,
         title: 'เพิ่มสินค้าใหม่',
-        body: [res.product.code, res.product.name].filter(Boolean).join(' - '),
-        sender: user.name || user.username,
-      });
-      void dispatchPushNotification({
-        username: user.username,
-        actorDisplayName: user.name || user.username,
-        notification: {
-          category: 'product',
-          action: 'created',
-          title: 'เพิ่มสินค้าใหม่',
-          message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
-        },
+        message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
       });
       await autoPushToSheets(['products']);
       await refreshAfterMutationIfNoWs();
@@ -1931,23 +1941,12 @@ export default function App() {
         setCustomers(res.customers);
       }
       applyMutationMeta(res);
-      void broadcastRealtimeAlert({
+      emitInstantAlert({
         category: 'quotation',
         actionType: isEditingQuotation ? 'update' : 'create',
         targetId: res.quotation.quoteNumber,
         title: isEditingQuotation ? 'แก้ไขใบเสนอราคา' : 'สร้างใบเสนอราคาใหม่',
-        body: [res.quotation.quoteNumber, res.quotation.customerName].filter(Boolean).join(' - '),
-        sender: user.name || user.username,
-      });
-      void dispatchPushNotification({
-        username: user.username,
-        actorDisplayName: user.name || user.username,
-        notification: {
-          category: 'quotation',
-          action: isEditingQuotation ? 'updated' : 'created',
-          title: isEditingQuotation ? 'แก้ไขใบเสนอราคา' : 'สร้างใบเสนอราคาใหม่',
-          message: [res.quotation.quoteNumber, res.quotation.customerName].filter(Boolean).join(' - '),
-        },
+        message: [res.quotation.quoteNumber, res.quotation.customerName].filter(Boolean).join(' - '),
       });
       await autoPushToSheets(['quotations', 'customers']);
       await refreshAfterMutationIfNoWs();
@@ -2066,23 +2065,12 @@ export default function App() {
             setQuotations((prev) => prev.filter((q) => q.quoteNumber !== record.quoteNumber));
           }
           applyMutationMeta(res);
-          void broadcastRealtimeAlert({
+          emitInstantAlert({
             category: 'quotation',
             actionType: 'delete',
             targetId: record.quoteNumber,
             title: 'ลบใบเสนอราคา',
-            body: [record.quoteNumber, record.customerName].filter(Boolean).join(' - '),
-            sender: user.name || user.username,
-          });
-          void dispatchPushNotification({
-            username: user.username,
-            actorDisplayName: user.name || user.username,
-            notification: {
-              category: 'quotation',
-              action: 'deleted',
-              title: 'ลบใบเสนอราคา',
-              message: [record.quoteNumber, record.customerName].filter(Boolean).join(' - '),
-            },
+            message: [record.quoteNumber, record.customerName].filter(Boolean).join(' - '),
           });
           await autoPushToSheets(['quotations']);
           await refreshAfterMutationIfNoWs();
@@ -2146,23 +2134,12 @@ export default function App() {
         });
       }
       applyMutationMeta(res);
-      void broadcastRealtimeAlert({
+      emitInstantAlert({
         category: 'customer',
         actionType: customer.id ? 'update' : 'create',
         targetId: res.customer?.id || customer.id || customer.code,
         title: customer.id ? 'อัปเดตข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่',
-        body: [customer.code || res.customer?.code, customer.name || res.customer?.name].filter(Boolean).join(' - '),
-        sender: user.name || user.username,
-      });
-      void dispatchPushNotification({
-        username: user.username,
-        actorDisplayName: user.name || user.username,
-        notification: {
-          category: 'customer',
-          action: customer.id ? 'updated' : 'created',
-          title: customer.id ? 'อัปเดตข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่',
-          message: [customer.code || res.customer?.code, customer.name || res.customer?.name].filter(Boolean).join(' - '),
-        },
+        message: [customer.code || res.customer?.code, customer.name || res.customer?.name].filter(Boolean).join(' - '),
       });
       await autoPushToSheets(['customers']);
       await refreshAfterMutationIfNoWs();
@@ -2190,23 +2167,12 @@ export default function App() {
             setCustomers((prev) => prev.filter((c) => c.id !== customer.id));
           }
           applyMutationMeta(res);
-          void broadcastRealtimeAlert({
+          emitInstantAlert({
             category: 'customer',
             actionType: 'delete',
             targetId: customer.id,
             title: 'ลบข้อมูลลูกค้า',
-            body: [customer.code, customer.name].filter(Boolean).join(' - '),
-            sender: user.name || user.username,
-          });
-          void dispatchPushNotification({
-            username: user.username,
-            actorDisplayName: user.name || user.username,
-            notification: {
-              category: 'customer',
-              action: 'deleted',
-              title: 'ลบข้อมูลลูกค้า',
-              message: [customer.code, customer.name].filter(Boolean).join(' - '),
-            },
+            message: [customer.code, customer.name].filter(Boolean).join(' - '),
           });
           await autoPushToSheets(['customers']);
           await refreshAfterMutationIfNoWs();
@@ -2296,27 +2262,14 @@ export default function App() {
         });
       }
       applyMutationMeta(res);
-      void broadcastRealtimeAlert({
+      emitInstantAlert({
         category: 'backorder',
         actionType: isEditingBackorder ? 'update' : 'create',
         targetId: res.backorder?.id || backorderDraft.id,
         title: isEditingBackorder ? 'อัปเดตรายการค้างส่ง' : 'เพิ่มรายการค้างส่งใหม่',
-        body: [res.backorder?.poNumber || backorderDraft.poNumber, res.backorder?.customerName || backorderDraft.customerName]
+        message: [res.backorder?.poNumber || backorderDraft.poNumber, res.backorder?.customerName || backorderDraft.customerName]
           .filter(Boolean)
           .join(' - '),
-        sender: user.name || user.username,
-      });
-      void dispatchPushNotification({
-        username: user.username,
-        actorDisplayName: user.name || user.username,
-        notification: {
-          category: 'backorder',
-          action: isEditingBackorder ? 'updated' : 'created',
-          title: isEditingBackorder ? 'อัปเดตรายการค้างส่ง' : 'เพิ่มรายการค้างส่งใหม่',
-          message: [res.backorder?.poNumber || backorderDraft.poNumber, res.backorder?.customerName || backorderDraft.customerName]
-            .filter(Boolean)
-            .join(' - '),
-        },
       });
       await autoPushToSheets(['backorders']);
       await refreshAfterMutationIfNoWs();
@@ -2371,23 +2324,12 @@ export default function App() {
             setBackorders((prev) => prev.filter((b) => b.id !== record.id));
           }
           applyMutationMeta(res);
-          void broadcastRealtimeAlert({
+          emitInstantAlert({
             category: 'backorder',
             actionType: 'delete',
             targetId: record.id,
             title: 'ลบรายการค้างส่ง',
-            body: [record.poNumber, record.customerName].filter(Boolean).join(' - '),
-            sender: user.name || user.username,
-          });
-          void dispatchPushNotification({
-            username: user.username,
-            actorDisplayName: user.name || user.username,
-            notification: {
-              category: 'backorder',
-              action: 'deleted',
-              title: 'ลบรายการค้างส่ง',
-              message: [record.poNumber, record.customerName].filter(Boolean).join(' - '),
-            },
+            message: [record.poNumber, record.customerName].filter(Boolean).join(' - '),
           });
           await autoPushToSheets(['backorders']);
           await refreshAfterMutationIfNoWs();
@@ -2521,23 +2463,12 @@ export default function App() {
       const res = await saveUserRequest(data, user.username);
       setUsers(res.users);
       applyMutationMeta(res);
-      void broadcastRealtimeAlert({
+      emitInstantAlert({
         category: 'user',
         actionType: data.id ? 'update' : 'create',
         targetId: data.username,
         title: data.id ? 'อัปเดตผู้ใช้งาน' : 'เพิ่มผู้ใช้งานใหม่',
-        body: [data.name, data.username].filter(Boolean).join(' - '),
-        sender: user.name || user.username,
-      });
-      void dispatchPushNotification({
-        username: user.username,
-        actorDisplayName: user.name || user.username,
-        notification: {
-          category: 'user',
-          action: data.id ? 'updated' : 'created',
-          title: data.id ? 'อัปเดตผู้ใช้งาน' : 'เพิ่มผู้ใช้งานใหม่',
-          message: [data.name, data.username].filter(Boolean).join(' - '),
-        },
+        message: [data.name, data.username].filter(Boolean).join(' - '),
       });
       await autoPushToSheets(['users']);
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลผู้ใช้งานเรียบร้อยแล้ว', 'User account saved successfully'), 'success');
@@ -2611,23 +2542,12 @@ export default function App() {
           const res = await deleteUserRequest(targetUser.id, user.username);
           setUsers(res.users);
           applyMutationMeta(res);
-          void broadcastRealtimeAlert({
+          emitInstantAlert({
             category: 'user',
             actionType: 'delete',
             targetId: targetUser.username,
             title: 'ลบผู้ใช้งาน',
-            body: [targetUser.name, targetUser.username].filter(Boolean).join(' - '),
-            sender: user.name || user.username,
-          });
-          void dispatchPushNotification({
-            username: user.username,
-            actorDisplayName: user.name || user.username,
-            notification: {
-              category: 'user',
-              action: 'deleted',
-              title: 'ลบผู้ใช้งาน',
-              message: [targetUser.name, targetUser.username].filter(Boolean).join(' - '),
-            },
+            message: [targetUser.name, targetUser.username].filter(Boolean).join(' - '),
           });
           await autoPushToSheets(['users']);
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบบัญชีผู้ใช้งานเรียบร้อยแล้ว', 'User account deleted'), 'success');

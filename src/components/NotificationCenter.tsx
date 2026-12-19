@@ -315,18 +315,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           </div>
         )}
 
-        {devicePopupState === 'granted' && effectivePushStatus === 'connecting' && (
-          <div className="px-4 py-2 bg-sky-50/70 dark:bg-sky-950/30 border-b border-sky-200 dark:border-sky-900 flex items-center gap-2 text-[11px] font-medium text-sky-800 dark:text-sky-200">
-            <BellRing className="w-3.5 h-3.5 shrink-0 animate-pulse" />
-            <span>
-              {t(
-                'กำลังเชื่อมต่อบริการแจ้งเตือนขณะปิดแอปอัตโนมัติ...',
-                'Connecting background push notifications automatically...'
-              )}
-            </span>
-          </div>
-        )}
-
         {devicePopupState === 'ios-install-required' && (
           <div className="px-4 py-2.5 bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
             {t(

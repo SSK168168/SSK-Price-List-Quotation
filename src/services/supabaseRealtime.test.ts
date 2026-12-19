@@ -8,6 +8,7 @@ import {
   mapProductToSupabaseRow,
   mapSupabaseRowToProduct,
   shouldSkipSelfActor,
+  shouldUseRealtimeChannelSend,
 } from './supabaseRealtime';
 
 test('SUPABASE_PRODUCT_COLUMNS avoids wildcard select(*)', () => {
@@ -125,4 +126,26 @@ test('buildRealtimeNotificationFromBroadcast preserves category and targetId for
   assert.equal(backorderAlert.category, 'backorder');
   assert.equal(backorderAlert.targetId, 'BO-101');
   assert.equal(backorderAlert.action, 'updated');
+});
+
+test('shouldUseRealtimeChannelSend only uses WS send when channel is subscribed', () => {
+  assert.equal(shouldUseRealtimeChannelSend(false, false), false);
+  assert.equal(shouldUseRealtimeChannelSend(true, false), false);
+  assert.equal(shouldUseRealtimeChannelSend(false, true), false);
+  assert.equal(shouldUseRealtimeChannelSend(true, true), true);
+});
+
+test('buildRealtimeNotificationFromBroadcast preserves explicit shared alert ID for deduping with Web Push', () => {
+  const n = buildRealtimeNotificationFromBroadcast({
+    id: 'ssk-shared-12345',
+    category: 'product',
+    actionType: 'update',
+    targetId: 'p-1',
+    title: 'อัปเดตรายการสินค้า',
+    body: '01-01-1001 - กลอนเหล็ก',
+    sender: 'สมชาย ใจดี',
+    timestamp: '2026-12-19T08:00:00.000Z',
+  });
+  assert.equal(n.id, 'ssk-shared-12345');
+  assert.equal(n.actor, 'สมชาย ใจดี');
 });

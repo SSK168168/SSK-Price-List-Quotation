@@ -313,6 +313,14 @@ export interface SupabaseLiveHandlers {
 let cachedClient: SupabaseClientLike | null = null;
 let cachedConfigKey = '';
 let activeChannel: SupabaseChannelLike | null = null;
+let activeChannelSubscribed = false;
+
+export function shouldUseRealtimeChannelSend(
+  hasChannel: boolean,
+  isSubscribed: boolean
+): boolean {
+  return Boolean(hasChannel && isSubscribed);
+}
 
 function getSupabaseClient(): SupabaseClientLike | null {
   if (typeof window === 'undefined' || !window.supabase?.createClient) {
@@ -333,8 +341,9 @@ function getSupabaseClient(): SupabaseClientLike | null {
         autoRefreshToken: false,
       },
       realtime: {
+        heartbeatIntervalMs: 15000,
         params: {
-          eventsPerSecond: 10,
+          eventsPerSecond: 20,
         },
       },
     });
@@ -350,8 +359,34 @@ export function subscribeSupabaseLiveAlerts(
 ): () => void {
   let cancelled = false;
   let retryTimer: number | null = null;
+  let reconnectTimer: number | null = null;
   let activeCleanup: (() => void) | null = null;
-  let attempts = 0;
+  let sdkWaitAttempts = 0;
+  let reconnectAttempts = 0;
+  let isCurrentlyConnected = false;
+
+  const clearTimers = () => {
+    if (retryTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (reconnectTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
+
+  const scheduleReconnect = (immediate = false) => {
+    if (cancelled || reconnectTimer !== null || typeof window === 'undefined') return;
+    const delay = immediate
+      ? 100
+      : Math.min(8000, Math.round(400 * Math.pow(1.8, reconnectAttempts)));
+    reconnectAttempts = immediate ? 0 : Math.min(reconnectAttempts + 1, 8);
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      connectNow();
+    }, delay);
+  };
 
   const connectNow = () => {
     if (cancelled) return;
@@ -363,16 +398,18 @@ export function subscribeSupabaseLiveAlerts(
 
     const client = getSupabaseClient();
     if (!client) {
-      // Deferred CDN script may still be loading; retry briefly without blocking paint.
-      if (attempts < 40) {
-        attempts += 1;
-        retryTimer = window.setTimeout(connectNow, 150);
+      // Deferred CDN script may still be loading; poll fast without blocking paint.
+      if (sdkWaitAttempts < 80) {
+        sdkWaitAttempts += 1;
+        retryTimer = window.setTimeout(connectNow, 50);
       } else {
         handlers.onStatusChange?.('disconnected');
+        scheduleReconnect(false);
       }
       return;
     }
 
+    sdkWaitAttempts = 0;
     handlers.onStatusChange?.('connecting');
 
     if (activeChannel) {
@@ -382,6 +419,7 @@ export function subscribeSupabaseLiveAlerts(
         // ignore cleanup error
       }
       activeChannel = null;
+      activeChannelSubscribed = false;
     }
 
     const channel = client.channel(SUPABASE_LIVE_CHANNEL, {
@@ -422,11 +460,20 @@ export function subscribeSupabaseLiveAlerts(
     );
 
     channel.subscribe((status) => {
+      if (cancelled || activeChannel !== channel) return;
       if (status === 'SUBSCRIBED') {
+        activeChannelSubscribed = true;
+        isCurrentlyConnected = true;
+        reconnectAttempts = 0;
         handlers.onStatusChange?.('connected');
       } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        activeChannelSubscribed = false;
+        isCurrentlyConnected = false;
         handlers.onStatusChange?.('disconnected');
+        scheduleReconnect(false);
       } else {
+        activeChannelSubscribed = false;
+        isCurrentlyConnected = false;
         handlers.onStatusChange?.('connecting');
       }
     });
@@ -435,6 +482,8 @@ export function subscribeSupabaseLiveAlerts(
     activeCleanup = () => {
       if (activeChannel === channel) {
         activeChannel = null;
+        activeChannelSubscribed = false;
+        isCurrentlyConnected = false;
       }
       try {
         void client.removeChannel(channel);
@@ -444,13 +493,35 @@ export function subscribeSupabaseLiveAlerts(
     };
   };
 
+  const handleOnline = () => {
+    if (!isCurrentlyConnected) {
+      scheduleReconnect(true);
+    }
+  };
+
+  const handleVisibility = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible' && !isCurrentlyConnected) {
+      scheduleReconnect(true);
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', handleOnline);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility);
+  }
+
   connectNow();
 
   return () => {
     cancelled = true;
-    if (retryTimer !== null && typeof window !== 'undefined') {
-      window.clearTimeout(retryTimer);
-      retryTimer = null;
+    clearTimers();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', handleOnline);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility);
     }
     if (activeCleanup) {
       activeCleanup();
@@ -470,16 +541,18 @@ export async function broadcastRealtimeAlert(
     timestamp: payload.timestamp || new Date().toISOString(),
   };
 
-  if (activeChannel) {
+  if (shouldUseRealtimeChannelSend(Boolean(activeChannel), activeChannelSubscribed) && activeChannel) {
     try {
-      await activeChannel.send({
+      const sendResult = await activeChannel.send({
         type: 'broadcast',
         event: SUPABASE_ALERT_EVENT,
         payload: fullPayload as unknown as Record<string, unknown>,
       });
-      return true;
+      if (!sendResult || sendResult === 'ok') {
+        return true;
+      }
     } catch {
-      // fall through to REST broadcast fallback
+      // fall through to ultra-fast REST broadcast fallback
     }
   }
 
@@ -489,6 +562,7 @@ export async function broadcastRealtimeAlert(
   try {
     const res = await fetch(`${config.url}/realtime/v1/api/broadcast`, {
       method: 'POST',
+      keepalive: true,
       headers: {
         apikey: config.anonKey,
         Authorization: `Bearer ${config.anonKey}`,
