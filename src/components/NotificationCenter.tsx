@@ -120,17 +120,21 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       ? window.Notification.permission
       : 'unsupported'
   );
-  const [pushActive, setPushActive] = useState(false);
+  const [pushStatus, setPushStatus] = useState<'idle' | 'subscribed' | 'unavailable' | 'unsupported'>('idle');
 
   useEffect(() => {
     if (!open) return;
     if (typeof window !== 'undefined' && 'Notification' in window) {
       const perm = window.Notification.permission;
       setBrowserPerm(perm);
-      if (perm === 'granted' && currentUsername && isWebPushSupported()) {
-        void ensurePushSubscription(currentUsername).then((res) => {
-          setPushActive(res === 'subscribed');
-        });
+      if (perm === 'granted' && currentUsername) {
+        if (!isWebPushSupported()) {
+          setPushStatus('unsupported');
+        } else {
+          void ensurePushSubscription(currentUsername).then((res) => {
+            setPushStatus(res === 'subscribed' ? 'subscribed' : res === 'unsupported' ? 'unsupported' : 'unavailable');
+          });
+        }
       }
     } else {
       setBrowserPerm('unsupported');
@@ -152,11 +156,17 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       setBrowserPerm(result);
       if (result === 'granted' && currentUsername) {
         const subResult = await ensurePushSubscription(currentUsername);
-        setPushActive(subResult === 'subscribed');
+        setPushStatus(subResult === 'subscribed' ? 'subscribed' : subResult === 'unsupported' ? 'unsupported' : 'unavailable');
       }
     } catch {
       // ignore unsupported permission prompt errors
     }
+  };
+
+  const handleRetryPushSubscription = async () => {
+    if (!currentUsername) return;
+    const subResult = await ensurePushSubscription(currentUsername);
+    setPushStatus(subResult === 'subscribed' ? 'subscribed' : subResult === 'unsupported' ? 'unsupported' : 'unavailable');
   };
 
   if (!open) return null;
@@ -189,11 +199,9 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 {t('การแจ้งเตือนระบบ', 'System Notifications')}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {supabaseLive
-                  ? t('เรียลไทม์ Supabase ทำงานอยู่ (< 1 วินาที)', 'Supabase Live (< 1s)')
-                  : wsConnected
-                    ? t('เชื่อมต่อฐานข้อมูลปกติ', 'Connected')
-                    : t('กำลังเชื่อมต่อใหม่...', 'Reconnecting...')}{' '}
+                {supabaseLive || wsConnected
+                  ? t('เชื่อมต่อฐานข้อมูลปกติ', 'Connected')
+                  : t('กำลังเชื่อมต่อใหม่...', 'Reconnecting...')}{' '}
                 · {t(`ออนไลน์ ${onlineUsers.length} คน`, `${onlineUsers.length} Online`)}
               </p>
             </div>
@@ -227,7 +235,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           </div>
         )}
 
-        {devicePopupState === 'granted' && pushActive && (
+        {devicePopupState === 'granted' && pushStatus === 'subscribed' && (
           <div className="px-4 py-2 bg-emerald-50/80 dark:bg-emerald-950/30 border-b border-emerald-200 dark:border-emerald-900 flex items-center gap-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-200">
             <BellRing className="w-3.5 h-3.5 shrink-0" />
             <span>
@@ -236,6 +244,24 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 'Background push alerts active even when the app is closed'
               )}
             </span>
+          </div>
+        )}
+
+        {devicePopupState === 'granted' && pushStatus === 'unavailable' && (
+          <div className="px-4 py-2 bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900 flex items-center justify-between gap-2 text-[11px] font-medium text-amber-900 dark:text-amber-200">
+            <span className="min-w-0">
+              {t(
+                'ยังเชื่อมต่อบริการแจ้งเตือนขณะปิดแอปไม่สำเร็จ',
+                'Could not connect background push service yet'
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={handleRetryPushSubscription}
+              className="shrink-0 min-h-[30px] px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold"
+            >
+              {t('ลองใหม่', 'Retry')}
+            </button>
           </div>
         )}
 

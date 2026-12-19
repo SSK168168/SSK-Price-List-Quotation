@@ -562,9 +562,9 @@ export async function notifyServiceWorkerAlert(
       body: notif.message,
       icon: iconUrl,
       badge: iconUrl,
-      badgeCount: unreadCount,
+      badgeCount: Math.max(0, Math.floor(Number(unreadCount) || 0)),
       notificationId: notif.id,
-      tag: SUPABASE_ALERT_TAG,
+      tag: notif.id ? `ssk-notif-${notif.id}` : SUPABASE_ALERT_TAG,
     });
     return true;
   } catch {
@@ -572,16 +572,25 @@ export async function notifyServiceWorkerAlert(
   }
 }
 
-export async function clearServiceWorkerBadge(): Promise<void> {
+export async function syncServiceWorkerBadge(unreadCount: number): Promise<void> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
     return;
   }
   try {
+    const normalized = Math.max(0, Math.floor(Number(unreadCount) || 0));
     const reg = await navigator.serviceWorker.getRegistration();
     const target = reg?.active || navigator.serviceWorker.controller;
     if (!target) return;
-    target.postMessage({ type: 'SSK_CLEAR_BADGE' });
+    if (normalized === 0) {
+      target.postMessage({ type: 'SSK_CLEAR_BADGE' });
+    } else {
+      target.postMessage({ type: 'SSK_SET_BADGE', badgeCount: normalized });
+    }
   } catch {
     // ignore
   }
+}
+
+export async function clearServiceWorkerBadge(): Promise<void> {
+  return syncServiceWorkerBadge(0);
 }

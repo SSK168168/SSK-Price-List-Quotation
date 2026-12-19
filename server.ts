@@ -19,6 +19,7 @@ import {
   PushNotificationService,
   isValidPushEndpoint,
   isValidPushSubscriptionInput,
+  isValidPushUsername,
 } from './server/pushService.ts';
 import { store } from './server/store.ts';
 import { canAccessBackorders, canViewBackorderRecords } from './src/shared/backorderUtils.ts';
@@ -111,7 +112,7 @@ async function startServer() {
     void pushService.sendNotification(notification, {
       excludeUsername: options?.excludeUsername ?? notification.actor,
       backorderOnly: options?.backorderOnly,
-      getUserRole: (username) => store.getUserRole(username),
+      getUserRole: (username) => store.getUserRole(username) || (isValidPushUsername(username) ? 'Users' : null),
       getUnreadCount: (username) => computeUnreadCount(allNotifications, username),
     });
   }
@@ -479,6 +480,7 @@ async function startServer() {
       return;
     }
     const notifications = store.markAllNotificationsRead(actor.username);
+    pushService.syncUserUnreadState(actor.username, { markAllRead: true, unreadCount: 0 });
     broadcast({ type: 'notifications:updated', payload: notifications });
     res.json({ success: true, notifications });
   });
@@ -490,6 +492,10 @@ async function startServer() {
       return;
     }
     const notifications = store.markNotificationRead(req.params.id, actor.username);
+    pushService.syncUserUnreadState(actor.username, {
+      readNotificationId: req.params.id,
+      unreadCount: computeUnreadCount(notifications, actor.username),
+    });
     broadcast({ type: 'notifications:updated', payload: notifications });
     res.json({ success: true, notifications });
   });
@@ -501,11 +507,27 @@ async function startServer() {
       return;
     }
     const notifications = store.clearNotifications();
+    pushService.syncUserUnreadState(actor.username, { cleared: true });
     broadcast({ type: 'notifications:updated', payload: notifications });
     res.json({ success: true, notifications });
   });
 
   // Web Push (VAPID) for closed-app notifications & accurate unread badge counts
+  const pushDispatchTimestamps = new Map<string, number[]>();
+  const resolvePushActor = (req: express.Request): { username: string; role: UserRole; trustedStoreUser: boolean } | null => {
+    const username = String(req.header('x-username') || '').trim();
+    if (!username) return null;
+    const storeRole = store.getUserRole(username);
+    if (storeRole) {
+      return { username, role: storeRole, trustedStoreUser: true };
+    }
+    if (isValidPushUsername(username)) {
+      // Allow GAS-only sheet accounts with least-privilege role for push subscriptions/relays
+      return { username, role: 'Users', trustedStoreUser: false };
+    }
+    return null;
+  };
+
   app.get('/api/push/public-key', (_req, res) => {
     res.json({
       configured: true,
@@ -514,7 +536,7 @@ async function startServer() {
   });
 
   app.post('/api/push/subscribe', (req, res) => {
-    const actor = getActor(req);
+    const actor = resolvePushActor(req);
     if (!actor) {
       res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
       return;
@@ -525,11 +547,11 @@ async function startServer() {
       return;
     }
     pushService.subscribe(actor.username, subscription);
-    res.json({ success: true });
+    res.json({ success: true, totalSubscriptions: pushService.getSubscriptionCount() });
   });
 
   app.post('/api/push/unsubscribe', (req, res) => {
-    const actor = getActor(req);
+    const actor = resolvePushActor(req);
     if (!actor) {
       res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
       return;
@@ -541,6 +563,86 @@ async function startServer() {
     }
     pushService.unsubscribe(endpoint, actor.username);
     res.json({ success: true });
+  });
+
+  app.post('/api/push/badge-sync', (req, res) => {
+    const actor = resolvePushActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const body = req.body || {};
+    const allowClear =
+      Boolean(body.cleared) &&
+      actor.trustedStoreUser &&
+      (actor.role === 'Super Admin' || actor.role === 'Admin');
+    pushService.syncUserUnreadState(actor.username, {
+      unreadCount:
+        typeof body.unreadCount === 'number' && Number.isFinite(body.unreadCount)
+          ? Math.max(0, Math.floor(body.unreadCount))
+          : undefined,
+      markAllRead: Boolean(body.markAllRead),
+      readNotificationId:
+        typeof body.readNotificationId === 'string'
+          ? body.readNotificationId.slice(0, 128)
+          : undefined,
+      cleared: allowClear,
+    });
+    res.json({ success: true });
+  });
+
+  app.post('/api/push/dispatch', async (req, res) => {
+    const actor = resolvePushActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    // Simple per-user sliding window rate limit (max 30 dispatches / minute)
+    const now = Date.now();
+    const key = actor.username.toLowerCase();
+    const recent = (pushDispatchTimestamps.get(key) || []).filter((ts) => now - ts < 60_000);
+    if (recent.length >= 30) {
+      res.status(429).json({ success: false, message: 'ส่งการแจ้งเตือนถี่เกินไป กรุณารอสักครู่' });
+      return;
+    }
+    recent.push(now);
+    pushDispatchTimestamps.set(key, recent);
+
+    const raw = req.body?.notification;
+    if (!raw || typeof raw !== 'object') {
+      res.status(400).json({ success: false, message: 'ข้อมูลการแจ้งเตือนไม่ถูกต้อง' });
+      return;
+    }
+    const allowedCategories = new Set(['product', 'quotation', 'customer', 'backorder', 'user', 'system']);
+    const allowedActions = new Set(['created', 'updated', 'deleted', 'synced']);
+    const category = allowedCategories.has(String(raw.category)) ? raw.category : 'system';
+    const action = allowedActions.has(String(raw.action)) ? raw.action : 'updated';
+    const title = String(raw.title || 'SSK Price List').trim().slice(0, 120);
+    const message = String(raw.message || '').trim().slice(0, 300);
+    const notifId = String(raw.id || `push-${now}-${Math.random().toString(36).slice(2, 8)}`).trim().slice(0, 128);
+    const notification: RealtimeNotification = {
+      id: notifId,
+      category,
+      action,
+      title,
+      message,
+      actor: String(raw.actor || actor.username).trim().slice(0, 80),
+      createdAt:
+        typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))
+          ? raw.createdAt
+          : new Date().toISOString(),
+      readBy: [actor.username.toLowerCase()],
+    };
+
+    const result = await pushService.sendNotification(notification, {
+      excludeUsername: actor.username,
+      backorderOnly: category === 'backorder',
+      getUserRole: (username) =>
+        store.getUserRole(username) || (isValidPushUsername(username) ? 'Users' : null),
+      getUnreadCount: (username) => computeUnreadCount(store.getSnapshot().notifications, username),
+    });
+
+    res.json({ success: true, ...result });
   });
 
   // CSV Price List Import

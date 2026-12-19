@@ -2,11 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildPushPayload,
+  computeTrackedUnreadCount,
   filterRecipientSubscriptions,
   isValidPushEndpoint,
   isValidPushSubscriptionInput,
+  isValidPushUsername,
   removePushSubscriptionRecord,
   upsertPushSubscriptionRecord,
+  upsertTrackedNotification,
+  type PushStateData,
   type StoredPushSubscription,
 } from './pushService.ts';
 import type { RealtimeNotification, UserRole } from '../src/shared/types.ts';
@@ -33,6 +37,15 @@ test('isValidPushEndpoint accepts HTTPS push endpoints and rejects insecure/loca
   assert.equal(isValidPushEndpoint('https://127.0.0.1/push'), false);
   assert.equal(isValidPushEndpoint('not-a-url'), false);
   assert.equal(isValidPushEndpoint(''), false);
+});
+
+test('isValidPushUsername accepts safe usernames and rejects empty/injection strings', () => {
+  assert.equal(isValidPushUsername('admin'), true);
+  assert.equal(isValidPushUsername('staff.01@ssk'), true);
+  assert.equal(isValidPushUsername('สมชาย'), true);
+  assert.equal(isValidPushUsername('a'), false);
+  assert.equal(isValidPushUsername('bad user/../../etc'), false);
+  assert.equal(isValidPushUsername(''), false);
 });
 
 test('isValidPushSubscriptionInput checks endpoint and non-empty keys', () => {
@@ -101,7 +114,38 @@ test('filterRecipientSubscriptions excludes actor and enforces backorder role ch
   );
 });
 
-test('buildPushPayload preserves exact unread badge count including 0', () => {
+test('upsertTrackedNotification and computeTrackedUnreadCount track exact per-user unread badge counts', () => {
+  let list = upsertTrackedNotification([], {
+    id: 'n1',
+    actor: 'admin',
+    createdAt: '2026-12-18T10:00:00.000Z',
+  });
+  list = upsertTrackedNotification(list, {
+    id: 'n2',
+    actor: 'staff1',
+    createdAt: '2026-12-18T10:05:00.000Z',
+  });
+
+  const state: PushStateData = {
+    notifications: list,
+    userUnreadOverrides: {},
+  };
+
+  assert.equal(computeTrackedUnreadCount(state, 'admin', 'Super Admin'), 1);
+  assert.equal(computeTrackedUnreadCount(state, 'staff1', 'Admin'), 1);
+  assert.equal(computeTrackedUnreadCount(state, 'user1', 'Users'), 2);
+
+  // Override synced from GAS client at 10:03 with 0 unread; n2 arrived after override at 10:05
+  const syncedState: PushStateData = {
+    notifications: list,
+    userUnreadOverrides: {
+      user1: { count: 0, syncedAt: '2026-12-18T10:03:00.000Z' },
+    },
+  };
+  assert.equal(computeTrackedUnreadCount(syncedState, 'user1', 'Users'), 1);
+});
+
+test('buildPushPayload preserves exact unread badge count including 0 and sets per-notification tag', () => {
   const notif: RealtimeNotification = {
     id: 'n-1',
     category: 'quotation',
@@ -116,6 +160,7 @@ test('buildPushPayload preserves exact unread badge count including 0', () => {
   assert.equal(parsed.title, 'สร้างใบเสนอราคาใหม่');
   assert.equal(parsed.body, 'QT-001');
   assert.equal(parsed.notificationId, 'n-1');
+  assert.equal(parsed.tag, 'ssk-notif-n-1');
   assert.equal(parsed.badgeCount, 7);
 
   const parsedZero = JSON.parse(buildPushPayload(notif, 0));

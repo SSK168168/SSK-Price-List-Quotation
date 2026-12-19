@@ -107,7 +107,7 @@ export default defineConfig(() => {
         },
         devOptions: {
           enabled: true,
-          type: 'module',
+          type: 'classic',
         },
       }),
       // Copies src/assets into dist/ and generates GitHub Pages 404.html / .nojekyll files.

@@ -7,8 +7,11 @@ import type { RealtimeNotification, UserRole } from '../src/shared/types.ts';
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const VAPID_KEYS_PATH = path.join(DATA_DIR, 'vapid-keys.json');
 const SUBSCRIPTIONS_PATH = path.join(DATA_DIR, 'push-subscriptions.json');
+const PUSH_STATE_PATH = path.join(DATA_DIR, 'push-state.json');
 const MAX_ENDPOINT_LENGTH = 2048;
 const MAX_KEY_LENGTH = 512;
+const MAX_TRACKED_NOTIFICATIONS = 100;
+const USERNAME_PATTERN = /^[a-zA-Z0-9._@\-\u0E00-\u0E7F]{2,64}$/;
 
 export interface PushSubscriptionKeys {
   p256dh: string;
@@ -30,10 +33,36 @@ export interface StoredPushSubscription {
   updatedAt: string;
 }
 
+export interface TrackedPushNotification {
+  id: string;
+  actor: string;
+  backorderOnly: boolean;
+  readBy: string[];
+  createdAt: string;
+}
+
+export interface PushStateData {
+  notifications: TrackedPushNotification[];
+  userUnreadOverrides: Record<string, { count: number; syncedAt: string }>;
+}
+
+export interface PushDispatchResult {
+  recipients: number;
+  sent: number;
+  failed: number;
+  removedExpired: number;
+}
+
 export interface VapidKeyPair {
   publicKey: string;
   privateKey: string;
   subject: string;
+}
+
+export function isValidPushUsername(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  return USERNAME_PATTERN.test(trimmed);
 }
 
 export function isValidPushEndpoint(endpoint: unknown): endpoint is string {
@@ -138,6 +167,76 @@ export function filterRecipientSubscriptions(
   });
 }
 
+export function upsertTrackedNotification(
+  list: readonly TrackedPushNotification[],
+  entry: {
+    id: string;
+    actor: string;
+    backorderOnly?: boolean;
+    readBy?: readonly string[];
+    createdAt?: string;
+  }
+): TrackedPushNotification[] {
+  const cleanId = String(entry.id || '').trim();
+  if (!cleanId) return [...list];
+  const actorKey = String(entry.actor || '').trim().toLowerCase();
+  const normalizedReadBy = new Set<string>();
+  for (const r of entry.readBy || []) {
+    const key = String(r || '').trim().toLowerCase();
+    if (key) normalizedReadBy.add(key);
+  }
+  if (actorKey) {
+    normalizedReadBy.add(actorKey);
+  }
+
+  const existing = list.find((item) => item.id === cleanId);
+  if (existing) {
+    for (const r of existing.readBy) {
+      normalizedReadBy.add(r.trim().toLowerCase());
+    }
+  }
+
+  const next: TrackedPushNotification = {
+    id: cleanId,
+    actor: String(entry.actor || '').trim(),
+    backorderOnly: Boolean(entry.backorderOnly ?? existing?.backorderOnly),
+    readBy: Array.from(normalizedReadBy),
+    createdAt: entry.createdAt || existing?.createdAt || new Date().toISOString(),
+  };
+
+  return [next, ...list.filter((item) => item.id !== cleanId)].slice(0, MAX_TRACKED_NOTIFICATIONS);
+}
+
+export function computeTrackedUnreadCount(
+  state: PushStateData,
+  username: string,
+  role: UserRole | null
+): number {
+  const userKey = String(username || '').trim().toLowerCase();
+  if (!userKey) return 0;
+
+  let trackedCount = 0;
+  for (const n of state.notifications) {
+    if (n.backorderOnly && !canViewBackorderRecords(role)) continue;
+    if (!n.readBy.some((r) => r.trim().toLowerCase() === userKey)) {
+      trackedCount += 1;
+    }
+  }
+
+  const override = state.userUnreadOverrides[userKey];
+  if (override && typeof override.count === 'number' && Number.isFinite(override.count)) {
+    const overrideTs = Date.parse(override.syncedAt) || 0;
+    const newerUnread = state.notifications.filter((n) => {
+      if (n.backorderOnly && !canViewBackorderRecords(role)) return false;
+      if (n.readBy.some((r) => r.trim().toLowerCase() === userKey)) return false;
+      return (Date.parse(n.createdAt) || 0) > overrideTs;
+    }).length;
+    return Math.max(0, Math.floor(override.count) + newerUnread);
+  }
+
+  return trackedCount;
+}
+
 export function buildPushPayload(
   notification: RealtimeNotification,
   badgeCount: number
@@ -148,6 +247,7 @@ export function buildPushPayload(
     body: String(notification.message || ''),
     notificationId: String(notification.id || ''),
     category: String(notification.category || 'system'),
+    tag: notification.id ? `ssk-notif-${notification.id}` : 'ssk-live-alert',
     badgeCount: safeBadge,
   });
 }
@@ -222,23 +322,69 @@ function saveSubscriptionsToDisk(records: readonly StoredPushSubscription[]) {
       mode: 0o600,
     });
     fs.renameSync(tmpPath, SUBSCRIPTIONS_PATH);
+  } catch (err) {
+    console.error('[push] Failed to save subscriptions:', err instanceof Error ? err.message : err);
+  }
+}
+
+function loadPushStateFromDisk(): PushStateData {
+  try {
+    if (!fs.existsSync(PUSH_STATE_PATH)) {
+      return { notifications: [], userUnreadOverrides: {} };
+    }
+    const parsed = JSON.parse(fs.readFileSync(PUSH_STATE_PATH, 'utf8')) as Partial<PushStateData>;
+    return {
+      notifications: Array.isArray(parsed.notifications) ? parsed.notifications.slice(0, MAX_TRACKED_NOTIFICATIONS) : [],
+      userUnreadOverrides:
+        parsed.userUnreadOverrides && typeof parsed.userUnreadOverrides === 'object'
+          ? parsed.userUnreadOverrides
+          : {},
+    };
   } catch {
-    // ignore disk write failures gracefully
+    return { notifications: [], userUnreadOverrides: {} };
+  }
+}
+
+function savePushStateToDisk(state: PushStateData) {
+  try {
+    ensureDataDir();
+    const tmpPath = `${PUSH_STATE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    fs.renameSync(tmpPath, PUSH_STATE_PATH);
+  } catch (err) {
+    console.error('[push] Failed to save push state:', err instanceof Error ? err.message : err);
+  }
+}
+
+function getEndpointHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).hostname;
+  } catch {
+    return 'unknown-host';
   }
 }
 
 export class PushNotificationService {
   private readonly keys: VapidKeyPair;
   private subscriptions: StoredPushSubscription[];
+  private state: PushStateData;
 
   constructor() {
     this.keys = loadOrCreateVapidKeys();
     webpush.setVapidDetails(this.keys.subject, this.keys.publicKey, this.keys.privateKey);
     this.subscriptions = loadSubscriptionsFromDisk();
+    this.state = loadPushStateFromDisk();
   }
 
   getPublicKey(): string {
     return this.keys.publicKey;
+  }
+
+  getSubscriptionCount(): number {
+    return this.subscriptions.length;
   }
 
   subscribe(username: string, input: BrowserPushSubscriptionInput): void {
@@ -254,27 +400,124 @@ export class PushNotificationService {
     }
   }
 
+  recordNotification(
+    notification: RealtimeNotification,
+    options?: { actorUsername?: string; backorderOnly?: boolean }
+  ): void {
+    const readBy = new Set<string>(
+      (notification.readBy || []).map((r) => String(r || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const actorUserKey = String(options?.actorUsername || '').trim().toLowerCase();
+    if (actorUserKey) readBy.add(actorUserKey);
+
+    this.state.notifications = upsertTrackedNotification(this.state.notifications, {
+      id: notification.id,
+      actor: options?.actorUsername || notification.actor,
+      backorderOnly: options?.backorderOnly ?? notification.category === 'backorder',
+      readBy: Array.from(readBy),
+      createdAt: notification.createdAt || new Date().toISOString(),
+    });
+    savePushStateToDisk(this.state);
+  }
+
+  syncUserUnreadState(
+    username: string,
+    payload: {
+      unreadCount?: number;
+      markAllRead?: boolean;
+      readNotificationId?: string;
+      cleared?: boolean;
+    }
+  ): void {
+    const userKey = String(username || '').trim().toLowerCase();
+    if (!userKey) return;
+
+    if (payload.cleared) {
+      this.state.notifications = [];
+      this.state.userUnreadOverrides = {};
+      savePushStateToDisk(this.state);
+      return;
+    }
+
+    if (payload.markAllRead) {
+      this.state.notifications = this.state.notifications.map((n) => {
+        if (n.readBy.some((r) => r.trim().toLowerCase() === userKey)) return n;
+        return { ...n, readBy: [...n.readBy, userKey] };
+      });
+    }
+
+    if (payload.readNotificationId) {
+      const targetId = payload.readNotificationId.trim();
+      this.state.notifications = this.state.notifications.map((n) => {
+        if (n.id !== targetId) return n;
+        if (n.readBy.some((r) => r.trim().toLowerCase() === userKey)) return n;
+        return { ...n, readBy: [...n.readBy, userKey] };
+      });
+    }
+
+    if (typeof payload.unreadCount === 'number' && Number.isFinite(payload.unreadCount)) {
+      this.state.userUnreadOverrides[userKey] = {
+        count: Math.max(0, Math.floor(payload.unreadCount)),
+        syncedAt: new Date().toISOString(),
+      };
+    } else if (payload.markAllRead) {
+      this.state.userUnreadOverrides[userKey] = {
+        count: 0,
+        syncedAt: new Date().toISOString(),
+      };
+    }
+
+    savePushStateToDisk(this.state);
+  }
+
+  getUnreadCount(username: string, role: UserRole | null, fallbackCount = 0): number {
+    const userKey = String(username || '').trim().toLowerCase();
+    if (!userKey) return 0;
+    const hasOverride = Boolean(this.state.userUnreadOverrides[userKey]);
+    if (hasOverride || this.state.notifications.length > 0) {
+      return computeTrackedUnreadCount(this.state, username, role);
+    }
+    return Math.max(0, Math.floor(Number(fallbackCount) || 0));
+  }
+
   async sendNotification(
     notification: RealtimeNotification,
     options: {
       excludeUsername?: string;
       backorderOnly?: boolean;
+      record?: boolean;
       getUserRole: (username: string) => UserRole | null;
-      getUnreadCount: (username: string) => number;
+      getUnreadCount?: (username: string) => number;
     }
-  ): Promise<void> {
+  ): Promise<PushDispatchResult> {
+    if (options.record !== false) {
+      this.recordNotification(notification, {
+        actorUsername: options.excludeUsername ?? notification.actor,
+        backorderOnly: options.backorderOnly,
+      });
+    }
+
     const recipients = filterRecipientSubscriptions(this.subscriptions, {
       excludeUsername: options.excludeUsername,
       backorderOnly: options.backorderOnly,
       getUserRole: options.getUserRole,
     });
-    if (recipients.length === 0) return;
+    if (recipients.length === 0) {
+      return { recipients: 0, sent: 0, failed: 0, removedExpired: 0 };
+    }
 
     const expiredEndpoints: string[] = [];
+    let sent = 0;
+    let failed = 0;
 
     await Promise.allSettled(
       recipients.map(async (sub) => {
-        const badgeCount = options.getUnreadCount(sub.username);
+        const role = options.getUserRole(sub.username);
+        const fallback = options.getUnreadCount ? options.getUnreadCount(sub.username) : 0;
+        const badgeCount = Math.max(
+          1,
+          this.getUnreadCount(sub.username, role, fallback)
+        );
         const payload = buildPushPayload(notification, badgeCount);
         try {
           await webpush.sendNotification(
@@ -289,11 +532,16 @@ export class PushNotificationService {
               urgency: 'high',
             }
           );
+          sent += 1;
         } catch (err) {
+          failed += 1;
           const statusCode =
             typeof err === 'object' && err !== null && 'statusCode' in err
               ? Number((err as { statusCode?: unknown }).statusCode)
               : 0;
+          console.warn(
+            `[push] Delivery failed (${statusCode || 'ERR'}) to ${getEndpointHost(sub.endpoint)}`
+          );
           if (statusCode === 404 || statusCode === 410) {
             expiredEndpoints.push(sub.endpoint);
           }
@@ -306,5 +554,12 @@ export class PushNotificationService {
       this.subscriptions = this.subscriptions.filter((s) => !expiredSet.has(s.endpoint));
       saveSubscriptionsToDisk(this.subscriptions);
     }
+
+    return {
+      recipients: recipients.length,
+      sent,
+      failed,
+      removedExpired: expiredEndpoints.length,
+    };
   }
 }

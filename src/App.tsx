@@ -88,8 +88,11 @@ import {
   invalidateGoogleAccessToken,
 } from './services/googleAuth';
 import {
+  dispatchPushNotification,
   ensurePushSubscription,
+  persistPushSubscriptionJson,
   removePushSubscription,
+  syncPushBadgeState,
 } from './services/pushClient';
 import {
   buildCachedSnapshot,
@@ -106,6 +109,7 @@ import {
   shouldSkipSelfActor,
   subscribeSupabaseLiveAlerts,
   syncProductRowToSupabase,
+  syncServiceWorkerBadge,
   type SupabaseRealtimeStatus,
 } from './services/supabaseRealtime';
 import { useLanguage } from './contexts/LanguageContext';
@@ -409,7 +413,7 @@ export default function App() {
         try {
           const n = new window.Notification(notif.title, {
             body: notif.message,
-            tag: 'ssk-live-alert',
+            tag: notif.id ? `ssk-notif-${notif.id}` : 'ssk-live-alert',
             icon: iconUrl,
           });
           n.onclick = () => {
@@ -432,16 +436,26 @@ export default function App() {
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const handleSwMessage = (event: MessageEvent) => {
-      const payload = event.data as { type?: string; notificationId?: string } | null;
+      const payload = event.data as {
+        type?: string;
+        notificationId?: string;
+        subscription?: PushSubscriptionJSON;
+      } | null;
       if (payload?.type === 'SSK_OPEN_NOTIFICATION') {
         openNotificationsRef.current(payload.notificationId || undefined);
+      } else if (
+        payload?.type === 'SSK_PUSH_SUBSCRIPTION_CHANGED' &&
+        payload.subscription &&
+        user?.username
+      ) {
+        void persistPushSubscriptionJson(user.username, payload.subscription);
       }
     };
     navigator.serviceWorker.addEventListener('message', handleSwMessage);
     return () => {
       navigator.serviceWorker.removeEventListener('message', handleSwMessage);
     };
-  }, []);
+  }, [user?.username]);
 
   const processIncomingNotifications = useCallback(
     (incoming: RealtimeNotification[], usernameOverride?: string | null) => {
@@ -1625,6 +1639,7 @@ export default function App() {
       setInitialDataLoaded(false);
       setNotifDrawerOpen(false);
       void syncAppBadgeSafe(0);
+      void clearServiceWorkerBadge();
       setUser(null);
       setBackorders([]);
       setIsEditingQuotation(false);
@@ -1707,6 +1722,16 @@ export default function App() {
         body: [res.product.code, res.product.name].filter(Boolean).join(' - '),
         sender: user.name || user.username,
       });
+      void dispatchPushNotification({
+        username: user.username,
+        actorDisplayName: user.name || user.username,
+        notification: {
+          category: 'product',
+          action: 'created',
+          title: 'เพิ่มสินค้าใหม่',
+          message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
+        },
+      });
       await autoPushToSheets(['products']);
       await refreshAfterMutationIfNoWs();
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('เพิ่มรายการสินค้าเรียบร้อยแล้ว', 'Product added successfully'), 'success');
@@ -1735,6 +1760,16 @@ export default function App() {
         title: 'อัปเดตรายการสินค้า',
         body: [res.product.code, res.product.name].filter(Boolean).join(' - '),
         sender: user.name || user.username,
+      });
+      void dispatchPushNotification({
+        username: user.username,
+        actorDisplayName: user.name || user.username,
+        notification: {
+          category: 'product',
+          action: 'updated',
+          title: 'อัปเดตรายการสินค้า',
+          message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
+        },
       });
       await autoPushToSheets(['products']);
       await refreshAfterMutationIfNoWs();
@@ -1772,6 +1807,16 @@ export default function App() {
             body: [product.code, product.name].filter(Boolean).join(' - '),
             sender: user.name || user.username,
           });
+          void dispatchPushNotification({
+            username: user.username,
+            actorDisplayName: user.name || user.username,
+            notification: {
+              category: 'product',
+              action: 'deleted',
+              title: 'ลบรายการสินค้า',
+              message: [product.code, product.name].filter(Boolean).join(' - '),
+            },
+          });
           await autoPushToSheets(['products']);
           await refreshAfterMutationIfNoWs();
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบรายการสินค้าเรียบร้อยแล้ว', 'Product deleted successfully'), 'success');
@@ -1804,6 +1849,16 @@ export default function App() {
         title: 'เพิ่มสินค้าใหม่',
         body: [res.product.code, res.product.name].filter(Boolean).join(' - '),
         sender: user.name || user.username,
+      });
+      void dispatchPushNotification({
+        username: user.username,
+        actorDisplayName: user.name || user.username,
+        notification: {
+          category: 'product',
+          action: 'created',
+          title: 'เพิ่มสินค้าใหม่',
+          message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
+        },
       });
       await autoPushToSheets(['products']);
       await refreshAfterMutationIfNoWs();
@@ -1840,6 +1895,16 @@ export default function App() {
         title: isEditingQuotation ? 'แก้ไขใบเสนอราคา' : 'สร้างใบเสนอราคาใหม่',
         body: [res.quotation.quoteNumber, res.quotation.customerName].filter(Boolean).join(' - '),
         sender: user.name || user.username,
+      });
+      void dispatchPushNotification({
+        username: user.username,
+        actorDisplayName: user.name || user.username,
+        notification: {
+          category: 'quotation',
+          action: isEditingQuotation ? 'updated' : 'created',
+          title: isEditingQuotation ? 'แก้ไขใบเสนอราคา' : 'สร้างใบเสนอราคาใหม่',
+          message: [res.quotation.quoteNumber, res.quotation.customerName].filter(Boolean).join(' - '),
+        },
       });
       await autoPushToSheets(['quotations', 'customers']);
       await refreshAfterMutationIfNoWs();
@@ -1966,6 +2031,16 @@ export default function App() {
             body: [record.quoteNumber, record.customerName].filter(Boolean).join(' - '),
             sender: user.name || user.username,
           });
+          void dispatchPushNotification({
+            username: user.username,
+            actorDisplayName: user.name || user.username,
+            notification: {
+              category: 'quotation',
+              action: 'deleted',
+              title: 'ลบใบเสนอราคา',
+              message: [record.quoteNumber, record.customerName].filter(Boolean).join(' - '),
+            },
+          });
           await autoPushToSheets(['quotations']);
           await refreshAfterMutationIfNoWs();
           if (isEditingQuotation && draft.quoteNumber === record.quoteNumber) {
@@ -2036,6 +2111,16 @@ export default function App() {
         body: [customer.code || res.customer?.code, customer.name || res.customer?.name].filter(Boolean).join(' - '),
         sender: user.name || user.username,
       });
+      void dispatchPushNotification({
+        username: user.username,
+        actorDisplayName: user.name || user.username,
+        notification: {
+          category: 'customer',
+          action: customer.id ? 'updated' : 'created',
+          title: customer.id ? 'อัปเดตข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่',
+          message: [customer.code || res.customer?.code, customer.name || res.customer?.name].filter(Boolean).join(' - '),
+        },
+      });
       await autoPushToSheets(['customers']);
       await refreshAfterMutationIfNoWs();
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer saved successfully'), 'success');
@@ -2069,6 +2154,16 @@ export default function App() {
             title: 'ลบข้อมูลลูกค้า',
             body: [customer.code, customer.name].filter(Boolean).join(' - '),
             sender: user.name || user.username,
+          });
+          void dispatchPushNotification({
+            username: user.username,
+            actorDisplayName: user.name || user.username,
+            notification: {
+              category: 'customer',
+              action: 'deleted',
+              title: 'ลบข้อมูลลูกค้า',
+              message: [customer.code, customer.name].filter(Boolean).join(' - '),
+            },
           });
           await autoPushToSheets(['customers']);
           await refreshAfterMutationIfNoWs();
@@ -2168,6 +2263,18 @@ export default function App() {
           .join(' - '),
         sender: user.name || user.username,
       });
+      void dispatchPushNotification({
+        username: user.username,
+        actorDisplayName: user.name || user.username,
+        notification: {
+          category: 'backorder',
+          action: isEditingBackorder ? 'updated' : 'created',
+          title: isEditingBackorder ? 'อัปเดตรายการค้างส่ง' : 'เพิ่มรายการค้างส่งใหม่',
+          message: [res.backorder?.poNumber || backorderDraft.poNumber, res.backorder?.customerName || backorderDraft.customerName]
+            .filter(Boolean)
+            .join(' - '),
+        },
+      });
       await autoPushToSheets(['backorders']);
       await refreshAfterMutationIfNoWs();
 
@@ -2228,6 +2335,16 @@ export default function App() {
             title: 'ลบรายการค้างส่ง',
             body: [record.poNumber, record.customerName].filter(Boolean).join(' - '),
             sender: user.name || user.username,
+          });
+          void dispatchPushNotification({
+            username: user.username,
+            actorDisplayName: user.name || user.username,
+            notification: {
+              category: 'backorder',
+              action: 'deleted',
+              title: 'ลบรายการค้างส่ง',
+              message: [record.poNumber, record.customerName].filter(Boolean).join(' - '),
+            },
           });
           await autoPushToSheets(['backorders']);
           await refreshAfterMutationIfNoWs();
@@ -2369,6 +2486,16 @@ export default function App() {
         body: [data.name, data.username].filter(Boolean).join(' - '),
         sender: user.name || user.username,
       });
+      void dispatchPushNotification({
+        username: user.username,
+        actorDisplayName: user.name || user.username,
+        notification: {
+          category: 'user',
+          action: data.id ? 'updated' : 'created',
+          title: data.id ? 'อัปเดตผู้ใช้งาน' : 'เพิ่มผู้ใช้งานใหม่',
+          message: [data.name, data.username].filter(Boolean).join(' - '),
+        },
+      });
       await autoPushToSheets(['users']);
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลผู้ใช้งานเรียบร้อยแล้ว', 'User account saved successfully'), 'success');
     } catch (err) {
@@ -2449,6 +2576,16 @@ export default function App() {
             body: [targetUser.name, targetUser.username].filter(Boolean).join(' - '),
             sender: user.name || user.username,
           });
+          void dispatchPushNotification({
+            username: user.username,
+            actorDisplayName: user.name || user.username,
+            notification: {
+              category: 'user',
+              action: 'deleted',
+              title: 'ลบผู้ใช้งาน',
+              message: [targetUser.name, targetUser.username].filter(Boolean).join(' - '),
+            },
+          });
           await autoPushToSheets(['users']);
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบบัญชีผู้ใช้งานเรียบร้อยแล้ว', 'User account deleted'), 'success');
         } catch (err) {
@@ -2469,18 +2606,38 @@ export default function App() {
 
   useEffect(() => {
     const count = user ? unreadNotifications : 0;
-    if (typeof document !== 'undefined') {
-      document.title = formatDocumentTitleWithBadge(baseDocumentTitleRef.current, count);
+    const applyBadge = () => {
+      if (typeof document !== 'undefined') {
+        document.title = formatDocumentTitleWithBadge(baseDocumentTitleRef.current, count);
+      }
+      void syncAppBadgeSafe(count);
+      void syncServiceWorkerBadge(count);
+    };
+    applyBadge();
+    if (user?.username) {
+      const timer = window.setTimeout(() => {
+        void syncPushBadgeState(user.username, { unreadCount: count });
+      }, 300);
+      const onVisibility = () => {
+        if (document.visibilityState === 'visible') {
+          applyBadge();
+        }
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      return () => {
+        window.clearTimeout(timer);
+        document.removeEventListener('visibilitychange', onVisibility);
+      };
     }
-    void syncAppBadgeSafe(count);
-    if (count === 0) {
-      void clearServiceWorkerBadge();
-    }
+    return undefined;
   }, [unreadNotifications, user]);
 
   const handleMarkAllRead = useCallback(async () => {
     if (!user) return;
     setNotifications((prev) => markNotificationsReadOptimistic(prev, user.username));
+    void syncAppBadgeSafe(0);
+    void clearServiceWorkerBadge();
+    void syncPushBadgeState(user.username, { markAllRead: true, unreadCount: 0 });
     try {
       const res = await markAllNotificationsReadRequest(user.username);
       setNotifications(res.notifications);
@@ -2492,9 +2649,19 @@ export default function App() {
   const handleMarkOneRead = useCallback(
     async (notificationId: string) => {
       if (!user) return;
-      setNotifications((prev) =>
-        markNotificationsReadOptimistic(prev, user.username, notificationId)
+      const optimistic = markNotificationsReadOptimistic(
+        notificationsRef.current,
+        user.username,
+        notificationId
       );
+      setNotifications(optimistic);
+      const nextCount = computeUnreadCount(optimistic, user.username);
+      void syncAppBadgeSafe(nextCount);
+      void syncServiceWorkerBadge(nextCount);
+      void syncPushBadgeState(user.username, {
+        readNotificationId: notificationId,
+        unreadCount: nextCount,
+      });
       try {
         const res = await markNotificationReadRequest(notificationId, user.username);
         setNotifications(res.notifications);
@@ -2525,6 +2692,9 @@ export default function App() {
 
   const handleClearNotifications = async () => {
     if (!user) return;
+    void syncAppBadgeSafe(0);
+    void clearServiceWorkerBadge();
+    void syncPushBadgeState(user.username, { cleared: true, unreadCount: 0 });
     try {
       const res = await clearNotificationsRequest(user.username);
       setNotifications(res.notifications);
