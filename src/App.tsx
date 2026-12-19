@@ -1068,12 +1068,55 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [user, initialDataLoaded, products, customers, quotations, backorders, categoryRules, notifications]);
 
-  // Keep Web Push subscription synced on login when permission is already granted
+  const [pushSubscriptionState, setPushSubscriptionState] = useState<
+    'idle' | 'connecting' | 'subscribed' | 'unavailable' | 'unsupported'
+  >('idle');
+
+  // Keep Web Push subscription synced automatically with backoff retry when permission is granted
   useEffect(() => {
-    if (!user || typeof window === 'undefined' || !('Notification' in window)) return;
-    if (window.Notification.permission === 'granted') {
-      void ensurePushSubscription(user.username);
+    if (!user || typeof window === 'undefined' || !('Notification' in window)) {
+      setPushSubscriptionState('idle');
+      return;
     }
+    let cancelled = false;
+    let retryTimer: number | null = null;
+
+    const syncPush = (attempt = 0) => {
+      if (cancelled) return;
+      if (window.Notification.permission !== 'granted') {
+        setPushSubscriptionState('idle');
+        return;
+      }
+      setPushSubscriptionState((prev) => (prev === 'subscribed' ? 'subscribed' : 'connecting'));
+      void ensurePushSubscription(user.username).then((result) => {
+        if (cancelled) return;
+        if (result === 'subscribed') {
+          setPushSubscriptionState('subscribed');
+        } else if (result === 'unsupported') {
+          setPushSubscriptionState('unsupported');
+        } else {
+          setPushSubscriptionState('connecting');
+          const delay = Math.min(30000, 2000 * Math.pow(1.6, attempt));
+          retryTimer = window.setTimeout(() => syncPush(attempt + 1), delay);
+        }
+      });
+    };
+
+    syncPush(0);
+    const onOnline = () => syncPush(0);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncPush(0);
+      }
+    };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [user]);
 
   // Supabase Realtime (< 1s Broadcast 'live-alerts' + Postgres Changes on public.products)
@@ -2757,12 +2800,18 @@ export default function App() {
                   categoryRules={categoryRules}
                   customersCount={customers.length}
                   quotationsCount={quotations.length}
+                  notifications={notifications}
+                  users={users}
+                  onlineUsers={onlineUsers}
+                  currentUser={user}
+                  unreadNotifications={unreadNotifications}
                   userRole={user.role}
                   onNavigate={setActivePage}
                   onSelectCategory={(code) => {
                     setProductCategoryFilter(code);
                     setActivePage('products');
                   }}
+                  onOpenNotifications={(notificationId) => handleOpenNotifications(notificationId)}
                 />
               )}
 
@@ -2872,6 +2921,9 @@ export default function App() {
       {!notifDrawerOpen && (
         <NotificationToasts
           toasts={toasts}
+          users={users}
+          onlineUsers={onlineUsers}
+          currentUser={user}
           onDismiss={(id) =>
             setToasts((prev) => prev.filter((t) => t.id !== id))
           }
@@ -2883,11 +2935,14 @@ export default function App() {
         open={notifDrawerOpen}
         onClose={() => setNotifDrawerOpen(false)}
         notifications={notifications}
+        users={users}
         onlineUsers={onlineUsers}
         currentUsername={user.username}
+        currentUserName={user.name}
         currentRole={user.role}
         wsConnected={wsConnected}
         supabaseLive={supabaseStatus === 'connected'}
+        pushSubscriptionState={pushSubscriptionState}
         onMarkOneRead={handleMarkOneRead}
         onMarkAllRead={handleMarkAllRead}
         onClearAll={handleClearNotifications}

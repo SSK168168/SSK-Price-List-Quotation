@@ -15,22 +15,34 @@ import {
 import { useLanguage } from '../contexts/LanguageContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { ensurePushSubscription, isWebPushSupported } from '../services/pushClient';
-import { resolveDevicePopupState } from '../shared/notificationHelpers';
+import {
+  formatNotificationMessageWithActorName,
+  resolveDevicePopupState,
+  resolveNotificationActorName,
+  type ActorNameSource,
+} from '../shared/notificationHelpers';
 import { formatNotificationTimestamp } from '../shared/syncDisplay';
 import type {
   ActiveUserPresence,
   RealtimeNotification,
+  UserAccount,
   UserRole,
 } from '../shared/types';
 
 interface NotificationToastProps {
   toasts: RealtimeNotification[];
+  users?: ActorNameSource[];
+  onlineUsers?: ActiveUserPresence[];
+  currentUser?: ActorNameSource | null;
   onDismiss: (id: string) => void;
   onSelectNotification?: (id: string) => void;
 }
 
 export const NotificationToasts: React.FC<NotificationToastProps> = ({
   toasts,
+  users = [],
+  onlineUsers = [],
+  currentUser,
   onDismiss,
   onSelectNotification,
 }) => {
@@ -65,10 +77,18 @@ export const NotificationToasts: React.FC<NotificationToastProps> = ({
                 {toast.title}
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 break-words">
-                {toast.message}
+                {formatNotificationMessageWithActorName(
+                  toast.message,
+                  toast.actor,
+                  resolveNotificationActorName(toast.actor, users, onlineUsers, currentUser)
+                )}
               </p>
               <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1 tabular-nums">
-                {formatNotificationTimestamp(toast.createdAt, lang, false)}
+                {t(
+                  `โดย ${resolveNotificationActorName(toast.actor, users, onlineUsers, currentUser)}`,
+                  `By ${resolveNotificationActorName(toast.actor, users, onlineUsers, currentUser)}`
+                )}{' '}
+                · {formatNotificationTimestamp(toast.createdAt, lang, false)}
               </div>
             </div>
           </button>
@@ -90,11 +110,14 @@ interface NotificationDrawerProps {
   open: boolean;
   onClose: () => void;
   notifications: RealtimeNotification[];
+  users?: UserAccount[];
   onlineUsers: ActiveUserPresence[];
   currentUsername: string;
+  currentUserName?: string;
   currentRole: UserRole;
   wsConnected: boolean;
   supabaseLive?: boolean;
+  pushSubscriptionState?: 'idle' | 'connecting' | 'subscribed' | 'unavailable' | 'unsupported';
   onMarkOneRead: (id: string) => void;
   onMarkAllRead: () => void;
   onClearAll: () => void;
@@ -104,11 +127,14 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   open,
   onClose,
   notifications,
+  users = [],
   onlineUsers,
   currentUsername,
+  currentUserName,
   currentRole,
   wsConnected,
   supabaseLive = false,
+  pushSubscriptionState,
   onMarkOneRead,
   onMarkAllRead,
   onClearAll,
@@ -120,25 +146,59 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       ? window.Notification.permission
       : 'unsupported'
   );
-  const [pushStatus, setPushStatus] = useState<'idle' | 'subscribed' | 'unavailable' | 'unsupported'>('idle');
+  const [localPushStatus, setLocalPushStatus] = useState<
+    'idle' | 'connecting' | 'subscribed' | 'unsupported'
+  >('idle');
+
+  const effectivePushStatus =
+    pushSubscriptionState === 'subscribed' || localPushStatus === 'subscribed'
+      ? 'subscribed'
+      : pushSubscriptionState === 'unsupported' || localPushStatus === 'unsupported'
+        ? 'unsupported'
+        : browserPerm === 'granted'
+          ? 'connecting'
+          : 'idle';
 
   useEffect(() => {
     if (!open) return;
-    if (typeof window !== 'undefined' && 'Notification' in window) {
+    let cancelled = false;
+    let retryTimer: number | null = null;
+
+    const connectPushAuto = (attempt = 0) => {
+      if (cancelled || typeof window === 'undefined' || !('Notification' in window)) return;
       const perm = window.Notification.permission;
       setBrowserPerm(perm);
-      if (perm === 'granted' && currentUsername) {
-        if (!isWebPushSupported()) {
-          setPushStatus('unsupported');
+      if (perm !== 'granted' || !currentUsername) return;
+      if (!isWebPushSupported()) {
+        setLocalPushStatus('unsupported');
+        return;
+      }
+      setLocalPushStatus('connecting');
+      void ensurePushSubscription(currentUsername).then((res) => {
+        if (cancelled) return;
+        if (res === 'subscribed') {
+          setLocalPushStatus('subscribed');
+        } else if (res === 'unsupported') {
+          setLocalPushStatus('unsupported');
         } else {
-          void ensurePushSubscription(currentUsername).then((res) => {
-            setPushStatus(res === 'subscribed' ? 'subscribed' : res === 'unsupported' ? 'unsupported' : 'unavailable');
-          });
+          setLocalPushStatus('connecting');
+          const delay = Math.min(15000, 2000 * Math.pow(1.5, attempt));
+          retryTimer = window.setTimeout(() => connectPushAuto(attempt + 1), delay);
         }
+      });
+    };
+
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      setBrowserPerm(window.Notification.permission);
+      if (window.Notification.permission === 'granted' && pushSubscriptionState !== 'subscribed') {
+        connectPushAuto(0);
       }
     } else {
       setBrowserPerm('unsupported');
     }
+
+    const onOnline = () => connectPushAuto(0);
+    window.addEventListener('online', onOnline);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -146,8 +206,13 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, currentUsername]);
+    return () => {
+      cancelled = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, onClose, currentUsername, pushSubscriptionState]);
 
   const handleRequestPopupPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
@@ -155,18 +220,19 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       const result = await window.Notification.requestPermission();
       setBrowserPerm(result);
       if (result === 'granted' && currentUsername) {
+        setLocalPushStatus('connecting');
         const subResult = await ensurePushSubscription(currentUsername);
-        setPushStatus(subResult === 'subscribed' ? 'subscribed' : subResult === 'unsupported' ? 'unsupported' : 'unavailable');
+        setLocalPushStatus(
+          subResult === 'subscribed'
+            ? 'subscribed'
+            : subResult === 'unsupported'
+              ? 'unsupported'
+              : 'connecting'
+        );
       }
     } catch {
       // ignore unsupported permission prompt errors
     }
-  };
-
-  const handleRetryPushSubscription = async () => {
-    if (!currentUsername) return;
-    const subResult = await ensurePushSubscription(currentUsername);
-    setPushStatus(subResult === 'subscribed' ? 'subscribed' : subResult === 'unsupported' ? 'unsupported' : 'unavailable');
   };
 
   if (!open) return null;
@@ -235,7 +301,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           </div>
         )}
 
-        {devicePopupState === 'granted' && pushStatus === 'subscribed' && (
+        {devicePopupState === 'granted' && effectivePushStatus === 'subscribed' && (
           <div className="px-4 py-2 bg-emerald-50/80 dark:bg-emerald-950/30 border-b border-emerald-200 dark:border-emerald-900 flex items-center gap-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-200">
             <BellRing className="w-3.5 h-3.5 shrink-0" />
             <span>
@@ -247,21 +313,15 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           </div>
         )}
 
-        {devicePopupState === 'granted' && pushStatus === 'unavailable' && (
-          <div className="px-4 py-2 bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900 flex items-center justify-between gap-2 text-[11px] font-medium text-amber-900 dark:text-amber-200">
-            <span className="min-w-0">
+        {devicePopupState === 'granted' && effectivePushStatus === 'connecting' && (
+          <div className="px-4 py-2 bg-sky-50/70 dark:bg-sky-950/30 border-b border-sky-200 dark:border-sky-900 flex items-center gap-2 text-[11px] font-medium text-sky-800 dark:text-sky-200">
+            <BellRing className="w-3.5 h-3.5 shrink-0 animate-pulse" />
+            <span>
               {t(
-                'ยังเชื่อมต่อบริการแจ้งเตือนขณะปิดแอปไม่สำเร็จ',
-                'Could not connect background push service yet'
+                'กำลังเชื่อมต่อบริการแจ้งเตือนขณะปิดแอปอัตโนมัติ...',
+                'Connecting background push notifications automatically...'
               )}
             </span>
-            <button
-              type="button"
-              onClick={handleRetryPushSubscription}
-              className="shrink-0 min-h-[30px] px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold"
-            >
-              {t('ลองใหม่', 'Retry')}
-            </button>
           </div>
         )}
 
@@ -347,6 +407,17 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           ) : (
             notifications.map((n) => {
               const isRead = n.readBy.some((r) => r.trim().toLowerCase() === uKey);
+              const actorDisplayName = resolveNotificationActorName(
+                n.actor,
+                users,
+                onlineUsers,
+                { username: currentUsername, name: currentUserName }
+              );
+              const displayMessage = formatNotificationMessageWithActorName(
+                n.message,
+                n.actor,
+                actorDisplayName
+              );
               return (
                 <button
                   key={n.id}
@@ -373,10 +444,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-                    {n.message}
+                    {displayMessage}
                   </p>
                   <div className="flex items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500 mt-1.5 tabular-nums">
-                    <span>{t(`โดย ${n.actor}`, `By ${n.actor}`)}</span>
+                    <span>{t(`โดย ${actorDisplayName}`, `By ${actorDisplayName}`)}</span>
                     <span aria-hidden="true">·</span>
                     <span>
                       {formatNotificationTimestamp(n.createdAt, lang, true)}

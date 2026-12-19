@@ -122,3 +122,62 @@ export function resolveDevicePopupState(params: {
   return 'default';
 }
 
+export interface ActorNameSource {
+  username?: string | null;
+  name?: string | null;
+}
+
+export function resolveNotificationActorName(
+  actor: string | null | undefined,
+  users: readonly ActorNameSource[] = [],
+  onlineUsers: readonly ActorNameSource[] = [],
+  currentUser?: ActorNameSource | null
+): string {
+  const raw = String(actor ?? '').trim();
+  if (!raw) return '';
+  const needle = raw.toLowerCase();
+
+  const pools: Array<readonly ActorNameSource[]> = [
+    users,
+    onlineUsers,
+    currentUser ? [currentUser] : [],
+  ];
+
+  for (const pool of pools) {
+    for (const candidate of pool) {
+      const u = String(candidate?.username ?? '').trim().toLowerCase();
+      const n = String(candidate?.name ?? '').trim();
+      if (!n) continue;
+      if ((u && u === needle) || n.toLowerCase() === needle) {
+        return n;
+      }
+    }
+  }
+
+  return raw;
+}
+
+export function formatNotificationMessageWithActorName(
+  message: string | null | undefined,
+  rawActor: string | null | undefined,
+  resolvedActorName: string | null | undefined
+): string {
+  const msg = String(message ?? '');
+  const actor = String(rawActor ?? '').trim();
+  const display = String(resolvedActorName ?? '').trim();
+  if (!msg || !actor || !display || actor.toLowerCase() === display.toLowerCase()) {
+    return msg;
+  }
+
+  const lowerMsg = msg.toLowerCase();
+  const lowerActor = actor.toLowerCase();
+  if (lowerMsg.startsWith(lowerActor)) {
+    const after = msg.slice(actor.length);
+    if (!after || /^[\s:：,\-]/.test(after)) {
+      return `${display}${after}`;
+    }
+  }
+
+  return msg;
+}
+

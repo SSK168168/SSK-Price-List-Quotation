@@ -70,8 +70,40 @@ export function isWebPushSupported(): boolean {
   );
 }
 
+const inFlightSubscriptions = new Map<string, Promise<PushRegistrationResult>>();
+
+function waitForWorkerActivated(
+  worker: ServiceWorker | null | undefined,
+  timeoutMs = 10000
+): Promise<boolean> {
+  if (!worker) return Promise.resolve(false);
+  if (worker.state === 'activated') return Promise.resolve(true);
+  if (worker.state === 'redundant') return Promise.resolve(false);
+
+  return new Promise<boolean>((resolve) => {
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      worker.removeEventListener('statechange', onStateChange);
+      resolve(ok);
+    };
+    const onStateChange = () => {
+      if (worker.state === 'activated') finish(true);
+      else if (worker.state === 'redundant') finish(false);
+    };
+    const timer = window.setTimeout(() => finish(worker.state === 'activated'), timeoutMs);
+    worker.addEventListener('statechange', onStateChange);
+  });
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
 async function getReadyServiceWorkerRegistration(
-  timeoutMs = 8000
+  timeoutMs = 10000
 ): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
     return null;
@@ -80,12 +112,9 @@ async function getReadyServiceWorkerRegistration(
   let reg = await navigator.serviceWorker.getRegistration();
   if (!reg) {
     try {
-      const base = (import.meta as unknown as { env?: Record<string, unknown> })?.env?.BASE_URL;
-      const basePath = typeof base === 'string' && base ? base : '/';
-      const swUrl =
-        (import.meta as unknown as { env?: Record<string, unknown> })?.env?.DEV
-          ? `${basePath}dev-sw.js?dev-sw`
-          : `${basePath}sw.js`;
+      const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> })?.env;
+      const basePath = typeof metaEnv?.BASE_URL === 'string' && metaEnv.BASE_URL ? metaEnv.BASE_URL : '/';
+      const swUrl = metaEnv?.DEV ? `${basePath}dev-sw.js?dev-sw` : `${basePath}sw.js`;
       reg = await navigator.serviceWorker.register(swUrl, {
         scope: basePath,
         type: 'classic',
@@ -95,16 +124,58 @@ async function getReadyServiceWorkerRegistration(
     }
   }
 
-  if (reg?.active) {
+  if (reg?.active && reg.active.state === 'activated') {
     return reg;
   }
 
+  const candidateWorker = reg?.installing || reg?.waiting || reg?.active;
+  if (candidateWorker) {
+    const activated = await waitForWorkerActivated(candidateWorker, timeoutMs);
+    if (activated && reg?.active) {
+      return reg;
+    }
+  }
+
   return Promise.race([
-    navigator.serviceWorker.ready.then((r) => r || null),
+    navigator.serviceWorker.ready.then((r) => (r?.active ? r : null)),
     new Promise<ServiceWorkerRegistration | null>((resolve) => {
-      window.setTimeout(() => resolve(reg || null), timeoutMs);
+      window.setTimeout(() => resolve(reg?.active ? reg : null), Math.min(timeoutMs, 6000));
     }),
   ]);
+}
+
+async function attemptPushSubscriptionOnce(
+  cleanUser: string
+): Promise<PushRegistrationResult> {
+  const keyRes = await fetch(buildPushApiUrl('/api/push/public-key'), {
+    cache: 'no-store',
+  });
+  if (!keyRes.ok) return 'unavailable';
+  const keyData = (await keyRes.json()) as { configured?: boolean; publicKey?: string };
+  if (!keyData.configured || !keyData.publicKey) return 'unavailable';
+
+  const registration = await getReadyServiceWorkerRegistration();
+  if (!registration?.pushManager) return 'unsupported';
+  if (!registration.active) return 'unavailable';
+
+  let subscription = await registration.pushManager.getSubscription();
+  if (subscription) {
+    const existingKey = subscription.options?.applicationServerKey;
+    if (existingKey && !doesVapidKeyMatch(existingKey, keyData.publicKey)) {
+      await subscription.unsubscribe().catch(() => undefined);
+      subscription = null;
+    }
+  }
+
+  if (!subscription) {
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+    });
+  }
+
+  const subJson = subscription.toJSON();
+  return await persistPushSubscriptionJson(cleanUser, subJson);
 }
 
 export async function ensurePushSubscription(
@@ -114,38 +185,34 @@ export async function ensurePushSubscription(
   if (!cleanUser || !isWebPushSupported()) return 'unsupported';
   if (window.Notification.permission !== 'granted') return 'permission-required';
 
-  try {
-    const keyRes = await fetch(buildPushApiUrl('/api/push/public-key'), {
-      cache: 'no-store',
-    });
-    if (!keyRes.ok) return 'unavailable';
-    const keyData = (await keyRes.json()) as { configured?: boolean; publicKey?: string };
-    if (!keyData.configured || !keyData.publicKey) return 'unavailable';
+  const existingPromise = inFlightSubscriptions.get(cleanUser.toLowerCase());
+  if (existingPromise) {
+    return existingPromise;
+  }
 
-    const registration = await getReadyServiceWorkerRegistration();
-    if (!registration?.pushManager) return 'unsupported';
-
-    let subscription = await registration.pushManager.getSubscription();
-    if (subscription) {
-      const existingKey = subscription.options?.applicationServerKey;
-      if (existingKey && !doesVapidKeyMatch(existingKey, keyData.publicKey)) {
-        // Server VAPID keys changed; replace stale subscription cleanly
-        await subscription.unsubscribe().catch(() => undefined);
-        subscription = null;
+  const run = (async (): Promise<PushRegistrationResult> => {
+    const retryDelays = [0, 450, 1200];
+    for (let i = 0; i < retryDelays.length; i += 1) {
+      if (retryDelays[i] > 0) {
+        await sleep(retryDelays[i]);
+      }
+      try {
+        const result = await attemptPushSubscriptionOnce(cleanUser);
+        if (result === 'subscribed' || result === 'unsupported' || result === 'permission-required') {
+          return result;
+        }
+      } catch {
+        // retry on transient network or SW activation timing error
       }
     }
-
-    if (!subscription) {
-      subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
-      });
-    }
-
-    const subJson = subscription.toJSON();
-    return await persistPushSubscriptionJson(cleanUser, subJson);
-  } catch {
     return 'unavailable';
+  })();
+
+  inFlightSubscriptions.set(cleanUser.toLowerCase(), run);
+  try {
+    return await run;
+  } finally {
+    inFlightSubscriptions.delete(cleanUser.toLowerCase());
   }
 }
 

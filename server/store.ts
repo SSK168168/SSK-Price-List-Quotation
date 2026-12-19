@@ -473,13 +473,35 @@ class DataStore {
     actor: string;
     targetId?: string;
   }): RealtimeNotification {
+    const rawActor = String(params.actor || '').trim();
+    const matchedUser = rawActor
+      ? this.state.users.find(
+          (u) =>
+            u.username.trim().toLowerCase() === rawActor.toLowerCase() ||
+            u.name.trim().toLowerCase() === rawActor.toLowerCase()
+        )
+      : undefined;
+    const displayActor = matchedUser?.name?.trim() || rawActor;
+    let displayMessage = String(params.message || '');
+    if (
+      rawActor &&
+      displayActor &&
+      rawActor.toLowerCase() !== displayActor.toLowerCase() &&
+      displayMessage.toLowerCase().startsWith(rawActor.toLowerCase())
+    ) {
+      const after = displayMessage.slice(rawActor.length);
+      if (!after || /^[\s:：,\-]/.test(after)) {
+        displayMessage = `${displayActor}${after}`;
+      }
+    }
+
     const notif: RealtimeNotification = {
       id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       category: params.category,
       action: params.action,
       title: params.title,
-      message: params.message,
-      actor: params.actor,
+      message: displayMessage,
+      actor: displayActor,
       targetId: params.targetId,
       createdAt: new Date().toISOString(),
       readBy: [],

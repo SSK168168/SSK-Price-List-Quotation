@@ -4,8 +4,10 @@ import {
   computeUnreadCount,
   extractNewUnreadNotifications,
   formatDocumentTitleWithBadge,
+  formatNotificationMessageWithActorName,
   markNotificationsReadOptimistic,
   resolveDevicePopupState,
+  resolveNotificationActorName,
   syncAppBadgeSafe,
 } from './notificationHelpers';
 import type { RealtimeNotification } from './types';
@@ -154,6 +156,36 @@ test('resolveDevicePopupState distinguishes iOS browser, iOS PWA, GAS iframe, an
       isGas: true,
     }),
     'gas-iframe'
+  );
+});
+
+test('resolveNotificationActorName resolves usernames to full names across user pools', () => {
+  const users = [
+    { username: 'admin', name: 'สมชาย ใจดี' },
+    { username: 'staff1', name: 'สุดา รักงาน' },
+  ];
+  const online = [{ username: 'sale2', name: 'วิชัย ขายเก่ง' }];
+  assert.equal(resolveNotificationActorName('ADMIN', users, online), 'สมชาย ใจดี');
+  assert.equal(resolveNotificationActorName('sale2', users, online), 'วิชัย ขายเก่ง');
+  assert.equal(
+    resolveNotificationActorName('me1', users, online, { username: 'me1', name: 'กนก สกุลศรี' }),
+    'กนก สกุลศรี'
+  );
+  assert.equal(resolveNotificationActorName('Google Sheets', users, online), 'Google Sheets');
+});
+
+test('formatNotificationMessageWithActorName replaces leading username without mutating unrelated words', () => {
+  assert.equal(
+    formatNotificationMessageWithActorName('admin เพิ่มสินค้า [A1] ท่อเหล็ก', 'admin', 'สมชาย ใจดี'),
+    'สมชาย ใจดี เพิ่มสินค้า [A1] ท่อเหล็ก'
+  );
+  assert.equal(
+    formatNotificationMessageWithActorName('staff1: ซิงค์ข้อมูลสำเร็จ', 'staff1', 'สุดา รักงาน'),
+    'สุดา รักงาน: ซิงค์ข้อมูลสำเร็จ'
+  );
+  assert.equal(
+    formatNotificationMessageWithActorName('administrator เพิ่มสินค้า', 'admin', 'สมชาย ใจดี'),
+    'administrator เพิ่มสินค้า'
   );
 });
 

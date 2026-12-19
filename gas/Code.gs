@@ -2836,16 +2836,43 @@ function saveNotifications_(list) {
 }
 
 function buildNotifItem_(category, action, title, message, actorUsername, targetId) {
+  var rawActor = String(actorUsername || '').trim();
+  var displayActor = rawActor;
+  if (rawActor && REQ_MEMO_ && Array.isArray(REQ_MEMO_.users)) {
+    var needle = rawActor.toLowerCase();
+    for (var i = 0; i < REQ_MEMO_.users.length; i++) {
+      var u = REQ_MEMO_.users[i];
+      if (!u) continue;
+      var uname = String(u.username || '').trim().toLowerCase();
+      var fullName = String(u.name || '').trim();
+      if (fullName && (uname === needle || fullName.toLowerCase() === needle)) {
+        displayActor = fullName;
+        break;
+      }
+    }
+  }
+  var displayMessage = String(message || '');
+  if (
+    rawActor &&
+    displayActor &&
+    rawActor.toLowerCase() !== displayActor.toLowerCase() &&
+    displayMessage.toLowerCase().indexOf(rawActor.toLowerCase()) === 0
+  ) {
+    var after = displayMessage.slice(rawActor.length);
+    if (!after || /^[\s:：,\-]/.test(after)) {
+      displayMessage = displayActor + after;
+    }
+  }
   return {
     id: 'notif-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000),
     category: category,
     action: action,
     title: title,
-    message: message,
-    actor: actorUsername,
+    message: displayMessage,
+    actor: displayActor,
     targetId: targetId || '',
     createdAt: new Date().toISOString(),
-    readBy: [String(actorUsername || '').toLowerCase()]
+    readBy: [rawActor.toLowerCase()]
   };
 }
 
