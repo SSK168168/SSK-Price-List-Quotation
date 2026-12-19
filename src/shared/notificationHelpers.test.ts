@@ -4,10 +4,12 @@ import {
   computeUnreadCount,
   extractNewUnreadNotifications,
   formatDocumentTitleWithBadge,
+  formatGasSheetChangeSummary,
   formatNotificationMessageWithActorName,
   markNotificationsReadOptimistic,
   resolveDevicePopupState,
   resolveNotificationActorName,
+  shouldSkipDuplicatePgAlert,
   syncAppBadgeSafe,
 } from './notificationHelpers';
 import type { RealtimeNotification } from './types';
@@ -188,4 +190,56 @@ test('formatNotificationMessageWithActorName replaces leading username without m
     'administrator เพิ่มสินค้า'
   );
 });
+
+test('shouldSkipDuplicatePgAlert suppresses postgres_changes alerts within the dedup window', () => {
+  const recent = new Map<string, number>();
+  recent.set('sku-101', 10_000);
+
+  assert.equal(shouldSkipDuplicatePgAlert(recent, 'SKU-101', 12_500, 4500), true);
+  assert.equal(shouldSkipDuplicatePgAlert(recent, 'sku-101', 14_500, 4500), true);
+  assert.equal(shouldSkipDuplicatePgAlert(recent, 'sku-101', 14_501, 4500), false);
+  assert.equal(shouldSkipDuplicatePgAlert(recent, 'sku-999', 10_500, 4500), false);
+  assert.equal(shouldSkipDuplicatePgAlert(recent, '', 10_500, 4500), false);
+});
+
+test('formatGasSheetChangeSummary formats new products, price diffs, single-cell edits, and multi-row batches', () => {
+  const created = formatGasSheetChangeSummary({
+    records: [{ id: 'P1', code: 'P1', name: 'ท่อ PVC', price: 120 }],
+    existingById: {},
+  });
+  assert.equal(created.action, 'created');
+  assert.equal(created.title, 'เพิ่มสินค้าใหม่จาก Google Sheets');
+  assert.equal(created.message, 'P1 - ท่อ PVC (ราคา 120.00 บาท)');
+  assert.equal(created.targetId, 'P1');
+
+  const priceDiff = formatGasSheetChangeSummary({
+    records: [{ id: 'P1', code: 'P1', name: 'ท่อ PVC', price: 150 }],
+    existingById: { P1: { price: 120 } },
+  });
+  assert.equal(priceDiff.action, 'updated');
+  assert.equal(priceDiff.title, 'แก้ไขราคาสินค้าใน Google Sheets');
+  assert.equal(priceDiff.message, 'P1 - ท่อ PVC (120.00 → 150.00 บาท)');
+
+  const singleCell = formatGasSheetChangeSummary({
+    records: [{ id: 'P2', code: 'P2', name: 'วาล์วน้ำ', price: 95 }],
+    existingById: { P2: { price: 95 } },
+    singleCellPriceEdit: { column: 5, oldValue: '80', newValue: '95' },
+  });
+  assert.equal(singleCell.action, 'updated');
+  assert.equal(singleCell.title, 'แก้ไขราคาสินค้าใน Google Sheets');
+  assert.equal(singleCell.message, 'P2 - วาล์วน้ำ (80.00 → 95.00 บาท)');
+
+  const multiRow = formatGasSheetChangeSummary({
+    records: [
+      { id: 'P1', code: 'P1', name: 'ท่อ PVC', price: 120 },
+      { id: 'P2', code: 'P2', name: 'ข้อต่อ', price: 15 },
+      { id: 'P3', code: 'P3', name: 'กาวทาท่อ', price: 45 },
+    ],
+    existingById: { P1: { price: 120 }, P2: { price: 10 }, P3: { price: 45 } },
+  });
+  assert.equal(multiRow.action, 'updated');
+  assert.equal(multiRow.title, 'แก้ไขราคาสินค้าใน Google Sheets');
+  assert.equal(multiRow.message, 'P1 - ท่อ PVC (10.00 → 15.00 บาท) (และอีก 2 รายการ)');
+});
+
 

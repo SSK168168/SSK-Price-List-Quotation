@@ -466,6 +466,8 @@ class DataStore {
   }
 
   public addNotification(params: {
+    id?: string;
+    createdAt?: string;
     category: NotificationCategory;
     action: RealtimeNotification['action'];
     title: string;
@@ -495,15 +497,26 @@ class DataStore {
       }
     }
 
+    const explicitId = typeof params.id === 'string' ? params.id.trim() : '';
+    const existing = explicitId
+      ? this.state.notifications.find((n) => n.id === explicitId)
+      : undefined;
+    if (existing) {
+      return existing;
+    }
+
     const notif: RealtimeNotification = {
-      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: explicitId || `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       category: params.category,
       action: params.action,
       title: params.title,
       message: displayMessage,
       actor: displayActor,
       targetId: params.targetId,
-      createdAt: new Date().toISOString(),
+      createdAt:
+        typeof params.createdAt === 'string' && !Number.isNaN(Date.parse(params.createdAt))
+          ? params.createdAt
+          : new Date().toISOString(),
       readBy: [],
     };
     this.state.notifications = [notif, ...this.state.notifications].slice(0, 60);

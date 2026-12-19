@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
@@ -643,6 +644,83 @@ async function startServer() {
     });
 
     res.json({ success: true, ...result });
+  });
+
+  // Google Apps Script webhook relay: persists Sheets alerts to กิจกรรมล่าสุด & sends closed-app Web Push
+  app.post('/api/push/gas-event', async (req, res) => {
+    const expectedSecret = String(process.env.GAS_PUSH_SECRET || '').trim();
+    if (!expectedSecret) {
+      res.status(503).json({
+        success: false,
+        message: 'GAS_PUSH_SECRET is not configured on the server.',
+      });
+      return;
+    }
+
+    const providedSecret = String(req.header('x-gas-webhook-secret') || '').trim();
+    const expectedBuf = Buffer.from(expectedSecret, 'utf8');
+    const providedBuf = Buffer.from(providedSecret, 'utf8');
+    if (
+      providedBuf.length !== expectedBuf.length ||
+      !crypto.timingSafeEqual(providedBuf, expectedBuf)
+    ) {
+      res.status(401).json({
+        success: false,
+        message: 'Unauthorized webhook request.',
+      });
+      return;
+    }
+
+    const raw =
+      req.body && typeof req.body === 'object' && req.body.notification && typeof req.body.notification === 'object'
+        ? req.body.notification
+        : req.body || {};
+
+    const allowedCategories = new Set(['product', 'quotation', 'customer', 'backorder', 'user', 'system']);
+    const allowedActions = new Set(['created', 'updated', 'deleted', 'synced']);
+    const rawCategory = String(raw.category || 'product').trim();
+    const rawAction = String(raw.action || 'updated').trim();
+    const category = (allowedCategories.has(rawCategory) ? rawCategory : 'product') as RealtimeNotification['category'];
+    const action = (allowedActions.has(rawAction) ? rawAction : 'updated') as RealtimeNotification['action'];
+    const title = String(raw.title || 'อัปเดตสินค้าใน Google Sheets').trim().slice(0, 120);
+    const message = String(raw.message || '').trim().slice(0, 300);
+    const actor = String(raw.actor || 'Google Sheets').trim().slice(0, 80) || 'Google Sheets';
+    const targetId = raw.targetId ? String(raw.targetId).trim().slice(0, 160) : undefined;
+    const notifId = String(raw.id || `gas-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+      .trim()
+      .slice(0, 128);
+    const createdAt =
+      typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))
+        ? raw.createdAt
+        : new Date().toISOString();
+
+    const savedNotif = store.addNotification({
+      id: notifId,
+      createdAt,
+      category,
+      action,
+      title,
+      message,
+      actor,
+      targetId,
+    });
+
+    if (category === 'backorder') {
+      broadcastToBackorderRoles({ type: 'notification:new', payload: savedNotif });
+    } else {
+      broadcast({ type: 'notification:new', payload: savedNotif });
+    }
+
+    const allNotifications = store.getSnapshot().notifications;
+    const pushResult = await pushService.sendNotification(savedNotif, {
+      excludeUsername: actor,
+      backorderOnly: category === 'backorder',
+      getUserRole: (username) =>
+        store.getUserRole(username) || (isValidPushUsername(username) ? 'Users' : null),
+      getUnreadCount: (username) => computeUnreadCount(allNotifications, username),
+    });
+
+    res.json({ success: true, notification: savedNotif, ...pushResult });
   });
 
   // CSV Price List Import

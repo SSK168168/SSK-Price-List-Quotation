@@ -181,3 +181,135 @@ export function formatNotificationMessageWithActorName(
   return msg;
 }
 
+export function shouldSkipDuplicatePgAlert(
+  recentBroadcastByTarget: Map<string, number>,
+  targetId: string | null | undefined,
+  nowMs = Date.now(),
+  windowMs = 4500
+): boolean {
+  const key = String(targetId ?? '').trim().toLowerCase();
+  if (!key) return false;
+  const lastAt = recentBroadcastByTarget.get(key);
+  if (typeof lastAt === 'number' && nowMs - lastAt >= 0 && nowMs - lastAt <= windowMs) {
+    return true;
+  }
+  return false;
+}
+
+export interface GasSheetEditedProductSummary {
+  id: string;
+  code?: string;
+  name: string;
+  price: number;
+}
+
+export function formatGasSheetChangeSummary(params: {
+  records: readonly GasSheetEditedProductSummary[];
+  existingById: Readonly<Record<string, { price?: number | null } | undefined>>;
+  singleCellPriceEdit?: {
+    column: number;
+    oldValue?: string | number;
+    newValue?: string | number;
+  } | null;
+}): {
+  action: 'created' | 'updated';
+  title: string;
+  message: string;
+  targetId: string;
+} {
+  const fmtPrice = (val: number) =>
+    Number.isFinite(val)
+      ? val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : '0.00';
+
+  const first = params.records[0];
+  if (!first) {
+    return {
+      action: 'updated',
+      title: 'อัปเดตสินค้าใน Google Sheets',
+      message: 'มีการอัปเดตข้อมูลสินค้าใน Google Sheets',
+      targetId: '',
+    };
+  }
+
+  let createdCount = 0;
+  let priceChangedCount = 0;
+  let sampleOldPrice: number | null = null;
+  let sampleNewPrice: number | null = null;
+
+  for (const rec of params.records) {
+    const existing = params.existingById[rec.id];
+    if (!existing) {
+      createdCount += 1;
+    } else if (
+      typeof existing.price === 'number' &&
+      Number.isFinite(existing.price) &&
+      Math.abs(existing.price - rec.price) > 0.0001
+    ) {
+      priceChangedCount += 1;
+      if (sampleOldPrice === null) {
+        sampleOldPrice = existing.price;
+        sampleNewPrice = rec.price;
+      }
+    }
+  }
+
+  if (
+    priceChangedCount === 0 &&
+    params.records.length === 1 &&
+    params.singleCellPriceEdit &&
+    params.singleCellPriceEdit.column === 5
+  ) {
+    const parseNum = (raw: string | number | undefined) => {
+      if (raw === undefined || raw === null || raw === '') return null;
+      const n = Number(String(raw).replace(/,/g, '').trim());
+      return Number.isFinite(n) ? n : null;
+    };
+    const oldP = parseNum(params.singleCellPriceEdit.oldValue);
+    const newP = parseNum(params.singleCellPriceEdit.newValue);
+    if (oldP !== null && newP !== null && Math.abs(oldP - newP) > 0.0001) {
+      createdCount = 0;
+      priceChangedCount = 1;
+      sampleOldPrice = oldP;
+      sampleNewPrice = newP;
+    }
+  }
+
+  const label = [first.code, first.name].filter(Boolean).join(' - ') || first.id;
+  const extra = params.records.length > 1 ? ` (และอีก ${params.records.length - 1} รายการ)` : '';
+
+  if (createdCount > 0 && createdCount === params.records.length) {
+    return {
+      action: 'created',
+      title: 'เพิ่มสินค้าใหม่จาก Google Sheets',
+      message: `${label} (ราคา ${fmtPrice(first.price)} บาท)${extra}`,
+      targetId: first.id,
+    };
+  }
+  if (priceChangedCount > 0) {
+    const detail =
+      sampleOldPrice !== null && sampleNewPrice !== null
+        ? ` (${fmtPrice(sampleOldPrice)} → ${fmtPrice(sampleNewPrice)} บาท)`
+        : '';
+    return {
+      action: 'updated',
+      title: 'แก้ไขราคาสินค้าใน Google Sheets',
+      message: `${label}${detail}${extra}`,
+      targetId: first.id,
+    };
+  }
+  if (createdCount > 0) {
+    return {
+      action: 'created',
+      title: 'เพิ่มสินค้าใหม่จาก Google Sheets',
+      message: `${label} (ราคา ${fmtPrice(first.price)} บาท)${extra}`,
+      targetId: first.id,
+    };
+  }
+  return {
+    action: 'updated',
+    title: 'อัปเดตสินค้าใน Google Sheets',
+    message: `${label}${extra}`,
+    targetId: first.id,
+  };
+}

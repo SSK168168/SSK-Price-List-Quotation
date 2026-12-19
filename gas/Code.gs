@@ -89,6 +89,8 @@ var PROP_FAVICON_FILE_ID = 'SSK_FAVICON_FILE_ID';
 var DEFAULT_SUPABASE_URL = 'https://trbocucwmaxlrgqzcslf.supabase.co';
 var PROP_SUPABASE_URL = 'SUPABASE_URL';
 var PROP_SUPABASE_SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY';
+var PROP_PUSH_SERVER_URL = 'PUSH_SERVER_URL';
+var PROP_GAS_PUSH_SECRET = 'GAS_PUSH_SECRET';
 var SUPABASE_BATCH_SIZE = 500;
 
 var CACHE_PRODUCTS_PREFIX = 'SSK_PRODUCTS_V3';
@@ -481,6 +483,7 @@ function onOpen() {
       .addItem('ล้างแคชและซิงค์ข้อมูลล่าสุด', 'refreshAllSyncCaches')
       .addSeparator()
       .addItem('ตั้งค่า Supabase Realtime (URL & Service Key)', 'configureSupabaseRealtime')
+      .addItem('ตั้งค่าแจ้งเตือนปิดแอป (Web Push Relay)', 'configurePushRelay')
       .addItem('ซิงค์สินค้าทั้งหมดเข้า Supabase (ทีละ 500 แถว)', 'syncAllProductsToSupabaseInBatches')
       .addSeparator()
       .addItem('ติดตั้งโลโก้แอป (Google Drive)', 'installAppLogoOnDrive')
@@ -496,7 +499,8 @@ function onOpen() {
 /**
  * Shared edit/change invalidation handler used by simple onEdit and installable triggers.
  */
-function handleSheetEditTrigger_(e) {
+function handleSheetEditTrigger_(e, allowExternalCalls) {
+  var canCallExternal = allowExternalCalls !== false;
   REQ_MEMO_ = {};
   try {
     var range = e && e.range ? e.range : null;
@@ -514,7 +518,7 @@ function handleSheetEditTrigger_(e) {
     // Structural changes (insert/remove row, rename sheet, format) invalidate all tabs safely
     if (!editedName || (changeType && changeType !== 'EDIT')) {
       invalidateAllCaches_(ss, mapping);
-      if (changeType === 'REMOVE_ROW') {
+      if (canCallExternal && changeType === 'REMOVE_ROW') {
         syncDeletedProductRowsToSupabase_(ss, mapping);
       }
       return;
@@ -522,8 +526,8 @@ function handleSheetEditTrigger_(e) {
 
     if (editedName === mapping.products) {
       invalidateProductsCache_(ss, mapping);
-      if (sheet && range) {
-        syncEditedProductRangeToSupabase_(sheet, range);
+      if (canCallExternal && sheet && range) {
+        syncEditedProductRangeToSupabase_(sheet, range, e);
       }
     } else if (editedName === mapping.customers) {
       invalidateEntityCache_(ss.getId(), 'customers', mapping.customers);
@@ -543,23 +547,24 @@ function handleSheetEditTrigger_(e) {
 
 /**
  * Simple Trigger: fires automatically on direct cell edits when bound to Google Sheets.
+ * Cannot invoke UrlFetchApp.fetch, so external sync/push is skipped here.
  */
 function onEdit(e) {
-  handleSheetEditTrigger_(e);
+  handleSheetEditTrigger_(e, false);
 }
 
 /**
  * Installable onEdit Trigger: works even for standalone Web Apps via SPREADSHEET_ID.
  */
 function onSheetEditTrigger(e) {
-  handleSheetEditTrigger_(e);
+  handleSheetEditTrigger_(e, true);
 }
 
 /**
  * Installable onChange Trigger: catches row inserts, deletions, pastes, and tab changes.
  */
 function onSheetChangeTrigger(e) {
-  handleSheetEditTrigger_(e);
+  handleSheetEditTrigger_(e, true);
 }
 
 /**
@@ -2835,7 +2840,7 @@ function saveNotifications_(list) {
   return trimmed;
 }
 
-function buildNotifItem_(category, action, title, message, actorUsername, targetId) {
+function buildNotifItem_(category, action, title, message, actorUsername, targetId, customId, customCreatedAt) {
   var rawActor = String(actorUsername || '').trim();
   var displayActor = rawActor;
   if (rawActor && REQ_MEMO_ && Array.isArray(REQ_MEMO_.users)) {
@@ -2864,32 +2869,49 @@ function buildNotifItem_(category, action, title, message, actorUsername, target
     }
   }
   return {
-    id: 'notif-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000),
+    id: customId || ('notif-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000)),
     category: category,
     action: action,
     title: title,
     message: displayMessage,
     actor: displayActor,
     targetId: targetId || '',
-    createdAt: new Date().toISOString(),
+    createdAt: customCreatedAt || new Date().toISOString(),
     readBy: [rawActor.toLowerCase()]
   };
 }
 
-function addNotification_(category, action, title, message, actorUsername, targetId) {
+function addNotification_(category, action, title, message, actorUsername, targetId, options) {
+  var opts = options || {};
   var list = getNotifications_().slice();
-  var item = buildNotifItem_(category, action, title, message, actorUsername, targetId);
+  var item = buildNotifItem_(
+    category,
+    action,
+    title,
+    message,
+    actorUsername,
+    targetId,
+    opts.id,
+    opts.createdAt
+  );
   list.unshift(item);
   var saved = saveNotifications_(list);
-  sendSupabaseRealtimeBroadcast_(
-    item.title,
-    item.message,
-    item.targetId || '',
-    item.action === 'deleted' ? 'delete' : item.action === 'created' ? 'create' : 'update',
-    item.actor,
-    item.category,
-    item.targetId || ''
-  );
+  if (!opts.skipBroadcast) {
+    sendSupabaseRealtimeBroadcast_(
+      item.title,
+      item.message,
+      item.targetId || '',
+      item.action === 'deleted' ? 'delete' : item.action === 'created' ? 'create' : 'update',
+      item.actor,
+      item.category,
+      item.targetId || '',
+      item.id,
+      item.createdAt
+    );
+  }
+  if (!opts.skipPushRelay) {
+    relayGasPushNotification_(item);
+  }
   return saved;
 }
 
@@ -4606,16 +4628,99 @@ function supabaseRestRequest_(method, path, bodyObj, extraHeaders) {
   }
 }
 
-function sendSupabaseRealtimeBroadcast_(title, body, productId, actionType, sender, category, targetId) {
+function getPushRelayConfig_() {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var url = String(props.getProperty(PROP_PUSH_SERVER_URL) || '').trim().replace(/\/+$/, '');
+    var secret = String(props.getProperty(PROP_GAS_PUSH_SECRET) || '').trim();
+    if (!url || !secret || url.indexOf('https://') !== 0) {
+      return null;
+    }
+    return {
+      url: url,
+      secret: secret
+    };
+  } catch (err) {
+    return null;
+  }
+}
+
+function configurePushRelay() {
+  var ui = SpreadsheetApp.getUi();
+  var props = PropertiesService.getScriptProperties();
+  var currentUrl = props.getProperty(PROP_PUSH_SERVER_URL) || '';
+
+  var urlPrompt = ui.prompt(
+    'ตั้งค่า URL เซิร์ฟเวอร์แอป (Web Push Relay)',
+    'กรอก URL หน้าเว็บแอปที่ขึ้นต้นด้วย https:// (เช่น https://your-app.run.app)' +
+      (currentUrl ? '\nปัจจุบัน: ' + currentUrl : ''),
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (urlPrompt.getSelectedButton() !== ui.Button.OK) return;
+  var nextUrl = String(urlPrompt.getResponseText() || currentUrl).trim().replace(/\/+$/, '');
+  if (!nextUrl || nextUrl.indexOf('https://') !== 0) {
+    ui.alert('URL เซิร์ฟเวอร์ต้องขึ้นต้นด้วย https://');
+    return;
+  }
+
+  var secretPrompt = ui.prompt(
+    'ตั้งค่ารหัสลับ GAS_PUSH_SECRET',
+    'กรอกค่า GAS_PUSH_SECRET ให้ตรงกับที่ตั้งไว้บนเซิร์ฟเวอร์แอป (เก็บอย่างปลอดภัยใน Script Properties)',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (secretPrompt.getSelectedButton() !== ui.Button.OK) return;
+  var nextSecret = String(secretPrompt.getResponseText() || '').trim();
+  if (!nextSecret || nextSecret.length < 8) {
+    ui.alert('รหัสลับต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
+    return;
+  }
+
+  props.setProperty(PROP_PUSH_SERVER_URL, nextUrl);
+  props.setProperty(PROP_GAS_PUSH_SECRET, nextSecret);
+  ui.alert('บันทึกการตั้งค่าแจ้งเตือนปิดแอป (Web Push Relay) เรียบร้อยแล้ว');
+}
+
+function relayGasPushNotification_(item) {
+  var cfg = getPushRelayConfig_();
+  if (!cfg || !item) return;
+  try {
+    UrlFetchApp.fetch(cfg.url + '/api/push/gas-event', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        'x-gas-webhook-secret': cfg.secret
+      },
+      payload: JSON.stringify({
+        notification: {
+          id: item.id,
+          category: item.category || 'product',
+          action: item.action || 'updated',
+          title: item.title || 'อัปเดตสินค้าใน Google Sheets',
+          message: item.message || '',
+          actor: item.actor || 'Google Sheets',
+          targetId: item.targetId || '',
+          createdAt: item.createdAt || new Date().toISOString()
+        }
+      }),
+      muteHttpExceptions: true
+    });
+  } catch (err) {
+    // Non-blocking: ignore relay errors so sheet edits stay fast
+  }
+}
+
+function sendSupabaseRealtimeBroadcast_(title, body, productId, actionType, sender, category, targetId, customId, customTimestamp) {
   if (!getSupabaseServerConfig_()) return;
   try {
+    var alertId = customId || ('gas-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000));
+    var ts = customTimestamp || new Date().toISOString();
     supabaseRestRequest_('POST', '/realtime/v1/api/broadcast', {
       messages: [
         {
           topic: 'realtime:live-alerts',
           event: 'product-alert',
           payload: {
-            id: 'gas-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000),
+            id: alertId,
             category: category || 'product',
             targetId: targetId || productId || '',
             actionType: actionType || 'update',
@@ -4623,7 +4728,7 @@ function sendSupabaseRealtimeBroadcast_(title, body, productId, actionType, send
             body: body || '',
             productId: productId || '',
             sender: sender || 'Google Sheets',
-            timestamp: new Date().toISOString()
+            timestamp: ts
           }
         }
       ]
@@ -4668,7 +4773,135 @@ function sheetRowToSupabaseProduct_(row) {
   };
 }
 
-function syncEditedProductRangeToSupabase_(sheet, range) {
+function formatGasPrice_(val) {
+  var num = Number(val);
+  if (!isFinite(num)) return '0.00';
+  var parts = num.toFixed(2).split('.');
+  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return parts.join('.');
+}
+
+function fetchExistingSupabaseProductsMap_(records) {
+  if (!records || records.length === 0 || records.length > 50) return null;
+  var map = {};
+  try {
+    var encodedIds = [];
+    for (var i = 0; i < records.length; i++) {
+      var id = String(records[i].id || '').trim();
+      if (!id) continue;
+      encodedIds.push('"' + id.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"');
+    }
+    if (encodedIds.length === 0) return null;
+    var filter = encodeURIComponent('(' + encodedIds.join(',') + ')');
+    var rows = supabaseRestRequest_(
+      'GET',
+      '/rest/v1/products?id=in.' + filter + '&select=id,code,name,price',
+      null
+    );
+    if (!Array.isArray(rows)) return null;
+    for (var j = 0; j < rows.length; j++) {
+      var row = rows[j];
+      if (row && row.id) {
+        map[String(row.id)] = row;
+      }
+    }
+    return map;
+  } catch (err) {
+    // Non-blocking: fall back to generic update notification if pre-read fails
+    return null;
+  }
+}
+
+function summarizeGasEditedProducts_(records, existingById, e) {
+  var first = records[0];
+  var createdCount = 0;
+  var priceChangedCount = 0;
+  var sampleOldPrice = null;
+  var sampleNewPrice = null;
+  var lookupOk = existingById !== null && existingById !== undefined;
+
+  if (lookupOk && records.length <= 50) {
+    for (var i = 0; i < records.length; i++) {
+      var rec = records[i];
+      var existing = existingById[rec.id];
+      if (!existing) {
+        createdCount++;
+      } else if (
+        existing.price !== undefined &&
+        existing.price !== null &&
+        isFinite(Number(existing.price)) &&
+        Math.abs(Number(existing.price) - rec.price) > 0.0001
+      ) {
+        priceChangedCount++;
+        if (sampleOldPrice === null) {
+          sampleOldPrice = Number(existing.price);
+          sampleNewPrice = rec.price;
+        }
+      }
+    }
+  }
+
+  if (
+    priceChangedCount === 0 &&
+    records.length === 1 &&
+    e &&
+    e.range &&
+    e.range.getNumRows() === 1 &&
+    e.range.getNumColumns() === 1 &&
+    e.range.getColumn() === 5
+  ) {
+    var oldRaw = e.oldValue !== undefined && e.oldValue !== null ? String(e.oldValue).replace(/,/g, '').trim() : '';
+    var newRaw = e.value !== undefined && e.value !== null ? String(e.value).replace(/,/g, '').trim() : '';
+    var oldNum = oldRaw === '' ? NaN : Number(oldRaw);
+    var newNum = newRaw === '' ? NaN : Number(newRaw);
+    if (isFinite(oldNum) && isFinite(newNum) && Math.abs(oldNum - newNum) > 0.0001) {
+      createdCount = 0;
+      priceChangedCount = 1;
+      sampleOldPrice = oldNum;
+      sampleNewPrice = newNum;
+    }
+  }
+
+  var label = (first.code ? first.code + ' - ' : '') + first.name;
+  var extra = records.length > 1 ? ' (และอีก ' + (records.length - 1) + ' รายการ)' : '';
+
+  if (createdCount > 0 && createdCount === records.length) {
+    return {
+      action: 'created',
+      title: 'เพิ่มสินค้าใหม่จาก Google Sheets',
+      message: label + ' (ราคา ' + formatGasPrice_(first.price) + ' บาท)' + extra,
+      targetId: first.id
+    };
+  }
+  if (priceChangedCount > 0) {
+    var priceDetail =
+      sampleOldPrice !== null && sampleNewPrice !== null
+        ? ' (' + formatGasPrice_(sampleOldPrice) + ' → ' + formatGasPrice_(sampleNewPrice) + ' บาท)'
+        : '';
+    return {
+      action: 'updated',
+      title: 'แก้ไขราคาสินค้าใน Google Sheets',
+      message: label + priceDetail + extra,
+      targetId: first.id
+    };
+  }
+  if (createdCount > 0) {
+    return {
+      action: 'created',
+      title: 'เพิ่มสินค้าใหม่จาก Google Sheets',
+      message: label + ' (ราคา ' + formatGasPrice_(first.price) + ' บาท)' + extra,
+      targetId: first.id
+    };
+  }
+  return {
+    action: 'updated',
+    title: 'อัปเดตสินค้าใน Google Sheets',
+    message: label + extra,
+    targetId: first.id
+  };
+}
+
+function syncEditedProductRangeToSupabase_(sheet, range, e) {
   if (!getSupabaseServerConfig_()) return;
   var startRow = range.getRow();
   var numRows = range.getNumRows();
@@ -4684,6 +4917,8 @@ function syncEditedProductRangeToSupabase_(sheet, range) {
   }
   if (records.length === 0) return;
 
+  var existingById = fetchExistingSupabaseProductsMap_(records);
+
   supabaseRestRequest_(
     'POST',
     '/rest/v1/products?on_conflict=id',
@@ -4691,17 +4926,17 @@ function syncEditedProductRangeToSupabase_(sheet, range) {
     { Prefer: 'resolution=merge-duplicates,return=minimal' }
   );
 
-  var first = records[0];
-  var label = (first.code ? first.code + ' - ' : '') + first.name;
-  if (records.length > 1) {
-    label += ' (และอีก ' + (records.length - 1) + ' รายการ)';
-  }
-  sendSupabaseRealtimeBroadcast_(
-    'อัปเดตสินค้าใน Google Sheets',
-    label,
-    first.id,
-    'update',
-    'Google Sheets'
+  var summary = summarizeGasEditedProducts_(records, existingById, e);
+  var alertId = 'gas-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000);
+  var ts = new Date().toISOString();
+  addNotification_(
+    'product',
+    summary.action,
+    summary.title,
+    summary.message,
+    'Google Sheets',
+    summary.targetId,
+    { id: alertId, createdAt: ts }
   );
 }
 
@@ -4729,21 +4964,25 @@ function syncDeletedProductRowsToSupabase_(ss, mapping) {
     '/rest/v1/rpc/cleanup_deleted_products',
     { active_ids: activeIds }
   );
-  sendSupabaseRealtimeBroadcast_(
-    'ลบรายการสินค้าที่ไม่มีในชีตแล้ว',
+  var alertId = 'gas-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000);
+  var ts = new Date().toISOString();
+  addNotification_(
+    'product',
+    'deleted',
+    'ลบสินค้าใน Google Sheets',
     'ซิงก์รายการสินค้าที่คงเหลือ ' + activeIds.length + ' รายการ',
+    'Google Sheets',
     '',
-    'delete',
-    'Google Sheets'
+    { id: alertId, createdAt: ts }
   );
 }
 
 function onEditSyncSingleRow(e) {
-  handleSheetEditTrigger_(e);
+  handleSheetEditTrigger_(e, true);
 }
 
 function syncDeletedRowsOnly(e) {
-  handleSheetEditTrigger_(e || { changeType: 'REMOVE_ROW' });
+  handleSheetEditTrigger_(e || { changeType: 'REMOVE_ROW' }, true);
 }
 
 function keepSupabaseAlive() {

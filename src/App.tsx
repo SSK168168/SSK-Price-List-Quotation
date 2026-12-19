@@ -126,6 +126,7 @@ import {
   extractNewUnreadNotifications,
   formatDocumentTitleWithBadge,
   markNotificationsReadOptimistic,
+  shouldSkipDuplicatePgAlert,
   syncAppBadgeSafe,
 } from './shared/notificationHelpers';
 import {
@@ -1145,11 +1146,22 @@ export default function App() {
       }, 250);
     };
 
+    const recentBroadcastTargets = new Map<string, number>();
+
     const unsubscribe = subscribeSupabaseLiveAlerts({
       onStatusChange: (status) => {
         setSupabaseStatus(status);
       },
       onBroadcastAlert: (notif) => {
+        if (notif.targetId) {
+          const now = Date.now();
+          recentBroadcastTargets.set(String(notif.targetId).trim().toLowerCase(), now);
+          if (recentBroadcastTargets.size > 100) {
+            for (const [k, ts] of recentBroadcastTargets.entries()) {
+              if (now - ts > 10000) recentBroadcastTargets.delete(k);
+            }
+          }
+        }
         if (shouldSkipSelfActor(notif.actor, user.name, user.username)) return;
         setNotifications((prev) =>
           prev.some((n) => n.id === notif.id)
@@ -1175,7 +1187,12 @@ export default function App() {
           return [...prev, incomingProduct];
         });
         setLastSyncedAt(new Date().toISOString());
-        if (notif && !shouldSkipSelfActor(notif.actor, user.name, user.username)) {
+        const targetKey = notif?.targetId || incomingProduct.id || incomingProduct.code;
+        if (
+          notif &&
+          !shouldSkipDuplicatePgAlert(recentBroadcastTargets, targetKey) &&
+          !shouldSkipSelfActor(notif.actor, user.name, user.username)
+        ) {
           setNotifications((prev) =>
             prev.some((n) => n.id === notif.id)
               ? prev
@@ -1187,7 +1204,12 @@ export default function App() {
       onProductDelete: (deletedId, notif) => {
         setProducts((prev) => prev.filter((p) => p.id !== deletedId && p.code !== deletedId));
         setLastSyncedAt(new Date().toISOString());
-        if (notif && !shouldSkipSelfActor(notif.actor, user.name, user.username)) {
+        const targetKey = notif?.targetId || deletedId;
+        if (
+          notif &&
+          !shouldSkipDuplicatePgAlert(recentBroadcastTargets, targetKey) &&
+          !shouldSkipSelfActor(notif.actor, user.name, user.username)
+        ) {
           setNotifications((prev) =>
             prev.some((n) => n.id === notif.id)
               ? prev
