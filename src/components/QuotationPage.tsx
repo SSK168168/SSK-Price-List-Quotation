@@ -49,6 +49,11 @@ import {
   parseQtyValue,
 } from '../shared/quotationMath';
 import { findMatchingCustomer } from '../shared/customerUtils';
+import {
+  findCustomerPriceHistoryByCode,
+  normalizeItemCodeKey,
+  type CustomerItemPriceHistoryEntry,
+} from '../shared/quotationHistoryHelpers';
 import type {
   Customer,
   Product,
@@ -56,6 +61,7 @@ import type {
   QuotationRecord,
   UserRole,
 } from '../shared/types';
+import { ItemPriceHistoryModal } from './ItemPriceHistoryModal';
 import { QuotationA4Sheet } from './QuotationA4Sheet';
 import { ResponsiveA4Preview } from './ResponsiveA4Preview';
 
@@ -211,38 +217,24 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
     );
   }, [quotations, draft.customerId, draft.customerName]);
 
-  const pastItemPricingMap = useMemo(() => {
-    const map = new Map<
-      string,
+  const [priceHistoryTarget, setPriceHistoryTarget] = useState<{
+    itemId: string;
+    code: string;
+    name: string;
+    basePrice: number;
+  } | null>(null);
+
+  const pastItemHistoryMap = useMemo(() => {
+    return findCustomerPriceHistoryByCode(
+      quotations || [],
+      draft.customerId,
+      draft.customerName,
       {
-        customPrice: number;
-        customDiscount: string;
-        itemDiscVal: number;
-        statusMode: QuotationItem['statusMode'];
-        includeCash: boolean;
-        cashPercent: string;
-        date: string;
-        quoteNumber: string;
+        excludeQuoteNumber: isEditingMode ? draft.quoteNumber : undefined,
+        maxEntriesPerItem: 5,
       }
-    >();
-    for (const q of pastQuotationsForCustomer) {
-      for (const it of q.items) {
-        if (!map.has(it.code) && it.code && it.code !== '-') {
-          map.set(it.code, {
-            customPrice: it.customPrice,
-            customDiscount: it.customDiscount,
-            itemDiscVal: it.itemDiscVal,
-            statusMode: it.statusMode,
-            includeCash: it.includeCash,
-            cashPercent: it.cashPercent,
-            date: q.date,
-            quoteNumber: q.quoteNumber,
-          });
-        }
-      }
-    }
-    return map;
-  }, [pastQuotationsForCustomer]);
+    );
+  }, [quotations, draft.customerId, draft.customerName, isEditingMode, draft.quoteNumber]);
 
   const [allPickerOpen, setAllPickerOpen] = useState(false);
   const [allPickerQuery, setAllPickerQuery] = useState('');
@@ -1454,45 +1446,38 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                         : item.statusMode === 'dash'
                           ? 0
                           : item.customPrice;
+                    const itemHistory =
+                      pastItemHistoryMap.get(normalizeItemCodeKey(item.code)) || [];
+                    const latestPast = itemHistory[0] || null;
+                    const priceDiffers =
+                      latestPast !== null &&
+                      Math.abs(latestPast.customPrice - item.basePrice) > 0.009;
+                    const applyPastPrice = (past: CustomerItemPriceHistoryEntry) => {
+                      updateItem(item.id, {
+                        customPrice: past.customPrice,
+                        customDiscount: past.customDiscount,
+                        itemDiscVal: past.itemDiscVal,
+                        statusMode: past.statusMode,
+                        includeCash: past.includeCash,
+                        cashPercent: past.cashPercent,
+                      });
+                      onAlert(
+                        t('ใช้ราคาเดิมแล้ว', 'Applied Past Price'),
+                        t(
+                          `นำราคาเดิมของลูกค้านี้มาใช้: ${formatPrice(past.customPrice)} บาท (${past.customDiscount && past.customDiscount !== '0%' ? `ส่วนลด ${past.customDiscount}` : 'ราคาปกติ'}${past.itemDiscVal > 0 ? ` · ลดเพิ่ม ${past.itemDiscVal}%` : ''}${past.includeCash ? ` · เงินสด ${past.cashPercent}` : ''}) จากใบ ${past.quoteNumber}`,
+                          `Applied customer past price: ${formatPrice(past.customPrice)} THB from ${past.quoteNumber}`
+                        ),
+                        'info'
+                      );
+                    };
                     return (
-                      <tr key={item.id} className="align-middle">
+                      <React.Fragment key={item.id}>
+                      <tr className="align-middle">
                         <td className="p-2.5 text-center font-medium tabular-nums">
                           {idx + 1}
                         </td>
                         <td className="p-2.5 font-mono-nums font-semibold text-[#16325C] dark:text-sky-400 whitespace-nowrap">
                           <div>{item.code}</div>
-                          {pastItemPricingMap.has(item.code) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const past = pastItemPricingMap.get(item.code)!;
-                                updateItem(item.id, {
-                                  customPrice: past.customPrice,
-                                  customDiscount: past.customDiscount,
-                                  itemDiscVal: past.itemDiscVal,
-                                  statusMode: past.statusMode,
-                                  includeCash: past.includeCash,
-                                  cashPercent: past.cashPercent,
-                                });
-                                onAlert(
-                                  t('ใช้ราคาเดิมแล้ว', 'Applied Past Price'),
-                                  t(
-                                    `นำราคาเดิมของลูกค้านี้มาใช้: ฿${past.customPrice} (${past.customDiscount ? `ส่วนลด ${past.customDiscount}` : 'ราคาปกติ'}) จากใบเสนอราคา ${past.quoteNumber}`,
-                                    `Applied customer past price: ฿${past.customPrice}`
-                                  ),
-                                  'info'
-                                );
-                              }}
-                              title={t(
-                                `ลูกค้ารายนี้เคยได้ราคา: ฿${pastItemPricingMap.get(item.code)!.customPrice} (${pastItemPricingMap.get(item.code)!.customDiscount ? `ลด ${pastItemPricingMap.get(item.code)!.customDiscount}` : 'ปกติ'}) ในใบเสนอราคา ${pastItemPricingMap.get(item.code)!.quoteNumber} (คลิกเพื่อนำราคานี้มาใช้)`,
-                                `Past price: ฿${pastItemPricingMap.get(item.code)!.customPrice}. Click to apply.`
-                              )}
-                              className="mt-0.5 inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors"
-                            >
-                              <Clock className="w-2.5 h-2.5" />
-                              <span>฿{pastItemPricingMap.get(item.code)!.customPrice}</span>
-                            </button>
-                          )}
                         </td>
                         <td className="p-2.5">
                           <input
@@ -1667,6 +1652,72 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                           </div>
                         </td>
                       </tr>
+                      {latestPast && (
+                        <tr className="bg-amber-50/70 dark:bg-amber-950/25">
+                          <td colSpan={11} className="px-3 py-1.5 border-t border-amber-200/60 dark:border-amber-900/50">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-950 dark:text-amber-100">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 tabular-nums">
+                                <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                <span className="font-semibold">
+                                  {t('ราคาล่าสุดที่เคยเสนอร้านนี้:', 'Last quoted to this customer:')}
+                                </span>
+                                <span className="font-bold text-amber-800 dark:text-amber-300">
+                                  {formatPrice(latestPast.customPrice)} {t('บาท', 'THB')}
+                                </span>
+                                <span>
+                                  · {t('ส่วนลด', 'Disc')} {latestPast.customDiscount || '0%'}
+                                </span>
+                                {latestPast.itemDiscVal > 0 && (
+                                  <span>
+                                    · {t('ลดเพิ่ม', 'Extra')} {latestPast.itemDiscVal}%
+                                  </span>
+                                )}
+                                {latestPast.includeCash && (
+                                  <span>
+                                    · {t('เงินสด', 'Cash')} {latestPast.cashPercent}
+                                  </span>
+                                )}
+                                <span className="text-slate-600 dark:text-slate-300">
+                                  {t('จากใบ', 'from')}{' '}
+                                  <strong className="font-mono-nums text-[#16325C] dark:text-sky-300">
+                                    {latestPast.quoteNumber}
+                                  </strong>{' '}
+                                  ({latestPast.date})
+                                </span>
+                                {priceDiffers && (
+                                  <span className="italic text-slate-600 dark:text-slate-300">
+                                    · {t('ราคาปัจจุบันในระบบ', 'Catalog price')} {formatPrice(item.basePrice)} {t('บาท', 'THB')}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => applyPastPrice(latestPast)}
+                                  className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white transition-colors whitespace-nowrap"
+                                >
+                                  {t('ใช้ราคานี้', 'Use this price')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPriceHistoryTarget({
+                                      itemId: item.id,
+                                      code: item.code,
+                                      name: item.name,
+                                      basePrice: item.basePrice,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap"
+                                >
+                                  {t('ดูประวัติย้อนหลัง', 'View history')} ({itemHistory.length})
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
@@ -1688,6 +1739,30 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                     : item.statusMode === 'dash'
                       ? 0
                       : item.customPrice;
+                const itemHistory =
+                  pastItemHistoryMap.get(normalizeItemCodeKey(item.code)) || [];
+                const latestPast = itemHistory[0] || null;
+                const priceDiffers =
+                  latestPast !== null &&
+                  Math.abs(latestPast.customPrice - item.basePrice) > 0.009;
+                const applyPastPrice = (past: CustomerItemPriceHistoryEntry) => {
+                  updateItem(item.id, {
+                    customPrice: past.customPrice,
+                    customDiscount: past.customDiscount,
+                    itemDiscVal: past.itemDiscVal,
+                    statusMode: past.statusMode,
+                    includeCash: past.includeCash,
+                    cashPercent: past.cashPercent,
+                  });
+                  onAlert(
+                    t('ใช้ราคาเดิมแล้ว', 'Applied Past Price'),
+                    t(
+                      `นำราคาเดิม: ${formatPrice(past.customPrice)} บาท (${past.customDiscount && past.customDiscount !== '0%' ? `ลด ${past.customDiscount}` : 'ปกติ'}) จากใบ ${past.quoteNumber} มาใช้แล้ว`,
+                      `Applied customer past price: ${formatPrice(past.customPrice)} THB`
+                    ),
+                    'info'
+                  );
+                };
                 return (
                   <SwipeableRow
                     key={item.id}
@@ -1716,34 +1791,6 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                         <span className="text-xs font-mono-nums font-bold text-[#16325C] dark:text-sky-400">
                           #{idx + 1} · {item.code}
                         </span>
-                        {pastItemPricingMap.has(item.code) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const past = pastItemPricingMap.get(item.code)!;
-                              updateItem(item.id, {
-                                customPrice: past.customPrice,
-                                customDiscount: past.customDiscount,
-                                itemDiscVal: past.itemDiscVal,
-                                statusMode: past.statusMode,
-                                includeCash: past.includeCash,
-                                cashPercent: past.cashPercent,
-                              });
-                              onAlert(
-                                t('ใช้ราคาเดิมแล้ว', 'Applied Past Price'),
-                                t(
-                                  `นำราคาเดิม: ฿${past.customPrice} (${past.customDiscount ? `ลด ${past.customDiscount}` : 'ปกติ'}) มาใช้แล้ว`,
-                                  `Applied customer past price: ฿${past.customPrice}`
-                                ),
-                                'info'
-                              );
-                            }}
-                            className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
-                          >
-                            <Clock className="w-2.5 h-2.5" />
-                            <span>฿{pastItemPricingMap.get(item.code)!.customPrice}</span>
-                          </button>
-                        )}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
@@ -1759,6 +1806,62 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                         </button>
                       </div>
                     </div>
+                    {latestPast && (
+                      <div className="rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/80 dark:bg-amber-950/35 p-2.5 space-y-1.5 text-[11px] text-amber-950 dark:text-amber-100">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums leading-snug">
+                          <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <span className="font-semibold">
+                            {t('ราคาล่าสุด:', 'Last price:')}
+                          </span>
+                          <span className="font-bold text-amber-800 dark:text-amber-300">
+                            {formatPrice(latestPast.customPrice)} {t('บาท', 'THB')}
+                          </span>
+                          <span>· {t('ลด', 'Disc')} {latestPast.customDiscount || '0%'}</span>
+                          {latestPast.itemDiscVal > 0 && (
+                            <span>· {t('ลดเพิ่ม', 'Extra')} {latestPast.itemDiscVal}%</span>
+                          )}
+                          {latestPast.includeCash && (
+                            <span>· {t('เงินสด', 'Cash')} {latestPast.cashPercent}</span>
+                          )}
+                        </div>
+                        <div className="text-[10.5px] text-slate-600 dark:text-slate-300 tabular-nums">
+                          {t('จากใบ', 'From')}{' '}
+                          <strong className="font-mono-nums text-[#16325C] dark:text-sky-300">
+                            {latestPast.quoteNumber}
+                          </strong>{' '}
+                          ({latestPast.date})
+                          {priceDiffers && (
+                            <span>
+                              {' '}
+                              · {t('ราคาระบบ', 'Catalog')} {formatPrice(item.basePrice)} {t('บาท', 'THB')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => applyPastPrice(latestPast)}
+                            className="flex-1 min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white"
+                          >
+                            {t('ใช้ราคานี้', 'Use this price')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPriceHistoryTarget({
+                                itemId: item.id,
+                                code: item.code,
+                                name: item.name,
+                                basePrice: item.basePrice,
+                              })
+                            }
+                            className="flex-1 min-h-[34px] px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200"
+                          >
+                            {t('ดูประวัติย้อนหลัง', 'View history')} ({itemHistory.length})
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     <input
                       type="text"
@@ -2516,6 +2619,39 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
           </div>,
           document.body
         )}
+
+      <ItemPriceHistoryModal
+        open={Boolean(priceHistoryTarget)}
+        customerName={draft.customerName}
+        itemCode={priceHistoryTarget?.code || ''}
+        itemName={priceHistoryTarget?.name || ''}
+        currentCatalogPrice={priceHistoryTarget?.basePrice ?? 0}
+        entries={
+          priceHistoryTarget
+            ? pastItemHistoryMap.get(normalizeItemCodeKey(priceHistoryTarget.code)) || []
+            : []
+        }
+        onClose={() => setPriceHistoryTarget(null)}
+        onApplyEntry={(entry) => {
+          if (!priceHistoryTarget) return;
+          updateItem(priceHistoryTarget.itemId, {
+            customPrice: entry.customPrice,
+            customDiscount: entry.customDiscount,
+            itemDiscVal: entry.itemDiscVal,
+            statusMode: entry.statusMode,
+            includeCash: entry.includeCash,
+            cashPercent: entry.cashPercent,
+          });
+          onAlert(
+            t('ใช้ราคาเดิมแล้ว', 'Applied Past Price'),
+            t(
+              `นำราคาจากใบ ${entry.quoteNumber}: ${formatPrice(entry.customPrice)} บาท (${entry.customDiscount || '0%'}) มาใช้แล้ว`,
+              `Applied price from ${entry.quoteNumber}: ${formatPrice(entry.customPrice)} THB`
+            ),
+            'info'
+          );
+        }}
+      />
 
       <SaveImageModal
         open={exportModalOpen}

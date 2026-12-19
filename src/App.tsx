@@ -140,6 +140,11 @@ import {
   resolveSalesContactForUser,
   resolveSalesPhoneForUser,
 } from './shared/quotationMath';
+import {
+  buildBackorderDraftFieldsFromSelection,
+  buildQuotationDraftFieldsFromSelection,
+  type SelectedCopyItem,
+} from './shared/quotationHistoryHelpers';
 import { upsertQuotationList } from './shared/pwaHelpers';
 import {
   insertItemAtIndex,
@@ -2149,6 +2154,57 @@ export default function App() {
     setActivePage('quotation');
   };
 
+  const handleDuplicateQuotationFromHistory = (
+    record: QuotationRecord,
+    selectedItems: SelectedCopyItem[]
+  ) => {
+    const nextNum = getNextQuoteNumber(quotations.map((q) => q.quoteNumber));
+    const today = new Date().toLocaleDateString(getLocale(lang), {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+    setIsEditingQuotation(false);
+    setDraft(
+      buildQuotationDraftFieldsFromSelection(record, selectedItems, {
+        quoteNumber: nextNum,
+        date: today,
+        salesContact: resolveSalesContactForUser(user),
+        salesPhone: resolveSalesPhoneForUser(user),
+      })
+    );
+    setActivePage('quotation');
+    showAlert(
+      t('คัดลอกใบเสนอราคาแล้ว', 'Quotation Duplicated'),
+      t(
+        `คัดลอก ${selectedItems.length} รายการจากใบ ${record.quoteNumber} เป็นใบใหม่เลขที่ ${nextNum} แล้ว (ยังไม่ได้บันทึกจนกว่าจะกดบันทึก)`,
+        `Copied ${selectedItems.length} items from ${record.quoteNumber} into new draft ${nextNum}.`
+      ),
+      'info'
+    );
+  };
+
+  const handleConvertQuotationToBackorder = (
+    record: QuotationRecord,
+    selectedItems: SelectedCopyItem[],
+    meta: { poNumber: string; date: string }
+  ) => {
+    if (!user || !canAccessBackorders(user.role)) return;
+    setIsEditingBackorder(false);
+    setBackorderDraft(
+      buildBackorderDraftFieldsFromSelection(record, selectedItems, meta)
+    );
+    setActivePage('backorders');
+    showAlert(
+      t('เตรียมรายการค้างส่งแล้ว', 'Backorder Draft Ready'),
+      t(
+        `นำเข้า ${selectedItems.length} รายการจากใบ ${record.quoteNumber} ไปยังหน้ารายการค้างส่งแล้ว กรุณาตรวจสอบและกดบันทึก`,
+        `Imported ${selectedItems.length} items from ${record.quoteNumber} to backorder entry.`
+      ),
+      'info'
+    );
+  };
+
   const handleDeleteQuotation = (record: QuotationRecord) => {
     if (!user) return;
     showConfirm(
@@ -2904,7 +2960,10 @@ export default function App() {
                 <HistoryPage
                   quotations={quotations}
                   userRole={user.role}
+                  canConvertToBackorder={canAccessBackorders(user.role)}
                   onEditQuotation={handleEditQuotationFromHistory}
+                  onDuplicateQuotation={handleDuplicateQuotationFromHistory}
+                  onConvertToBackorder={handleConvertQuotationToBackorder}
                   onDeleteQuotation={handleDeleteQuotation}
                   onAlert={showAlert}
                 />

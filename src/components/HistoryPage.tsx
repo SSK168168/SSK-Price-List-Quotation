@@ -2,8 +2,10 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import { createPortal } from 'react-dom';
 import {
   Clock,
+  Copy,
   Eye,
   FileImage,
+  PackagePlus,
   Pencil,
   Printer,
   Search,
@@ -16,10 +18,12 @@ import {
   printWithQuotationTitle,
 } from '../shared/exportImage';
 import { isImeComposingEvent, moveListIndex } from '../shared/keyboardNav';
+import type { SelectedCopyItem } from '../shared/quotationHistoryHelpers';
 import { formatPrice } from '../shared/quotationMath';
 import { sortQuotationsForHistory } from '../shared/quotationSort';
 import type { QuotationRecord, UserRole } from '../shared/types';
 import { QuotationA4Sheet } from './QuotationA4Sheet';
+import { QuoteCopySelectModal, type QuoteCopyMode } from './QuoteCopySelectModal';
 import { ResponsiveA4Preview } from './ResponsiveA4Preview';
 import { SaveImageModal } from './SaveImageModal';
 import { SwipeableRow } from './SwipeableRow';
@@ -27,7 +31,17 @@ import { SwipeableRow } from './SwipeableRow';
 interface HistoryPageProps {
   quotations: QuotationRecord[];
   userRole: UserRole;
+  canConvertToBackorder?: boolean;
   onEditQuotation: (record: QuotationRecord) => void;
+  onDuplicateQuotation?: (
+    record: QuotationRecord,
+    selectedItems: SelectedCopyItem[]
+  ) => void;
+  onConvertToBackorder?: (
+    record: QuotationRecord,
+    selectedItems: SelectedCopyItem[],
+    meta: { poNumber: string; date: string }
+  ) => void;
   onDeleteQuotation: (record: QuotationRecord) => void;
   onAlert?: (
     title: string,
@@ -39,7 +53,10 @@ interface HistoryPageProps {
 export const HistoryPage: React.FC<HistoryPageProps> = ({
   quotations,
   userRole,
+  canConvertToBackorder = false,
   onEditQuotation,
+  onDuplicateQuotation,
+  onConvertToBackorder,
   onDeleteQuotation,
   onAlert,
 }) => {
@@ -47,6 +64,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [previewRecord, setPreviewRecord] = useState<QuotationRecord | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [copyModalState, setCopyModalState] = useState<{
+    mode: QuoteCopyMode;
+    record: QuotationRecord;
+  } | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
@@ -77,7 +98,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     if (!previewRecord) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isImeComposingEvent(e)) return;
-      if (exportModalOpen) return;
+      if (exportModalOpen || copyModalState) return;
       if (document.querySelector('[aria-labelledby="dialog-title"]')) return;
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -101,7 +122,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [previewRecord, filtered, exportModalOpen]);
+  }, [previewRecord, filtered, exportModalOpen, copyModalState]);
 
   const focusRow = (index: number) => {
     const target = rowRefs.current[index];
@@ -271,6 +292,40 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
+                          {onDuplicateQuotation && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCopyModalState({ mode: 'duplicate', record: q });
+                              }}
+                              title={t('คัดลอกใบเดิม (เลือกรายการได้)', 'Duplicate (pick items)')}
+                              aria-label={t(
+                                `คัดลอกใบเสนอราคา ${q.quoteNumber}`,
+                                `Duplicate quotation ${q.quoteNumber}`
+                              )}
+                              className="p-2 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60"
+                            >
+                              <Copy className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canConvertToBackorder && onConvertToBackorder && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCopyModalState({ mode: 'backorder', record: q });
+                              }}
+                              title={t('แปลงเป็นรายการค้างส่ง (เลือกรายการได้)', 'Convert to backorder (pick items)')}
+                              aria-label={t(
+                                `แปลงใบเสนอราคา ${q.quoteNumber} เป็นรายการค้างส่ง`,
+                                `Convert quotation ${q.quoteNumber} to backorder`
+                              )}
+                              className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60"
+                            >
+                              <PackagePlus className="w-4 h-4" />
+                            </button>
+                          )}
                           {canDelete && (
                             <button
                               type="button"
@@ -313,6 +368,26 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       tone: 'primary',
                       onClick: () => onEditQuotation(q),
                     },
+                    ...(onDuplicateQuotation
+                      ? [
+                          {
+                            label: t('คัดลอก', 'Copy'),
+                            icon: <Copy className="w-4 h-4" />,
+                            tone: 'neutral' as const,
+                            onClick: () => setCopyModalState({ mode: 'duplicate', record: q }),
+                          },
+                        ]
+                      : []),
+                    ...(canConvertToBackorder && onConvertToBackorder
+                      ? [
+                          {
+                            label: t('ค้างส่ง', 'Backorder'),
+                            icon: <PackagePlus className="w-4 h-4" />,
+                            tone: 'neutral' as const,
+                            onClick: () => setCopyModalState({ mode: 'backorder', record: q }),
+                          },
+                        ]
+                      : []),
                     ...(canDelete
                       ? [
                           {
@@ -425,24 +500,48 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     />
                   </ResponsiveA4Preview>
                 </div>
-                <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 bg-white dark:bg-[#111A29] border-t border-slate-200 dark:border-slate-800 grid grid-cols-3 sm:flex sm:items-center sm:justify-end gap-2">
+                <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 bg-white dark:bg-[#111A29] border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-end gap-2">
+                  {onDuplicateQuotation && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCopyModalState({ mode: 'duplicate', record: previewRecord })
+                      }
+                      className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 whitespace-nowrap"
+                    >
+                      <Copy className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('คัดลอกใบเดิม', 'Duplicate')}</span>
+                    </button>
+                  )}
+                  {canConvertToBackorder && onConvertToBackorder && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCopyModalState({ mode: 'backorder', record: previewRecord })
+                      }
+                      className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/60 whitespace-nowrap"
+                    >
+                      <PackagePlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('แปลงเป็นค้างส่ง', 'To Backorder')}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setExportModalOpen(true)}
-                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
+                    className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
                   >
                     <FileImage className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{t('รูปภาพ', 'Image')}</span>
+                    <span>{t('รูปภาพ', 'Image')}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() =>
                       printWithQuotationTitle(previewRecord.quoteNumber, previewRecord.customerName)
                     }
-                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
+                    className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
                   >
                     <Printer className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{t('พิมพ์/PDF', 'Print/PDF')}</span>
+                    <span>{t('พิมพ์/PDF', 'Print/PDF')}</span>
                   </button>
                   <button
                     type="button"
@@ -451,10 +550,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       setPreviewRecord(null);
                       onEditQuotation(rec);
                     }}
-                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white whitespace-nowrap"
+                    className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white whitespace-nowrap"
                   >
                     <Pencil className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{t('แก้ไขใบนี้', 'Edit Quote')}</span>
+                    <span>{t('แก้ไขใบนี้', 'Edit Quote')}</span>
                   </button>
                 </div>
               </div>
@@ -520,6 +619,23 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           />
         </>
       )}
+
+      <QuoteCopySelectModal
+        open={Boolean(copyModalState)}
+        mode={copyModalState?.mode || 'duplicate'}
+        record={copyModalState?.record || null}
+        onClose={() => setCopyModalState(null)}
+        onConfirm={(rec, selectedItems, meta) => {
+          const mode = copyModalState?.mode || 'duplicate';
+          setCopyModalState(null);
+          setPreviewRecord(null);
+          if (mode === 'backorder') {
+            onConvertToBackorder?.(rec, selectedItems, meta);
+          } else {
+            onDuplicateQuotation?.(rec, selectedItems);
+          }
+        }}
+      />
     </div>
   );
 };
