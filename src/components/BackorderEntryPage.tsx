@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowUp,
@@ -1626,311 +1627,321 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
       </div>
 
       {/* Browse All Products Modal */}
-      {allPickerOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-3"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('ค้นหาสินค้าทั้งหมด', 'Browse All Products')}
-        >
-          <div className="bg-white dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] animate-modal-enter">
-            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  {t('เลือกสินค้าจากรายการสินค้า', 'Select Product from Catalog')}
-                </h3>
-                {draft.items.length > 0 && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-sky-100 dark:bg-sky-900/50 text-[#16325C] dark:text-sky-300 tabular-nums">
-                    {t(`ในรายการ ${draft.items.length} รายการ`, `${draft.items.length} selected`)}
-                  </span>
-                )}
+      {allPickerOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('ค้นหาสินค้าทั้งหมด', 'Browse All Products')}
+            onClick={() => setAllPickerOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter"
+            >
+              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div className="flex items-center flex-wrap gap-2 min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {t('เลือกสินค้าจากรายการสินค้า', 'Select Product from Catalog')}
+                  </h3>
+                  {draft.items.length > 0 && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-100 dark:bg-sky-900/50 text-[#16325C] dark:text-sky-300 tabular-nums shrink-0">
+                      {t(`ในรายการ ${draft.items.length} รายการ`, `${draft.items.length} selected`)}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAllPickerOpen(false)}
+                  aria-label={t('ปิด', 'Close')}
+                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setAllPickerOpen(false)}
-                aria-label={t('ปิด', 'Close')}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-3.5 sm:p-4 border-b border-slate-200 dark:border-slate-800">
-              <input
-                type="text"
-                autoFocus
-                value={allPickerQuery}
-                onChange={(e) => {
-                  setAllPickerQuery(e.target.value);
-                  setPickerActiveIdx(0);
-                }}
-                placeholder={t(
-                  'พิมพ์ค้นหารหัส หรือรายละเอียดสินค้า...',
-                  'Search by code or description...'
-                )}
-                className="w-full min-h-[44px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-4 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div className="flex-1 overflow-y-auto scroll-touch divide-y divide-slate-100 dark:divide-slate-800 p-2 safe-bottom">
-              {pickerMatches.map((p, idx) => {
-                const isRecentlyPicked = Boolean(recentlyPickedIds[p.id]);
-                const inDraftCount = draftCountByCode.get(p.code) || 0;
-                return (
-                  <div
-                    key={p.id}
-                    ref={(el) => {
-                      pickerItemRefs.current[idx] = el;
-                    }}
-                    onClick={() => handleAddProduct(p, { fromCatalogModal: true })}
-                    className={`p-3 flex items-center justify-between gap-3 rounded-lg transition-all duration-150 cursor-pointer ${
-                      isRecentlyPicked
-                        ? 'bg-emerald-50/90 dark:bg-emerald-950/40 ring-1 ring-inset ring-emerald-400/70'
-                        : pickerActiveIdx === idx
-                          ? 'bg-sky-50/90 dark:bg-sky-950/40 ring-1 ring-inset ring-[#16325C]/40 dark:ring-sky-400/50'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center flex-wrap gap-1.5">
-                        <span className="text-xs font-bold text-[#16325C] dark:text-sky-400">
-                          {p.code} · {p.unit}
-                        </span>
-                        {inDraftCount > 0 && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold tabular-nums">
-                            <Check className="w-3 h-3" />
-                            {t(`ในใบนี้ x${inDraftCount}`, `In draft x${inDraftCount}`)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 break-words">
-                        {p.name}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        {t('ราคา:', 'Price:')} {formatPrice(p.price)} ฿ · {t('ส่วนลด:', 'Disc:')}{' '}
-                        {p.discount} · {t('เงินสด:', 'Cash:')} {p.cashPercent}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleAddProduct(p, { fromCatalogModal: true });
+              <div className="shrink-0 p-3 sm:p-4 border-b border-slate-200 dark:border-slate-800">
+                <input
+                  type="text"
+                  autoFocus
+                  value={allPickerQuery}
+                  onChange={(e) => {
+                    setAllPickerQuery(e.target.value);
+                    setPickerActiveIdx(0);
+                  }}
+                  placeholder={t(
+                    'พิมพ์ค้นหารหัส หรือรายละเอียดสินค้า...',
+                    'Search by code or description...'
+                  )}
+                  className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3.5 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch divide-y divide-slate-100 dark:divide-slate-800 p-2">
+                {pickerMatches.map((p, idx) => {
+                  const isRecentlyPicked = Boolean(recentlyPickedIds[p.id]);
+                  const inDraftCount = draftCountByCode.get(p.code) || 0;
+                  return (
+                    <div
+                      key={p.id}
+                      ref={(el) => {
+                        pickerItemRefs.current[idx] = el;
                       }}
-                      className={`min-h-[42px] min-w-[88px] px-3.5 py-2 rounded-lg text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1.5 transition-all duration-150 active:scale-[0.95] cursor-pointer ${
+                      onClick={() => handleAddProduct(p, { fromCatalogModal: true })}
+                      className={`p-2.5 sm:p-3 flex items-center justify-between gap-2.5 sm:gap-3 rounded-lg transition-all duration-150 cursor-pointer ${
                         isRecentlyPicked
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white'
+                          ? 'bg-emerald-50/90 dark:bg-emerald-950/40 ring-1 ring-inset ring-emerald-400/70'
+                          : pickerActiveIdx === idx
+                            ? 'bg-sky-50/90 dark:bg-sky-950/40 ring-1 ring-inset ring-[#16325C]/40 dark:ring-sky-400/50'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                       }`}
                     >
-                      {isRecentlyPicked ? (
-                        <>
-                          <Check className="w-4 h-4 animate-pop-check" />
-                          <span>{t('เพิ่มแล้ว', 'Added')}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>{t('เลือก', 'Select')}</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                );
-              })}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <span className="text-xs font-bold text-[#16325C] dark:text-sky-400">
+                            {p.code} · {p.unit}
+                          </span>
+                          {inDraftCount > 0 && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold tabular-nums">
+                              <Check className="w-3 h-3" />
+                              {t(`ในใบนี้ x${inDraftCount}`, `In draft x${inDraftCount}`)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 break-words leading-snug">
+                          {p.name}
+                        </div>
+                        <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums break-words">
+                          {t('ราคา:', 'Price:')} {formatPrice(p.price)} ฿ · {t('ส่วนลด:', 'Disc:')}{' '}
+                          {p.discount} · {t('เงินสด:', 'Cash:')} {p.cashPercent}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleAddProduct(p, { fromCatalogModal: true });
+                        }}
+                        className={`min-h-[40px] min-w-[74px] sm:min-w-[88px] px-2.5 sm:px-3.5 py-2 rounded-lg text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1 transition-all duration-150 active:scale-[0.95] cursor-pointer ${
+                          isRecentlyPicked
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white'
+                        }`}
+                      >
+                        {isRecentlyPicked ? (
+                          <>
+                            <Check className="w-4 h-4 animate-pop-check shrink-0" />
+                            <span>{t('เพิ่มแล้ว', 'Added')}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-3.5 h-3.5 shrink-0" />
+                            <span>{t('เลือก', 'Select')}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="shrink-0 px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 flex items-center justify-between gap-2">
+                <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate min-w-0">
+                  {t('คลิกเลือกสินค้าได้หลายรายการต่อเนื่อง', 'Click items to add continuously')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAllPickerOpen(false)}
+                  className="shrink-0 min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {t('เสร็จสิ้น', 'Done')} ({draft.items.length})
+                </button>
+              </div>
             </div>
-            <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 flex items-center justify-between gap-3">
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                {t('คลิกเลือกสินค้าได้หลายรายการต่อเนื่อง', 'Click items to add continuously')}
-              </span>
-              <button
-                type="button"
-                onClick={() => setAllPickerOpen(false)}
-                className="min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors cursor-pointer"
-              >
-                {t('เสร็จสิ้น', 'Done')} ({draft.items.length})
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* Custom Item Modal */}
-      {customModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4 overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('เพิ่มสินค้าเอง', 'Add Custom Item')}
-        >
-          <div className="bg-white dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[85vh] sm:max-h-[90vh] my-auto">
-            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {t('เพิ่มสินค้าเอง (กำหนดเอง)', 'Add Custom Item')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setCustomModalOpen(false)}
-                aria-label={t('ปิด', 'Close')}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form
-              onSubmit={handleSaveCustomItem}
-              className="p-4 sm:p-5 space-y-3 overflow-y-auto scroll-touch flex-1"
-            >
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {t('รหัสสินค้า', 'Product Code')}
-                </label>
-                <input
-                  type="text"
-                  value={cCode}
-                  onChange={(e) => setCCode(e.target.value)}
-                  placeholder={t('เช่น 01-01-9999 (เว้นว่างได้)', 'e.g. 01-01-9999 (optional)')}
-                  className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {t('รายละเอียดสินค้า *', 'Description *')}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={cName}
-                  onChange={(e) => setCName(e.target.value)}
-                  placeholder={t('ชื่อสินค้าหรือรายละเอียด', 'Product name or specification')}
-                  className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                />
-              </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">
-                {t('หมวดหมู่อัตโนมัติ:', 'Auto-detected Category:')}{' '}
-                <strong className="text-[#16325C] dark:text-sky-400">
-                  {getCategoryLabel(detectCategoryCode(cCode, cName), lang).label}
-                </strong>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('วันส่งรายการนี้', 'Item Delivery Date')}
-                  </label>
-                  <input
-                    type="date"
-                    value={cDeliveryDate}
-                    onChange={(e) => setCDeliveryDate(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('หน่วยนับ *', 'Unit *')}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={cUnit}
-                    onChange={(e) => setCUnit(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('จำนวน *', 'Qty *')}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    value={cQty}
-                    onChange={(e) => setCQty(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('ราคา *', 'Price *')}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
-                    value={cPrice}
-                    onChange={(e) => setCPrice(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('ส่วนลด', 'Discount')}
-                  </label>
-                  <input
-                    type="text"
-                    value={cDiscount}
-                    onChange={(e) => setCDiscount(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('บรรจุ/ลัง', 'Packing')}
-                  </label>
-                  <input
-                    type="text"
-                    value={cPkg}
-                    onChange={(e) => setCPkg(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('เงินสด (%)', 'Cash (%)')}
-                  </label>
-                  <input
-                    type="text"
-                    value={cCash}
-                    onChange={(e) => setCCash(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('หมายเหตุ', 'Notes')}
-                  </label>
-                  <input
-                    type="text"
-                    value={cNote}
-                    onChange={(e) => setCNote(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800 pb-safe">
+      {customModalOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('เพิ่มสินค้าเอง', 'Add Custom Item')}
+          >
+            <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter">
+              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate min-w-0">
+                  {t('เพิ่มสินค้าเอง (กำหนดเอง)', 'Add Custom Item')}
+                </h3>
                 <button
                   type="button"
                   onClick={() => setCustomModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800"
+                  aria-label={t('ปิด', 'Close')}
+                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                 >
-                  {t('ยกเลิก', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingCustom}
-                  className="min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
-                >
-                  {savingCustom ? t('กำลังเพิ่ม...', 'Adding...') : t('เพิ่มรายการ', 'Add Item')}
+                  <X className="w-5 h-5" />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+              <form
+                onSubmit={handleSaveCustomItem}
+                className="flex flex-col flex-1 min-h-0 overflow-hidden"
+              >
+                <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto overflow-x-hidden scroll-touch">
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {t('รหัสสินค้า', 'Product Code')}
+                    </label>
+                    <input
+                      type="text"
+                      value={cCode}
+                      onChange={(e) => setCCode(e.target.value)}
+                      placeholder={t('เช่น 01-01-9999 (เว้นว่างได้)', 'e.g. 01-01-9999 (optional)')}
+                      className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {t('รายละเอียดสินค้า *', 'Description *')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={cName}
+                      onChange={(e) => setCName(e.target.value)}
+                      placeholder={t('ชื่อสินค้าหรือรายละเอียด', 'Product name or specification')}
+                      className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
+                    />
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 break-words">
+                    {t('หมวดหมู่อัตโนมัติ:', 'Auto-detected Category:')}{' '}
+                    <strong className="text-[#16325C] dark:text-sky-400">
+                      {getCategoryLabel(detectCategoryCode(cCode, cName), lang).label}
+                    </strong>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('วันส่งรายการนี้', 'Item Delivery Date')}
+                      </label>
+                      <input
+                        type="date"
+                        value={cDeliveryDate}
+                        onChange={(e) => setCDeliveryDate(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('หน่วยนับ *', 'Unit *')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={cUnit}
+                        onChange={(e) => setCUnit(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('จำนวน *', 'Qty *')}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        required
+                        value={cQty}
+                        onChange={(e) => setCQty(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('ราคา *', 'Price *')}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        required
+                        value={cPrice}
+                        onChange={(e) => setCPrice(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('ส่วนลด', 'Discount')}
+                      </label>
+                      <input
+                        type="text"
+                        value={cDiscount}
+                        onChange={(e) => setCDiscount(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('บรรจุ/ลัง', 'Packing')}
+                      </label>
+                      <input
+                        type="text"
+                        value={cPkg}
+                        onChange={(e) => setCPkg(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('เงินสด (%)', 'Cash (%)')}
+                      </label>
+                      <input
+                        type="text"
+                        value={cCash}
+                        onChange={(e) => setCCash(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('หมายเหตุ', 'Notes')}
+                      </label>
+                      <input
+                        type="text"
+                        value={cNote}
+                        onChange={(e) => setCNote(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setCustomModalOpen(false)}
+                    className="min-h-[42px] px-4 py-2 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                  >
+                    {t('ยกเลิก', 'Cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingCustom}
+                    className="min-h-[42px] px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
+                  >
+                    {savingCustom ? t('กำลังเพิ่ม...', 'Adding...') : t('เพิ่มรายการ', 'Add Item')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

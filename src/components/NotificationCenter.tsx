@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bell,
   BellRing,
@@ -49,7 +50,7 @@ export const NotificationToasts: React.FC<NotificationToastProps> = ({
   const { lang, t } = useLanguage();
   if (toasts.length === 0) return null;
 
-  return (
+  return createPortal(
     <div
       className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] sm:top-[calc(4rem+env(safe-area-inset-top))] left-3 right-3 sm:left-auto sm:right-5 z-[80] flex flex-col gap-2 sm:w-full max-w-sm mx-auto sm:mx-0 pointer-events-none print:hidden"
       aria-live="polite"
@@ -102,7 +103,8 @@ export const NotificationToasts: React.FC<NotificationToastProps> = ({
           </button>
         </div>
       ))}
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -248,7 +250,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   const uKey = currentUsername.trim().toLowerCase();
   const canClear = currentRole === 'Super Admin' || currentRole === 'Admin';
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[85] flex justify-end bg-slate-950/50 backdrop-blur-xs print:hidden"
       role="dialog"
@@ -256,8 +258,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       aria-label={t('ศูนย์การแจ้งเตือนระบบ', 'System notification center')}
     >
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-      <aside className="relative z-10 w-full sm:max-w-md bg-white dark:bg-[#111A29] border-l border-slate-200 dark:border-slate-800 h-[100dvh] flex flex-col shadow-2xl">
-        <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+      <aside className="relative z-10 w-full sm:max-w-md bg-white dark:bg-[#111A29] border-l border-slate-200 dark:border-slate-800 h-full max-h-dvh flex flex-col overflow-hidden shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+        <div className="shrink-0 px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <Bell className="w-5 h-5 text-[#16325C] dark:text-sky-400 shrink-0" />
             <div className="min-w-0">
@@ -374,7 +376,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         )}
 
         {/* Toolbar */}
-        <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <div className="shrink-0 px-4 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onMarkAllRead}
@@ -396,7 +398,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         </div>
 
         {/* Feed */}
-        <div className="flex-1 overflow-y-auto scroll-touch divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch divide-y divide-slate-100 dark:divide-slate-800">
           {notifications.length === 0 ? (
             <div className="py-16 text-center px-6">
               <Bell className="w-9 h-9 text-slate-300 dark:text-slate-700 mx-auto mb-2" />
@@ -459,6 +461,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           )}
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body
   );
 };

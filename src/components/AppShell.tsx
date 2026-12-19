@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bell,
   BookOpen,
@@ -436,134 +437,136 @@ export const AppShell: React.FC<AppShellProps> = ({
         </header>
 
         {/* Sync Info Details Popover / Dialog */}
-        {syncInfoOpen && (
-          <div
-            className="fixed inset-0 z-50 flex items-end sm:items-start justify-center sm:justify-end bg-slate-950/40 p-0 sm:pt-16 sm:pr-6 print:hidden"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('ข้อมูลการซิงค์ล่าสุด', 'Latest sync details')}
-          >
+        {syncInfoOpen &&
+          createPortal(
             <div
-              className="fixed inset-0"
-              onClick={() => setSyncInfoOpen(false)}
-              aria-hidden="true"
-            />
-            <div className="relative z-10 w-full sm:max-w-sm max-h-[85dvh] overflow-y-auto bg-white dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-700 rounded-t-2xl sm:rounded-xl shadow-xl p-4 pb-6 sm:pb-4 space-y-3 text-xs safe-bottom">
-              <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    {t('ข้อมูลการซิงค์ระบบ', 'System Sync Information')}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                    {t('อัปเดตล่าสุด : ', 'Last updated: ')}
-                    {syncDisplay.fullDateTimeLabel}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSyncInfoOpen(false)}
-                  aria-label={t('ปิดข้อมูลการซิงค์', 'Close sync information')}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="space-y-2 text-slate-700 dark:text-slate-300">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {t('สถานะการเชื่อมต่อ', 'Connection Status')}
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">
-                    {wsConnected
-                      ? t('เชื่อมต่อฐานข้อมูลปกติ', 'Connected')
-                      : t('ออฟไลน์', 'Offline')}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {t('แหล่งซิงค์ข้อมูล', 'Sync Source')}
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">
-                    {syncDisplay.directionLabel}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {t('โหมดการซิงค์กลาง', 'Central Sync Mode')}
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">
-                    {serviceAccountMode === 'gas'
-                      ? t('Apps Script ซิงค์ตรง (ทุกสิทธิ์)', 'Apps Script Direct Sync (All Roles)')
-                      : serviceAccountConfigured
-                        ? t('การซิงค์กลางอัตโนมัติ (ทุกสิทธิ์)', 'Central Auto-Sync (All Roles)')
-                        : t('ซิงค์ผ่านบัญชี Google ผู้ดูแล', 'Admin Google OAuth')}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 tabular-nums">
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {t('ข้อมูลปัจจุบัน', 'Current Records')}
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-slate-100">
-                    {t(
-                      `${syncCounts.products.toLocaleString('en-US')} สินค้า · ${syncCounts.customers} ลูกค้า · ${syncCounts.quotations} ใบเสนอราคา${canViewBackorderRecords(user.role) && typeof syncCounts.backorders === 'number' ? ` · ${syncCounts.backorders} ค้างส่ง` : ''}`,
-                      `${syncCounts.products.toLocaleString('en-US')} Products · ${syncCounts.customers} Customers · ${syncCounts.quotations} Quotes${canViewBackorderRecords(user.role) && typeof syncCounts.backorders === 'number' ? ` · ${syncCounts.backorders} Backorders` : ''}`
-                    )}
-                  </span>
-                </div>
-                {sheetsConfig && (
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        {t('ไฟล์สเปรดชีต', 'Spreadsheet')}
-                      </span>
-                      <span className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[180px]">
-                        {sheetsConfig.spreadsheetTitle}
-                      </span>
-                    </div>
-                    {sheetsConfig.lastSyncSummary && (
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                        {sheetsConfig.lastSyncSummary}
-                      </p>
-                    )}
-                    {sheetsConfig.lastError && (
-                      <p className="text-[11px] text-rose-600 dark:text-rose-400">
-                        {sheetsConfig.lastError}
-                      </p>
-                    )}
+              className="fixed inset-0 z-50 flex items-center sm:items-start justify-center sm:justify-end bg-slate-950/50 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-16 sm:pr-6 print:hidden"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('ข้อมูลการซิงค์ล่าสุด', 'Latest sync details')}
+            >
+              <div
+                className="fixed inset-0"
+                onClick={() => setSyncInfoOpen(false)}
+                aria-hidden="true"
+              />
+              <div className="relative z-10 w-full max-w-sm max-h-full overflow-hidden flex flex-col bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-700 rounded-2xl sm:rounded-xl shadow-2xl text-xs animate-modal-enter">
+                <div className="shrink-0 px-4 pt-4 pb-2.5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                      {t('ข้อมูลการซิงค์ระบบ', 'System Sync Information')}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 break-words">
+                      {t('อัปเดตล่าสุด : ', 'Last updated: ')}
+                      {syncDisplay.fullDateTimeLabel}
+                    </p>
                   </div>
-                )}
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setSyncInfoOpen(false)}
+                    aria-label={t('ปิดข้อมูลการซิงค์', 'Close sync information')}
+                    className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
 
-              <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                {canManageSync ? (
+                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch px-4 py-3 space-y-2.5 text-slate-700 dark:text-slate-300">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                      {t('สถานะการเชื่อมต่อ', 'Connection Status')}
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right min-w-0 break-words">
+                      {wsConnected
+                        ? t('เชื่อมต่อฐานข้อมูลปกติ', 'Connected')
+                        : t('ออฟไลน์', 'Offline')}
+                    </span>
+                  </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                      {t('แหล่งซิงค์ข้อมูล', 'Sync Source')}
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right min-w-0 break-words">
+                      {syncDisplay.directionLabel}
+                    </span>
+                  </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                      {t('โหมดการซิงค์กลาง', 'Central Sync Mode')}
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right min-w-0 break-words">
+                      {serviceAccountMode === 'gas'
+                        ? t('Apps Script ซิงค์ตรง (ทุกสิทธิ์)', 'Apps Script Direct Sync (All Roles)')
+                        : serviceAccountConfigured
+                          ? t('การซิงค์กลางอัตโนมัติ (ทุกสิทธิ์)', 'Central Auto-Sync (All Roles)')
+                          : t('ซิงค์ผ่านบัญชี Google ผู้ดูแล', 'Admin Google OAuth')}
+                    </span>
+                  </div>
+                  <div className="flex items-start justify-between gap-3 tabular-nums">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                      {t('ข้อมูลปัจจุบัน', 'Current Records')}
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right min-w-0 break-words">
+                      {t(
+                        `${syncCounts.products.toLocaleString('en-US')} สินค้า · ${syncCounts.customers} ลูกค้า · ${syncCounts.quotations} ใบเสนอราคา${canViewBackorderRecords(user.role) && typeof syncCounts.backorders === 'number' ? ` · ${syncCounts.backorders} ค้างส่ง` : ''}`,
+                        `${syncCounts.products.toLocaleString('en-US')} Products · ${syncCounts.customers} Customers · ${syncCounts.quotations} Quotes${canViewBackorderRecords(user.role) && typeof syncCounts.backorders === 'number' ? ` · ${syncCounts.backorders} Backorders` : ''}`
+                      )}
+                    </span>
+                  </div>
+                  {sheetsConfig && (
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                          {t('ไฟล์สเปรดชีต', 'Spreadsheet')}
+                        </span>
+                        <span className="font-semibold text-slate-900 dark:text-slate-100 text-right min-w-0 break-words">
+                          {sheetsConfig.spreadsheetTitle}
+                        </span>
+                      </div>
+                      {sheetsConfig.lastSyncSummary && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed break-words">
+                          {sheetsConfig.lastSyncSummary}
+                        </p>
+                      )}
+                      {sheetsConfig.lastError && (
+                        <p className="text-[11px] text-rose-600 dark:text-rose-400 break-words">
+                          {sheetsConfig.lastError}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="shrink-0 px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between gap-2">
+                  {canManageSync ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSyncInfoOpen(false);
+                        onOpenSheetsModal();
+                      }}
+                      className="text-xs font-semibold text-[#16325C] dark:text-sky-400 hover:underline"
+                    >
+                      {t('ตั้งค่าการซิงค์ภายนอก', 'External Sync Settings')}
+                    </button>
+                  ) : (
+                    <span />
+                  )}
                   <button
                     type="button"
                     onClick={() => {
-                      setSyncInfoOpen(false);
-                      onOpenSheetsModal();
+                      onManualSync();
                     }}
-                    className="text-xs font-semibold text-[#16325C] dark:text-sky-400 hover:underline"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors whitespace-nowrap"
                   >
-                    {t('ตั้งค่าการซิงค์ภายนอก', 'External Sync Settings')}
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                    <span>{t('ซิงค์ตอนนี้', 'Sync Now')}</span>
                   </button>
-                ) : (
-                  <span />
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    onManualSync();
-                  }}
-                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                  <span>{t('ซิงค์ตอนนี้', 'Sync Now')}</span>
-                </button>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            document.body
+          )}
 
         {/* Page Content */}
         <main className="flex-1 w-full max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-5 flex flex-col min-w-0 min-h-0 overflow-hidden print:block print:p-0 print:m-0 print:max-w-none print:h-auto print:overflow-visible">
@@ -680,20 +683,21 @@ export const AppShell: React.FC<AppShellProps> = ({
       </nav>
 
       {/* Mobile More Drawer */}
-      {mobileMoreOpen && (
-        <div
-          className="md:hidden fixed inset-0 z-50 flex items-end bg-slate-950/60 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('เมนูเพิ่มเติม', 'More options')}
-        >
+      {mobileMoreOpen &&
+        createPortal(
           <div
-            className="fixed inset-0"
-            onClick={() => setMobileMoreOpen(false)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-h-[85dvh] overflow-y-auto bg-white dark:bg-[#101826] rounded-t-2xl border-t border-slate-200 dark:border-slate-800 p-4 pb-6 space-y-3 safe-bottom">
-            <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
+            className="md:hidden fixed inset-0 z-50 flex items-end bg-slate-950/60 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('เมนูเพิ่มเติม', 'More options')}
+          >
+            <div
+              className="fixed inset-0"
+              onClick={() => setMobileMoreOpen(false)}
+              aria-hidden="true"
+            />
+            <div className="relative z-10 w-full max-h-[85dvh] overflow-y-auto overflow-x-hidden scroll-touch bg-white dark:bg-[#101826] rounded-t-2xl border-t border-slate-200 dark:border-slate-800 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3">
+              <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
             <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -802,8 +806,9 @@ export const AppShell: React.FC<AppShellProps> = ({
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 };

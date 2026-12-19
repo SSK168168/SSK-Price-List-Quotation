@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 
@@ -75,24 +76,24 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
     ),
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="dialog-title"
     >
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm shadow-2xl p-6 text-center space-y-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm max-h-full overflow-y-auto overflow-x-hidden scroll-touch shadow-2xl p-5 sm:p-6 text-center space-y-4 animate-modal-enter">
         {iconMap[dialog.variant]}
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 min-w-0">
           <h3
             id="dialog-title"
-            className="text-base font-bold text-slate-900 dark:text-slate-100"
+            className="text-base font-bold text-slate-900 dark:text-slate-100 break-words"
           >
             {dialog.title}
           </h3>
           {dialog.message && (
-            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
               {dialog.message}
             </p>
           )}
@@ -126,6 +127,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

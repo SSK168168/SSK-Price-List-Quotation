@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Pencil, Plus, Trash2, UserCog, X } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { isImeComposingEvent } from '../shared/keyboardNav';
@@ -364,129 +365,133 @@ export const UsersPage: React.FC<UsersPageProps> = ({
         )}
       </div>
 
-      {formOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-3"
-          role="dialog"
-          aria-modal="true"
-          aria-label={editingUser ? t('แก้ไขผู้ใช้งาน', 'Edit User') : t('เพิ่มผู้ใช้งาน', 'Add User')}
-        >
-          <div className="bg-white dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]">
-            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editingUser ? t('แก้ไขผู้ใช้งาน', 'Edit User') : t('เพิ่มผู้ใช้งาน', 'Add User')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setFormOpen(false)}
-                aria-label={t('ปิด', 'Close')}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-3.5 overflow-y-auto scroll-touch">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {t('ชื่อผู้ใช้ *', 'Username *')}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {t('รหัสผ่าน', 'Password')}{' '}
-                  {editingUser ? t('(เว้นว่างหากไม่เปลี่ยน)', '(Leave blank to keep current)') : '*'}
-                </label>
-                <input
-                  type="text"
-                  required={!editingUser}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {t('สิทธิ์ (Role)', 'Role')}
-                </label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as UserRole)}
-                  className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl pl-3 pr-8 py-1.5 text-base sm:text-sm"
-                >
-                  <option value="Super Admin">Super Admin</option>
-                  <option value="Admin">Admin</option>
-                  <option value="Users">Users</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {t('ชื่อ-นามสกุล *', 'Full Name *')}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                />
-              </div>
-              <div>
-                <span className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
-                  {t('สถานะการใช้งาน', 'Account Status')}
-                </span>
-                <div className="min-h-[44px] flex items-center justify-between px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl">
-                  <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                    {status === 'Active'
-                      ? t('เปิดใช้งาน (Active)', 'Active')
-                      : t('ระงับการใช้งาน (Inactive)', 'Inactive')}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={status === 'Active'}
-                    onClick={() => setStatus((prev) => (prev === 'Active' ? 'Inactive' : 'Active'))}
-                    aria-label={t('สลับสถานะ Active หรือ Inactive', 'Toggle Active or Inactive status')}
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 cursor-pointer ${
-                      status === 'Active'
-                        ? 'bg-emerald-600 border-emerald-600'
-                        : 'bg-slate-300 dark:bg-slate-700 border-slate-300 dark:border-slate-600'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 ${
-                        status === 'Active' ? 'translate-x-[22px]' : 'translate-x-[3px]'
-                      }`}
-                    />
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800 safe-bottom">
+      {formOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={editingUser ? t('แก้ไขผู้ใช้งาน', 'Edit User') : t('เพิ่มผู้ใช้งาน', 'Add User')}
+          >
+            <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter">
+              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate min-w-0">
+                  {editingUser ? t('แก้ไขผู้ใช้งาน', 'Edit User') : t('เพิ่มผู้ใช้งาน', 'Add User')}
+                </h3>
                 <button
                   type="button"
                   onClick={() => setFormOpen(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800"
+                  aria-label={t('ปิด', 'Close')}
+                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                 >
-                  {t('ยกเลิก', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="min-h-[44px] px-5 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white disabled:opacity-50"
-                >
-                  {saving ? t('กำลังบันทึก...', 'Saving...') : t('บันทึกผู้ใช้', 'Save User')}
+                  <X className="w-5 h-5" />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+              <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3.5 overflow-y-auto overflow-x-hidden scroll-touch">
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {t('ชื่อผู้ใช้ *', 'Username *')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {t('รหัสผ่าน', 'Password')}{' '}
+                      {editingUser ? t('(เว้นว่างหากไม่เปลี่ยน)', '(Leave blank to keep current)') : '*'}
+                    </label>
+                    <input
+                      type="text"
+                      required={!editingUser}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {t('สิทธิ์ (Role)', 'Role')}
+                    </label>
+                    <select
+                      value={role}
+                      onChange={(e) => setRole(e.target.value as UserRole)}
+                      className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl pl-3 pr-8 py-1.5 text-base sm:text-sm"
+                    >
+                      <option value="Super Admin">Super Admin</option>
+                      <option value="Admin">Admin</option>
+                      <option value="Users">Users</option>
+                    </select>
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {t('ชื่อ-นามสกุล *', 'Full Name *')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+                      {t('สถานะการใช้งาน', 'Account Status')}
+                    </span>
+                    <div className="min-h-[44px] flex items-center justify-between px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl">
+                      <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                        {status === 'Active'
+                          ? t('เปิดใช้งาน (Active)', 'Active')
+                          : t('ระงับการใช้งาน (Inactive)', 'Inactive')}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={status === 'Active'}
+                        onClick={() => setStatus((prev) => (prev === 'Active' ? 'Inactive' : 'Active'))}
+                        aria-label={t('สลับสถานะ Active หรือ Inactive', 'Toggle Active or Inactive status')}
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 cursor-pointer ${
+                          status === 'Active'
+                            ? 'bg-emerald-600 border-emerald-600'
+                            : 'bg-slate-300 dark:bg-slate-700 border-slate-300 dark:border-slate-600'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 ${
+                            status === 'Active' ? 'translate-x-[22px]' : 'translate-x-[3px]'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setFormOpen(false)}
+                    className="min-h-[42px] px-4 py-2 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                  >
+                    {t('ยกเลิก', 'Cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="min-h-[42px] px-5 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white disabled:opacity-50"
+                  >
+                    {saving ? t('กำลังบันทึก...', 'Saving...') : t('บันทึกผู้ใช้', 'Save User')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

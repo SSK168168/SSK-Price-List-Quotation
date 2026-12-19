@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Clock,
   Eye,
@@ -367,38 +368,73 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       {/* History Preview Modal */}
       {previewRecord && (
         <>
-          <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/75 backdrop-blur-xs p-0 sm:p-4 print:hidden"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t(
-              `รายละเอียดใบเสนอราคา ${previewRecord.quoteNumber}`,
-              `Quotation ${previewRecord.quoteNumber} Preview`
-            )}
-          >
-            <div className="bg-slate-100 dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
-              <div className="px-4 py-3 bg-white dark:bg-[#111A29] border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate min-w-0">
-                  {t('ใบเสนอราคา', 'Quotation')} ({previewRecord.quoteNumber})
-                </h3>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {createPortal(
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t(
+                `รายละเอียดใบเสนอราคา ${previewRecord.quoteNumber}`,
+                `Quotation ${previewRecord.quoteNumber} Preview`
+              )}
+              onClick={() => setPreviewRecord(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-slate-100 dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl max-h-full flex flex-col overflow-hidden shadow-2xl animate-modal-enter"
+              >
+                <div className="shrink-0 px-4 py-3 bg-white dark:bg-[#111A29] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate min-w-0 flex-1">
+                    {t('ใบเสนอราคา', 'Quotation')} ({previewRecord.quoteNumber})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewRecord(null)}
+                    aria-label={t('ปิดรายละเอียดประวัติ', 'Close preview')}
+                    className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-2.5 sm:p-5">
+                  <ResponsiveA4Preview>
+                    <QuotationA4Sheet
+                      quoteNumber={previewRecord.quoteNumber}
+                      date={previewRecord.date}
+                      customerId={previewRecord.customerId}
+                      customerName={previewRecord.customerName}
+                      customerAddress={previewRecord.customerAddress}
+                      customerTaxId={previewRecord.customerTaxId}
+                      customerContact={previewRecord.customerContact}
+                      customerShipping={previewRecord.customerShipping}
+                      validDays={previewRecord.validDays}
+                      paymentTerm={previewRecord.paymentTerm}
+                      note={previewRecord.note}
+                      salesContact={previewRecord.salesContact}
+                      includeVat={previewRecord.includeVat}
+                      items={previewRecord.items}
+                      lang={lang}
+                    />
+                  </ResponsiveA4Preview>
+                </div>
+                <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 bg-white dark:bg-[#111A29] border-t border-slate-200 dark:border-slate-800 grid grid-cols-3 sm:flex sm:items-center sm:justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setExportModalOpen(true)}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
                   >
-                    <FileImage className="w-3.5 h-3.5" />
-                    <span>{t('บันทึกรูปภาพ', 'Save Image')}</span>
+                    <FileImage className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t('รูปภาพ', 'Image')}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() =>
                       printWithQuotationTitle(previewRecord.quoteNumber, previewRecord.customerName)
                     }
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
                   >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>{t('พิมพ์ / PDF', 'Print / PDF')}</span>
+                    <Printer className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t('พิมพ์/PDF', 'Print/PDF')}</span>
                   </button>
                   <button
                     type="button"
@@ -407,43 +443,16 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       setPreviewRecord(null);
                       onEditQuotation(rec);
                     }}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white"
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white whitespace-nowrap"
                   >
-                    {t('แก้ไขใบนี้', 'Edit Quote')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewRecord(null)}
-                    aria-label={t('ปิดรายละเอียดประวัติ', 'Close preview')}
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <X className="w-5 h-5" />
+                    <Pencil className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t('แก้ไขใบนี้', 'Edit Quote')}</span>
                   </button>
                 </div>
               </div>
-              <div className="flex-1 overflow-y-auto scroll-touch p-3 sm:p-6 safe-bottom">
-                <ResponsiveA4Preview>
-                  <QuotationA4Sheet
-                    quoteNumber={previewRecord.quoteNumber}
-                    date={previewRecord.date}
-                    customerId={previewRecord.customerId}
-                    customerName={previewRecord.customerName}
-                    customerAddress={previewRecord.customerAddress}
-                    customerTaxId={previewRecord.customerTaxId}
-                    customerContact={previewRecord.customerContact}
-                    customerShipping={previewRecord.customerShipping}
-                    validDays={previewRecord.validDays}
-                    paymentTerm={previewRecord.paymentTerm}
-                    note={previewRecord.note}
-                    salesContact={previewRecord.salesContact}
-                    includeVat={previewRecord.includeVat}
-                    items={previewRecord.items}
-                    lang={lang}
-                  />
-                </ResponsiveA4Preview>
-              </div>
-            </div>
-          </div>
+            </div>,
+            document.body
+          )}
 
           <div className="hidden print:block">
             <QuotationA4Sheet

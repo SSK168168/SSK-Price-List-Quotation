@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FilePlus2,
   Pencil,
@@ -379,264 +380,270 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
       </div>
 
       {/* Customer Detail Modal */}
-      {detailCustomer && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-3"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('รายละเอียดลูกค้า', 'Customer Details')}
-          onClick={() => setDetailCustomer(null)}
-        >
+      {detailCustomer &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] animate-modal-enter"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('รายละเอียดลูกค้า', 'Customer Details')}
+            onClick={() => setDetailCustomer(null)}
           >
-            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="font-mono-nums text-xs font-bold text-[#16325C] dark:text-sky-400">
-                  {detailCustomer.code || '-'}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter"
+            >
+              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-mono-nums text-xs font-bold text-[#16325C] dark:text-sky-400">
+                    {detailCustomer.code || '-'}
+                  </div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {detailCustomer.name}
+                  </h3>
                 </div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
-                  {detailCustomer.name}
-                </h3>
+                <button
+                  type="button"
+                  onClick={() => setDetailCustomer(null)}
+                  aria-label={t('ปิดรายละเอียดลูกค้า', 'Close customer details')}
+                  className="min-h-[38px] min-w-[38px] shrink-0 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setDetailCustomer(null)}
-                aria-label={t('ปิดรายละเอียดลูกค้า', 'Close customer details')}
-                className="min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-4 sm:p-5 space-y-3 overflow-y-auto scroll-touch text-sm">
-              <div>
-                <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
-                  {t('ที่อยู่', 'Address')}
-                </div>
-                <div className="text-slate-900 dark:text-slate-100 break-words">
-                  {detailCustomer.address || '-'}
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <div>
+              <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto overflow-x-hidden scroll-touch text-sm">
+                <div className="min-w-0">
                   <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
-                    {t('เบอร์โทรศัพท์', 'Phone')}
+                    {t('ที่อยู่', 'Address')}
                   </div>
-                  <div className="font-medium tabular-nums text-slate-900 dark:text-slate-100">
-                    {detailCustomer.phone || '-'}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
-                    {t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')}
-                  </div>
-                  <div className="font-mono-nums font-medium text-slate-900 dark:text-slate-100">
-                    {detailCustomer.taxId || '-'}
+                  <div className="text-slate-900 dark:text-slate-100 break-words leading-snug">
+                    {detailCustomer.address || '-'}
                   </div>
                 </div>
-                <div>
-                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
-                    {t('การขนส่ง', 'Shipping Method')}
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pt-1">
+                  <div className="min-w-0 bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                      {t('เบอร์โทรศัพท์', 'Phone')}
+                    </div>
+                    <div className="text-xs sm:text-sm font-medium tabular-nums text-slate-900 dark:text-slate-100 break-words">
+                      {detailCustomer.phone || '-'}
+                    </div>
                   </div>
-                  <div className="font-medium text-slate-900 dark:text-slate-100">
-                    {detailCustomer.shipping || '-'}
+                  <div className="min-w-0 bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                      {t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')}
+                    </div>
+                    <div className="text-xs sm:text-sm font-mono-nums font-medium text-slate-900 dark:text-slate-100 break-all">
+                      {detailCustomer.taxId || '-'}
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
-                    {t('เงื่อนไขชำระ', 'Payment Terms')}
+                  <div className="min-w-0 bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                      {t('การขนส่ง', 'Shipping Method')}
+                    </div>
+                    <div className="text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 break-words">
+                      {detailCustomer.shipping || '-'}
+                    </div>
                   </div>
-                  <div className="font-medium text-slate-900 dark:text-slate-100">
-                    {getPaymentTermLabel(detailCustomer.paymentTerm, lang)}
+                  <div className="min-w-0 bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800 rounded-lg p-2.5">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                      {t('เงื่อนไขชำระ', 'Payment Terms')}
+                    </div>
+                    <div className="text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 break-words">
+                      {getPaymentTermLabel(detailCustomer.paymentTerm, lang)}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-            <div className="px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2 safe-bottom">
-              <button
-                type="button"
-                onClick={() => {
-                  const target = detailCustomer;
-                  setDetailCustomer(null);
-                  onStartQuoteForCustomer(target);
-                }}
-                className="flex-1 min-w-[130px] min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
-              >
-                <FilePlus2 className="w-4 h-4" />
-                <span>{t('สร้างใบเสนอราคา', 'Create Quotation')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = detailCustomer;
-                  setDetailCustomer(null);
-                  openEdit(target);
-                }}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>{t('แก้ไข', 'Edit')}</span>
-              </button>
-              {canDelete && (
+              <div className="shrink-0 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     const target = detailCustomer;
                     setDetailCustomer(null);
-                    onDeleteCustomer(target);
+                    onStartQuoteForCustomer(target);
                   }}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60"
+                  className="flex-1 min-w-[140px] min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>{t('ลบ', 'Delete')}</span>
+                  <FilePlus2 className="w-4 h-4 shrink-0" />
+                  <span>{t('สร้างใบเสนอราคา', 'Create Quotation')}</span>
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailCustomer;
+                    setDetailCustomer(null);
+                    openEdit(target);
+                  }}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white whitespace-nowrap"
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('แก้ไข', 'Edit')}</span>
+                </button>
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailCustomer;
+                      setDetailCustomer(null);
+                      onDeleteCustomer(target);
+                    }}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('ลบ', 'Delete')}</span>
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* Form Modal */}
-      {formOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-3"
-          role="dialog"
-          aria-modal="true"
-          aria-label={editing ? t('แก้ไขข้อมูลลูกค้า', 'Edit Customer') : t('เพิ่มลูกค้าใหม่', 'Add New Customer')}
-        >
-          <div className="bg-white dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]">
-            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {editing ? t('แก้ไขข้อมูลลูกค้า', 'Edit Customer') : t('เพิ่มลูกค้าใหม่', 'Add New Customer')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setFormOpen(false)}
-                aria-label={t('ปิดฟอร์มลูกค้า', 'Close customer form')}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-3 overflow-y-auto scroll-touch">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('รหัสลูกค้า', 'Customer Code')}
-                  </label>
-                  <input
-                    type="text"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    placeholder={t('เว้นว่างเพื่อสร้างอัตโนมัติ', 'Leave blank to auto-generate')}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('ชื่อลูกค้า / ร้านค้า *', 'Customer / Company Name *')}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                  {t('ที่อยู่', 'Address')}
-                </label>
-                <textarea
-                  rows={2}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-base sm:text-sm resize-none"
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')}
-                  </label>
-                  <input
-                    type="text"
-                    value={taxId}
-                    onChange={(e) => setTaxId(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('เบอร์โทรศัพท์', 'Phone')}
-                  </label>
-                  <input
-                    type="text"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('การขนส่ง', 'Shipping Method')}
-                  </label>
-                  <input
-                    type="text"
-                    value={shipping}
-                    onChange={(e) => setShipping(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                    {t('เงื่อนไขชำระ', 'Payment Terms')}
-                  </label>
-                  <select
-                    value={paymentTerm}
-                    onChange={(e) => setPaymentTerm(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl pl-3 pr-8 py-1.5 text-base sm:text-sm"
-                  >
-                    {paymentTerm && !['7', '15', '30', '45', '60', '90', 'เงินสด'].includes(paymentTerm) && (
-                      <option value={paymentTerm}>
-                        {/^\d+$/.test(paymentTerm)
-                          ? t(`${paymentTerm} วัน`, `${paymentTerm} Days`)
-                          : paymentTerm}
-                      </option>
-                    )}
-                    <option value="7">{t('7 วัน', '7 Days')}</option>
-                    <option value="15">{t('15 วัน', '15 Days')}</option>
-                    <option value="30">{t('30 วัน', '30 Days')}</option>
-                    <option value="45">{t('45 วัน', '45 Days')}</option>
-                    <option value="60">{t('60 วัน', '60 Days')}</option>
-                    <option value="90">{t('90 วัน', '90 Days')}</option>
-                    <option value="เงินสด">{t('เงินสด', 'Cash')}</option>
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800 safe-bottom">
+      {formOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={editing ? t('แก้ไขข้อมูลลูกค้า', 'Edit Customer') : t('เพิ่มลูกค้าใหม่', 'Add New Customer')}
+          >
+            <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter">
+              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate min-w-0">
+                  {editing ? t('แก้ไขข้อมูลลูกค้า', 'Edit Customer') : t('เพิ่มลูกค้าใหม่', 'Add New Customer')}
+                </h3>
                 <button
                   type="button"
                   onClick={() => setFormOpen(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800"
+                  aria-label={t('ปิดฟอร์มลูกค้า', 'Close customer form')}
+                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                 >
-                  {t('ยกเลิก', 'Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="min-h-[44px] px-5 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white disabled:opacity-50"
-                >
-                  {saving ? t('กำลังบันทึก...', 'Saving...') : t('บันทึก', 'Save')}
+                  <X className="w-5 h-5" />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+              <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto overflow-x-hidden scroll-touch">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('รหัสลูกค้า', 'Customer Code')}
+                      </label>
+                      <input
+                        type="text"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value)}
+                        placeholder={t('เว้นว่างเพื่อสร้างอัตโนมัติ', 'Leave blank to auto-generate')}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('ชื่อลูกค้า / ร้านค้า *', 'Customer / Company Name *')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {t('ที่อยู่', 'Address')}
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-base sm:text-sm resize-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')}
+                      </label>
+                      <input
+                        type="text"
+                        value={taxId}
+                        onChange={(e) => setTaxId(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('เบอร์โทรศัพท์', 'Phone')}
+                      </label>
+                      <input
+                        type="text"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('การขนส่ง', 'Shipping Method')}
+                      </label>
+                      <input
+                        type="text"
+                        value={shipping}
+                        onChange={(e) => setShipping(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                        {t('เงื่อนไขชำระ', 'Payment Terms')}
+                      </label>
+                      <select
+                        value={paymentTerm}
+                        onChange={(e) => setPaymentTerm(e.target.value)}
+                        className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl pl-3 pr-8 py-1.5 text-base sm:text-sm"
+                      >
+                        {paymentTerm && !['7', '15', '30', '45', '60', '90', 'เงินสด'].includes(paymentTerm) && (
+                          <option value={paymentTerm}>
+                            {/^\d+$/.test(paymentTerm)
+                              ? t(`${paymentTerm} วัน`, `${paymentTerm} Days`)
+                              : paymentTerm}
+                          </option>
+                        )}
+                        <option value="7">{t('7 วัน', '7 Days')}</option>
+                        <option value="15">{t('15 วัน', '15 Days')}</option>
+                        <option value="30">{t('30 วัน', '30 Days')}</option>
+                        <option value="45">{t('45 วัน', '45 Days')}</option>
+                        <option value="60">{t('60 วัน', '60 Days')}</option>
+                        <option value="90">{t('90 วัน', '90 Days')}</option>
+                        <option value="เงินสด">{t('เงินสด', 'Cash')}</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setFormOpen(false)}
+                    className="min-h-[42px] px-4 py-2 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                  >
+                    {t('ยกเลิก', 'Cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="min-h-[42px] px-5 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white disabled:opacity-50"
+                  >
+                    {saving ? t('กำลังบันทึก...', 'Saving...') : t('บันทึก', 'Save')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

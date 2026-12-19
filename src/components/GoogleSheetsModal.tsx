@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
   AlertCircle,
@@ -187,25 +188,25 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
     onImportCsvFile(text, file.name);
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-xs p-0 sm:p-3"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={t('ตั้งค่าการซิงค์ข้อมูลสเปรดชีต', 'Spreadsheet Sync Settings')}
     >
-      <div className="bg-white dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]">
+      <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter">
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-[#16325C] text-white flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                 {t('ตั้งค่าการซิงค์ข้อมูลสเปรดชีต', 'Spreadsheet Sync Settings')}
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
                 {t(
                   `ซิงค์ข้อมูลสองทางอัตโนมัติ (ระบบองค์กร ↔ Google Sheets) · สินค้า ${counts.products.toLocaleString('en-US')} รายการ`,
                   `Two-way automatic sync (Enterprise ↔ Google Sheets) · ${counts.products.toLocaleString('en-US')} Products`
@@ -217,14 +218,14 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t('ปิดหน้าต่าง Google Sheets', 'Close Google Sheets settings')}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-4 sm:p-5 space-y-4 sm:space-y-5 overflow-y-auto scroll-touch text-sm">
+        <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-4 sm:space-y-5 overflow-y-auto overflow-x-hidden scroll-touch text-sm">
           {/* 1. Google Account / Server Service Account Authentication */}
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
             {serviceAccount.configured ? (
@@ -456,10 +457,10 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                   <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
                     {t('สเปรดชีตที่เชื่อมต่ออยู่', 'Connected Spreadsheet')}
                   </div>
-                  <div className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                  <div className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5 break-words">
                     {sheetsConfig.spreadsheetTitle}
                   </div>
-                  <div className="text-[11px] font-mono-nums text-slate-500 dark:text-slate-400">
+                  <div className="text-[11px] font-mono-nums text-slate-500 dark:text-slate-400 break-all">
                     ID: {sheetsConfig.spreadsheetId}
                   </div>
                 </div>
@@ -830,7 +831,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex justify-end safe-bottom">
+        <div className="shrink-0 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex justify-end">
           <button
             type="button"
             onClick={onClose}
@@ -840,6 +841,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -666,26 +666,30 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
       {detailProduct &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-2.5 sm:p-3"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={t('รายละเอียดสินค้า', 'Product Details')}
+            onClick={() => setDetailProduct(null)}
           >
-            <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[95dvh] animate-modal-enter">
-              <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter"
+            >
+              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate min-w-0">
                   {t('รายละเอียดสินค้า', 'Product Details')}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setDetailProduct(null)}
                   aria-label={t('ปิดรายละเอียดสินค้า', 'Close product details')}
-                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <div className="p-3 sm:p-5 grid grid-cols-2 gap-2 sm:gap-2.5 text-xs sm:text-sm">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-3.5 sm:p-5 grid grid-cols-2 gap-2 sm:gap-2.5 text-xs sm:text-sm">
                 {[
                   { label: t('รหัสสินค้า', 'Product Code'), val: detailProduct.code, full: false },
                   {
@@ -707,11 +711,11 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                 ].map((f) => (
                   <div
                     key={f.label}
-                    className={`bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800 rounded-lg p-2 sm:p-2.5 ${
+                    className={`min-w-0 bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800 rounded-lg p-2.5 ${
                       f.full ? 'col-span-2' : ''
                     }`}
                   >
-                    <div className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                       {f.label}
                     </div>
                     <div className="font-bold text-slate-900 dark:text-slate-100 mt-0.5 break-words leading-snug">
@@ -720,11 +724,11 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                   </div>
                 ))}
               </div>
-              <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex justify-end safe-bottom">
+              <div className="shrink-0 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex justify-end">
                 <button
                   type="button"
                   onClick={() => setDetailProduct(null)}
-                  className="w-full sm:w-auto min-h-[40px] px-5 py-2 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                  className="w-full sm:w-auto min-h-[42px] px-5 py-2 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
                 >
                   {t('ปิดหน้าต่าง', 'Close')}
                 </button>
@@ -738,7 +742,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
       {formOpen &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-2.5 sm:p-3"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={
@@ -747,9 +751,9 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                 : t('เพิ่มรายการสินค้า', 'Add Product')
             }
           >
-            <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[95dvh] animate-modal-enter">
-              <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter">
+              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate min-w-0">
                   {editingProduct
                     ? t('แก้ไขรายการสินค้า', 'Edit Product')
                     : t('เพิ่มรายการสินค้า', 'Add Product')}
@@ -758,20 +762,20 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                   type="button"
                   onClick={() => setFormOpen(false)}
                   aria-label={t('ปิดฟอร์มสินค้า', 'Close product form')}
-                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
               <form
                 onSubmit={handleSaveForm}
-                className="p-3 sm:p-5 space-y-2.5 sm:space-y-3"
+                className="flex flex-col flex-1 min-h-0 overflow-hidden"
               >
-                <div className="grid grid-cols-2 gap-2 sm:gap-3">
-                  <div>
+                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-3.5 sm:p-5 grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className="min-w-0">
                     <label
                       htmlFor="prod-form-code"
-                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-0.5 sm:mb-1"
+                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
                     >
                       {t('รหัสสินค้า', 'Product Code')}
                     </label>
@@ -781,13 +785,13 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                       required
                       value={fCode}
                       onChange={(e) => setFCode(e.target.value)}
-                      className="w-full min-h-[38px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg sm:rounded-xl px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                      className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="prod-form-unit"
-                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-0.5 sm:mb-1"
+                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
                     >
                       {t('หน่วยนับ', 'Unit')}
                     </label>
@@ -797,13 +801,13 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                       required
                       value={fUnit}
                       onChange={(e) => setFUnit(e.target.value)}
-                      className="w-full min-h-[38px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg sm:rounded-xl px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                      className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
                     />
                   </div>
-                  <div className="col-span-2">
+                  <div className="col-span-2 min-w-0">
                     <label
                       htmlFor="prod-form-name"
-                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-0.5 sm:mb-1"
+                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
                     >
                       {t('ชื่อสินค้า', 'Product Name')}
                     </label>
@@ -813,21 +817,21 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                       required
                       value={fName}
                       onChange={(e) => setFName(e.target.value)}
-                      className="w-full min-h-[38px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg sm:rounded-xl px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                      className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
                     />
                   </div>
-                  <div className="col-span-2">
-                    <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
+                  <div className="col-span-2 min-w-0">
+                    <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 break-words">
                       {t('หมวดหมู่จัดให้อัตโนมัติ:', 'Auto-assigned category:')}{' '}
                       <strong className="text-[#16325C] dark:text-sky-400">
                         {previewCategory.label} ({previewCategory.description})
                       </strong>
                     </div>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="prod-form-pkg"
-                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-0.5 sm:mb-1"
+                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
                     >
                       {t('บรรจุ/ลัง', 'Pack/Carton')}
                     </label>
@@ -836,13 +840,13 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                       type="text"
                       value={fPkg}
                       onChange={(e) => setFPkg(e.target.value)}
-                      className="w-full min-h-[38px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg sm:rounded-xl px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                      className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="prod-form-price"
-                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-0.5 sm:mb-1"
+                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
                     >
                       {t('ราคา', 'Unit Price')}
                     </label>
@@ -854,13 +858,13 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                       required
                       value={fPrice}
                       onChange={(e) => setFPrice(e.target.value)}
-                      className="w-full min-h-[38px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg sm:rounded-xl px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                      className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="prod-form-discount"
-                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-0.5 sm:mb-1"
+                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
                     >
                       {t('ส่วนลด (ข้อความ/%)', 'Discount')}
                     </label>
@@ -870,13 +874,13 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                       value={fDiscount}
                       onChange={(e) => setFDiscount(e.target.value)}
                       placeholder={t('เช่น net, -, 10%', 'e.g. net, -, 10%')}
-                      className="w-full min-h-[38px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg sm:rounded-xl px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                      className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor="prod-form-cash"
-                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-0.5 sm:mb-1"
+                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
                     >
                       {t('เงินสด (%)', 'Cash Discount (%)')}
                     </label>
@@ -886,13 +890,13 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                       value={fCash}
                       onChange={(e) => setFCash(e.target.value)}
                       placeholder={t('เช่น 3%', 'e.g. 3%')}
-                      className="w-full min-h-[38px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg sm:rounded-xl px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                      className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
                     />
                   </div>
-                  <div className="col-span-2">
+                  <div className="col-span-2 min-w-0">
                     <label
                       htmlFor="prod-form-note"
-                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-0.5 sm:mb-1"
+                      className="block text-[11px] sm:text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
                     >
                       {t('หมายเหตุ', 'Remarks')}
                     </label>
@@ -901,22 +905,22 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                       type="text"
                       value={fNote}
                       onChange={(e) => setFNote(e.target.value)}
-                      className="w-full min-h-[38px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg sm:rounded-xl px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                      className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-2.5 border-t border-slate-200 dark:border-slate-800 safe-bottom">
+                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => setFormOpen(false)}
-                    className="min-h-[40px] sm:min-h-[44px] px-4 py-2 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                    className="min-h-[42px] px-4 py-2 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
                   >
                     {t('ยกเลิก', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="min-h-[40px] sm:min-h-[44px] px-5 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white disabled:opacity-50"
+                    className="min-h-[42px] px-5 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white disabled:opacity-50"
                   >
                     {saving ? t('กำลังบันทึก...', 'Saving...') : t('บันทึก', 'Save')}
                   </button>

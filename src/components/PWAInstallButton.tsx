@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Copy,
@@ -121,63 +122,65 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     <>
       {buttonNode}
 
-      {guideOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 print:hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pwa-install-guide-title"
-        >
+      {guideOpen &&
+        createPortal(
           <div
-            className="fixed inset-0"
-            onClick={() => {
-              setGuideOpen(false);
-              onActionTaken?.();
-            }}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-xl bg-[#18191B] ring-1 ring-amber-400/50 overflow-hidden shrink-0">
-                  <img
-                    src={logoSrc}
-                    alt="Price list"
-                    className="w-full h-full object-cover scale-[1.1]"
-                  />
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pwa-install-guide-title"
+          >
+            <div
+              className="fixed inset-0"
+              onClick={() => {
+                setGuideOpen(false);
+                onActionTaken?.();
+              }}
+              aria-hidden="true"
+            />
+            <div className="relative z-10 w-full max-w-md max-h-full flex flex-col overflow-hidden rounded-2xl bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-700 shadow-2xl animate-modal-enter">
+              <div className="shrink-0 px-4 sm:px-5 pt-4 pb-3 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2.5">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#18191B] ring-1 ring-amber-400/50 overflow-hidden shrink-0">
+                    <img
+                      src={logoSrc}
+                      alt="Price list"
+                      className="w-full h-full object-cover scale-[1.1]"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <h3
+                      id="pwa-install-guide-title"
+                      className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate"
+                    >
+                      {t('ติดตั้งแอป Price list', 'Install Price list App')}
+                    </h3>
+                    <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug">
+                      {isGas
+                        ? t(
+                            'ติดตั้งเว็บแอป Google Apps Script เป็นหน้าต่างแอปแยก',
+                            'Install Google Apps Script Web App as a standalone app'
+                          )
+                        : t(
+                            'เปิดใช้งานแบบเต็มจอเหมือนโปรแกรมบนเครื่องและมือถือ',
+                            'Launch full-screen on desktop and mobile'
+                          )}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3
-                    id="pwa-install-guide-title"
-                    className="text-base font-bold text-slate-900 dark:text-white"
-                  >
-                    {t('ติดตั้งแอป Price list', 'Install Price list App')}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {isGas
-                      ? t(
-                          'ติดตั้งเว็บแอป Google Apps Script เป็นหน้าต่างแอปแยก',
-                          'Install Google Apps Script Web App as a standalone app'
-                        )
-                      : t(
-                          'เปิดใช้งานแบบเต็มจอเหมือนโปรแกรมบนเครื่องและมือถือ',
-                          'Launch full-screen on desktop and mobile'
-                        )}
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuideOpen(false);
+                    onActionTaken?.();
+                  }}
+                  aria-label={t('ปิดหน้าต่างแนะนำการติดตั้ง', 'Close install guide')}
+                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setGuideOpen(false);
-                  onActionTaken?.();
-                }}
-                aria-label={t('ปิดหน้าต่างแนะนำการติดตั้ง', 'Close install guide')}
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-4 sm:p-5 space-y-3.5">
 
             {shareUrl && (
               <div className="rounded-xl bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800 p-3 space-y-2">
@@ -318,19 +321,23 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setGuideOpen(false);
-                onActionTaken?.();
-              }}
-              className="w-full min-h-[42px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100 transition-colors"
-            >
-              {t('ปิดหน้าต่าง', 'Close')}
-            </button>
-          </div>
-        </div>
-      )}
+              </div>
+              <div className="shrink-0 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuideOpen(false);
+                    onActionTaken?.();
+                  }}
+                  className="w-full min-h-[42px] rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100 transition-colors"
+                >
+                  {t('ปิดหน้าต่าง', 'Close')}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </>
   );
 };

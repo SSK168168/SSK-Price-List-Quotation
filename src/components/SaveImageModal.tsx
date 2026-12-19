@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { toJpeg, toPng } from 'html-to-image';
 import {
   AlertTriangle,
@@ -217,15 +218,15 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
     defaultFilename || 'QT'
   );
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={t('บันทึกรูปภาพ', 'Save Quotation Image')}
     >
-      <div className="bg-white dark:bg-[#111A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90dvh] overflow-y-auto">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+      <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-full flex flex-col animate-modal-enter">
+        <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <FolderOpen className="w-4 h-4 text-[#16325C] dark:text-sky-400 shrink-0" />
             <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
@@ -237,7 +238,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
             onClick={onClose}
             disabled={exporting}
             aria-label={t('ปิดหน้าต่างบันทึกรูปภาพ', 'Close Save Image dialog')}
-            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-50"
+            className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
@@ -248,8 +249,9 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
             e.preventDefault();
             void handleSave('save-as');
           }}
-          className="p-4 sm:p-5 space-y-4"
+          className="flex flex-col flex-1 min-h-0 overflow-hidden"
         >
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-4 sm:p-5 space-y-4">
           <div>
             <label
               htmlFor="qt-export-filename"
@@ -376,12 +378,14 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800 safe-bottom">
+          </div>
+
+          <div className="shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
               disabled={exporting}
-              className="min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 order-3 sm:order-1 disabled:opacity-50 whitespace-nowrap"
+              className="min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 order-3 sm:order-1 disabled:opacity-50 whitespace-nowrap"
             >
               {t('ยกเลิก', 'Cancel')}
             </button>
@@ -411,6 +415,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
