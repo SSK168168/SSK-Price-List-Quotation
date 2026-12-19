@@ -47,7 +47,7 @@ export const UndoToastStack: React.FC<UndoToastStackProps> = ({ toasts, onDismis
               className="shrink-0 min-h-[34px] px-2.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 active:scale-[0.97] text-amber-300 font-semibold text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
             >
               <RotateCcw size={13} className={isBusy ? 'animate-spin' : ''} />
-              {toast.actionLabel || 'ย้อนกลับ'}
+              {toast.actionLabel || 'เลิกทำ'}
             </button>
             <button
               type="button"
