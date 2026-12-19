@@ -28,6 +28,21 @@
   </head>
   <body class="bg-[#F4F6F9] dark:bg-[#0B111B] text-slate-900 dark:text-slate-100 antialiased">
     <div id="root"></div>
+
+    <!-- Supabase JS SDK v2 (CDN) & Top-Level Connection Config -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+      const SUPABASE_URL = 'https://trbocucwmaxlrgqzcslf.supabase.co';
+      const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRyYm9jdWN3bWF4bHJncXpjc2xmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1ODA3NjMsImV4cCI6MjExMzE1Njc2M30.UIasg_BIvIJHrwriHqGo1K3SCYleMtmKus9Cdt3ey08';
+      const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxZVDJq0_Tn9dozDSfcWuYDyswA12B1h12TyrD0ZgAI4c7Sg84gBPuADdyDTi6UmrtMFQ/exec';
+
+      window.__SSK_CONFIG__ = {
+        SUPABASE_URL: SUPABASE_URL,
+        SUPABASE_ANON_KEY: SUPABASE_ANON_KEY,
+        APPS_SCRIPT_URL: APPS_SCRIPT_URL,
+      };
+    </script>
+
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

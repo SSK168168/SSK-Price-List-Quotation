@@ -12,8 +12,8 @@
  */
 
 // 1. ตั้งค่าการเชื่อมต่อ Supabase (นำค่ามาจาก Supabase Dashboard -> Project Settings -> API)
-var SUPABASE_URL = 'https://YOUR_PROJECT_ID.supabase.co';
-var SUPABASE_SERVICE_ROLE_KEY = 'YOUR_SUPABASE_SERVICE_ROLE_KEY';
+var SUPABASE_URL = 'https://trbocucwmaxlrgqzcslf.supabase.co';
+var SUPABASE_SERVICE_ROLE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRyYm9jdWN3bWF4bHJncXpjc2xmIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5NzU4MDc2MywiZXhwIjoyMTEzMTU2NzYzfQ.mTuDhG_FnAlP4hM6uUIPR28zeLHSsPeMv01yjlwKyFo';
 
 var SHEET_NAME = 'Price list';
 var COLUMN_COUNT = 9; // คอลัมน์ A - I
