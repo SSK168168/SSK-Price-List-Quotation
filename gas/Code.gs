@@ -2851,8 +2851,19 @@ function buildNotifItem_(category, action, title, message, actorUsername, target
 
 function addNotification_(category, action, title, message, actorUsername, targetId) {
   var list = getNotifications_().slice();
-  list.unshift(buildNotifItem_(category, action, title, message, actorUsername, targetId));
-  return saveNotifications_(list);
+  var item = buildNotifItem_(category, action, title, message, actorUsername, targetId);
+  list.unshift(item);
+  var saved = saveNotifications_(list);
+  sendSupabaseRealtimeBroadcast_(
+    item.title,
+    item.message,
+    item.targetId || '',
+    item.action === 'deleted' ? 'delete' : item.action === 'created' ? 'create' : 'update',
+    item.actor,
+    item.category,
+    item.targetId || ''
+  );
+  return saved;
 }
 
 /**
@@ -2896,6 +2907,18 @@ function saveMetaBatch_(ss, mapping, direction, summary, category, action, title
   if (REQ_MEMO_) {
     REQ_MEMO_.notifications = trimmed;
     REQ_MEMO_.savedConfig = cfg;
+  }
+  if (trimmed.length > 0) {
+    var latestItem = trimmed[0];
+    sendSupabaseRealtimeBroadcast_(
+      latestItem.title,
+      latestItem.message,
+      latestItem.targetId || '',
+      latestItem.action === 'deleted' ? 'delete' : latestItem.action === 'created' ? 'create' : 'update',
+      latestItem.actor,
+      latestItem.category,
+      latestItem.targetId || ''
+    );
   }
   return { notifications: trimmed, sheetsConfig: cfg };
 }
@@ -4556,7 +4579,7 @@ function supabaseRestRequest_(method, path, bodyObj, extraHeaders) {
   }
 }
 
-function sendSupabaseRealtimeBroadcast_(title, body, productId, actionType, sender) {
+function sendSupabaseRealtimeBroadcast_(title, body, productId, actionType, sender, category, targetId) {
   if (!getSupabaseServerConfig_()) return;
   try {
     supabaseRestRequest_('POST', '/realtime/v1/api/broadcast', {
@@ -4566,6 +4589,8 @@ function sendSupabaseRealtimeBroadcast_(title, body, productId, actionType, send
           event: 'product-alert',
           payload: {
             id: 'gas-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000),
+            category: category || 'product',
+            targetId: targetId || productId || '',
             actionType: actionType || 'update',
             title: title || 'อัปเดตรายการสินค้า',
             body: body || '',

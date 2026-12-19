@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { ensurePushSubscription, isWebPushSupported } from '../services/pushClient';
 import { resolveDevicePopupState } from '../shared/notificationHelpers';
 import { formatNotificationTimestamp } from '../shared/syncDisplay';
 import type {
@@ -119,11 +120,18 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       ? window.Notification.permission
       : 'unsupported'
   );
+  const [pushActive, setPushActive] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     if (typeof window !== 'undefined' && 'Notification' in window) {
-      setBrowserPerm(window.Notification.permission);
+      const perm = window.Notification.permission;
+      setBrowserPerm(perm);
+      if (perm === 'granted' && currentUsername && isWebPushSupported()) {
+        void ensurePushSubscription(currentUsername).then((res) => {
+          setPushActive(res === 'subscribed');
+        });
+      }
     } else {
       setBrowserPerm('unsupported');
     }
@@ -135,13 +143,17 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, currentUsername]);
 
   const handleRequestPopupPermission = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     try {
       const result = await window.Notification.requestPermission();
       setBrowserPerm(result);
+      if (result === 'granted' && currentUsername) {
+        const subResult = await ensurePushSubscription(currentUsername);
+        setPushActive(subResult === 'subscribed');
+      }
     } catch {
       // ignore unsupported permission prompt errors
     }
@@ -212,6 +224,18 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             >
               {t('อนุญาต', 'Enable')}
             </button>
+          </div>
+        )}
+
+        {devicePopupState === 'granted' && pushActive && (
+          <div className="px-4 py-2 bg-emerald-50/80 dark:bg-emerald-950/30 border-b border-emerald-200 dark:border-emerald-900 flex items-center gap-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-200">
+            <BellRing className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {t(
+                'เปิดรับแจ้งเตือนนอกแอปแล้ว (แจ้งเตือนได้แม้ปิดแอปบนมือถือ/แท็บเล็ต)',
+                'Background push alerts active even when the app is closed'
+              )}
+            </span>
           </div>
         )}
 

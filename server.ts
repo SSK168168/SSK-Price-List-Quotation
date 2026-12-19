@@ -15,11 +15,18 @@ import {
   pushDataToSpreadsheet,
   type SyncTargetKey,
 } from './server/sheetsSync.ts';
+import {
+  PushNotificationService,
+  isValidPushEndpoint,
+  isValidPushSubscriptionInput,
+} from './server/pushService.ts';
 import { store } from './server/store.ts';
 import { canAccessBackorders, canViewBackorderRecords } from './src/shared/backorderUtils.ts';
+import { computeUnreadCount } from './src/shared/notificationHelpers.ts';
 import { resolveTabMapping } from './src/shared/sheetsSchema.ts';
 import type {
   ActiveUserPresence,
+  RealtimeNotification,
   ServerWsMessage,
   SheetsSyncConfig,
   SheetsTabMapping,
@@ -53,6 +60,7 @@ async function startServer() {
   });
   const clients = new Set<TrackedClient>();
   const serviceAccountProvider = new ServiceAccountTokenProvider();
+  const pushService = new PushNotificationService();
   let serverPullInFlight = false;
   let serverPushChain: Promise<void> = Promise.resolve();
 
@@ -87,6 +95,25 @@ async function startServer() {
         client.ws.send(encoded);
       }
     }
+  }
+
+  function emitRealtimeNotification(
+    notification: RealtimeNotification | undefined,
+    options?: { excludeUsername?: string; backorderOnly?: boolean }
+  ) {
+    if (!notification) return;
+    if (options?.backorderOnly) {
+      broadcastToBackorderRoles({ type: 'notification:new', payload: notification });
+    } else {
+      broadcast({ type: 'notification:new', payload: notification });
+    }
+    const allNotifications = store.getSnapshot().notifications;
+    void pushService.sendNotification(notification, {
+      excludeUsername: options?.excludeUsername ?? notification.actor,
+      backorderOnly: options?.backorderOnly,
+      getUserRole: (username) => store.getUserRole(username),
+      getUnreadCount: (username) => computeUnreadCount(allNotifications, username),
+    });
   }
 
   wss.on('connection', (ws, req) => {
@@ -201,7 +228,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'products:updated', payload: snap.products });
-    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['products'], actor.role);
     res.json(result);
   });
@@ -219,7 +246,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'products:updated', payload: snap.products });
-    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['products'], actor.role);
     res.json(result);
   });
@@ -237,7 +264,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'products:updated', payload: snap.products });
-    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['products'], actor.role);
     res.json(result);
   });
@@ -256,7 +283,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'customers:updated', payload: snap.customers });
-    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['customers'], actor.role);
     res.json(result);
   });
@@ -274,7 +301,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'customers:updated', payload: snap.customers });
-    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['customers'], actor.role);
     res.json(result);
   });
@@ -306,7 +333,7 @@ async function startServer() {
     const snap = store.getSnapshot();
     broadcast({ type: 'quotations:updated', payload: snap.quotations });
     broadcast({ type: 'customers:updated', payload: snap.customers });
-    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['quotations', 'customers'], actor.role);
     res.json({
       success: true,
@@ -331,7 +358,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'quotations:updated', payload: snap.quotations });
-    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['quotations'], actor.role);
     res.json(result);
   });
@@ -353,7 +380,10 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcastToBackorderRoles({ type: 'backorders:updated', payload: snap.backorders });
-    broadcastToBackorderRoles({ type: 'notification:new', payload: snap.notifications[0] });
+    emitRealtimeNotification(snap.notifications[0], {
+      excludeUsername: actor.username,
+      backorderOnly: true,
+    });
     queueServerAutoPush(['backorders'], actor.role);
     res.json({
       success: true,
@@ -378,7 +408,10 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcastToBackorderRoles({ type: 'backorders:updated', payload: snap.backorders });
-    broadcastToBackorderRoles({ type: 'notification:new', payload: snap.notifications[0] });
+    emitRealtimeNotification(snap.notifications[0], {
+      excludeUsername: actor.username,
+      backorderOnly: true,
+    });
     queueServerAutoPush(['backorders'], actor.role);
     res.json({ success: true, backorders: snap.backorders });
   });
@@ -412,7 +445,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
-    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['users'], actor.role);
     res.json({ success: true, user: result.user, users: store.getUsersForAdmin() });
   });
@@ -433,7 +466,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
-    broadcast({ type: 'notification:new', payload: snap.notifications[0] });
+    emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['users'], actor.role);
     res.json({ success: true, users: store.getUsersForAdmin() });
   });
@@ -472,6 +505,44 @@ async function startServer() {
     res.json({ success: true, notifications });
   });
 
+  // Web Push (VAPID) for closed-app notifications & accurate unread badge counts
+  app.get('/api/push/public-key', (_req, res) => {
+    res.json({
+      configured: true,
+      publicKey: pushService.getPublicKey(),
+    });
+  });
+
+  app.post('/api/push/subscribe', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const subscription = req.body?.subscription ?? req.body;
+    if (!isValidPushSubscriptionInput(subscription)) {
+      res.status(400).json({ success: false, message: 'ข้อมูลการสมัครแจ้งเตือนไม่ถูกต้อง' });
+      return;
+    }
+    pushService.subscribe(actor.username, subscription);
+    res.json({ success: true });
+  });
+
+  app.post('/api/push/unsubscribe', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const endpoint = req.body?.endpoint;
+    if (!isValidPushEndpoint(endpoint)) {
+      res.status(400).json({ success: false, message: 'endpoint ไม่ถูกต้อง' });
+      return;
+    }
+    pushService.unsubscribe(endpoint, actor.username);
+    res.json({ success: true });
+  });
+
   // CSV Price List Import
   app.post('/api/products/import-csv', (req, res) => {
     const actor = getActor(req);
@@ -492,7 +563,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'products:updated', payload: snap.products });
-    broadcast({ type: 'notification:new', payload: result.notification });
+    emitRealtimeNotification(result.notification, { excludeUsername: actor.username });
     queueServerAutoPush(['products'], actor.role);
     res.json({
       success: true,
@@ -651,7 +722,7 @@ async function startServer() {
         if (applied.usersUpdated) {
           broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
         }
-        broadcast({ type: 'notification:new', payload: applied.notification });
+        emitRealtimeNotification(applied.notification);
       }
 
       const saved = store.setSheetsConfig({
@@ -797,7 +868,7 @@ async function startServer() {
         actor: actor.username,
       });
       broadcast({ type: 'sheets:status', payload: saved });
-      broadcast({ type: 'notification:new', payload: notif });
+      emitRealtimeNotification(notif, { excludeUsername: actor.username });
       res.json({ success: true, sheetsConfig: saved });
     } catch (err) {
       handleSheetsError(res, err);
@@ -883,7 +954,7 @@ async function startServer() {
           message: `${actor.username}: ${pushRes.summary}`,
           actor: actor.username,
         });
-        broadcast({ type: 'notification:new', payload: notif });
+        emitRealtimeNotification(notif, { excludeUsername: actor.username });
       } else {
         const snap = store.getSnapshot();
         const pullRes = await pullDataFromSpreadsheet(
@@ -940,7 +1011,7 @@ async function startServer() {
         if (applied.usersUpdated) {
           broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
         }
-        broadcast({ type: 'notification:new', payload: applied.notification });
+        emitRealtimeNotification(applied.notification, { excludeUsername: actor.username });
       }
 
       const saved = store.setSheetsConfig(config);
@@ -1001,7 +1072,7 @@ async function startServer() {
       actor: actor.username,
     });
     broadcast({ type: 'sheets:status', payload: null });
-    broadcast({ type: 'notification:new', payload: notif });
+    emitRealtimeNotification(notif, { excludeUsername: actor.username });
     res.json({ success: true });
   });
 
@@ -1089,7 +1160,7 @@ async function startServer() {
         if (applied.usersUpdated) {
           broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
         }
-        broadcast({ type: 'notification:new', payload: applied.notification });
+        emitRealtimeNotification(applied.notification, { excludeUsername: actor.username });
       }
 
       const nextConfig: SheetsSyncConfig = {
@@ -1203,7 +1274,7 @@ async function startServer() {
           message: `${actor.username}: ${pushRes.summary}`,
           actor: actor.username,
         });
-        broadcast({ type: 'notification:new', payload: notif });
+        emitRealtimeNotification(notif, { excludeUsername: actor.username });
       }
 
       res.json({

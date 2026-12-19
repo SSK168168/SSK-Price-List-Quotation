@@ -56,9 +56,13 @@ self.addEventListener('push', (event) => {
     payload = { body: event.data ? event.data.text() : '' };
   }
   const title = String(payload.title || 'SSK Price List');
-  const body = String(payload.body || 'มีการอัปเดตรายการสินค้าใหม่');
+  const body = String(payload.body || 'มีการอัปเดตรายการใหม่');
   const notificationId = typeof payload.notificationId === 'string' ? payload.notificationId : '';
-  const badgeCount = Number(payload.badgeCount || 1);
+  const category = typeof payload.category === 'string' ? payload.category : 'system';
+  const badgeCount =
+    typeof payload.badgeCount === 'number' && Number.isFinite(payload.badgeCount)
+      ? Math.max(0, Math.floor(payload.badgeCount))
+      : 1;
 
   event.waitUntil(
     Promise.all([
@@ -68,7 +72,7 @@ self.addEventListener('push', (event) => {
         badge: './pwa-192x192.png',
         tag: SSK_ALERT_TAG,
         renotify: true,
-        data: { notificationId },
+        data: { notificationId, category },
       }),
       updateBadgeSafe(badgeCount),
     ])

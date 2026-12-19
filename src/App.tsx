@@ -1,16 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { AppShell } from './components/AppShell';
-import {
-  BackorderEntryPage,
-  type BackorderDraft,
-} from './components/BackorderEntryPage';
-import { BackorderRecordsPage } from './components/BackorderRecordsPage';
+import type { BackorderDraft } from './components/BackorderEntryPage';
 import { ConfirmDialog, type DialogState } from './components/ConfirmDialog';
-import { CustomersPage } from './components/CustomersPage';
-import { GoogleSheetsModal } from './components/GoogleSheetsModal';
-import { GuidePage } from './components/GuidePage';
-import { HistoryPage } from './components/HistoryPage';
 import { HomePage } from './components/HomePage';
 import { LoginView } from './components/LoginView';
 import {
@@ -19,10 +11,36 @@ import {
 } from './components/NotificationCenter';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PageLoadingSkeleton } from './components/PageLoadingSkeleton';
-import { ProductsPage } from './components/ProductsPage';
-import { QuotationPage, type QuotationDraft } from './components/QuotationPage';
+import type { QuotationDraft } from './components/QuotationPage';
 import { UndoToastStack } from './components/UndoToastStack';
-import { UsersPage } from './components/UsersPage';
+
+const ProductsPage = lazy(() =>
+  import('./components/ProductsPage').then((m) => ({ default: m.ProductsPage }))
+);
+const QuotationPage = lazy(() =>
+  import('./components/QuotationPage').then((m) => ({ default: m.QuotationPage }))
+);
+const HistoryPage = lazy(() =>
+  import('./components/HistoryPage').then((m) => ({ default: m.HistoryPage }))
+);
+const CustomersPage = lazy(() =>
+  import('./components/CustomersPage').then((m) => ({ default: m.CustomersPage }))
+);
+const BackorderEntryPage = lazy(() =>
+  import('./components/BackorderEntryPage').then((m) => ({ default: m.BackorderEntryPage }))
+);
+const BackorderRecordsPage = lazy(() =>
+  import('./components/BackorderRecordsPage').then((m) => ({ default: m.BackorderRecordsPage }))
+);
+const UsersPage = lazy(() =>
+  import('./components/UsersPage').then((m) => ({ default: m.UsersPage }))
+);
+const GuidePage = lazy(() =>
+  import('./components/GuidePage').then((m) => ({ default: m.GuidePage }))
+);
+const GoogleSheetsModal = lazy(() =>
+  import('./components/GoogleSheetsModal').then((m) => ({ default: m.GoogleSheetsModal }))
+);
 import {
   ApiRequestError,
   clearNotificationsRequest,
@@ -70,7 +88,18 @@ import {
   invalidateGoogleAccessToken,
 } from './services/googleAuth';
 import {
+  ensurePushSubscription,
+  removePushSubscription,
+} from './services/pushClient';
+import {
+  buildCachedSnapshot,
+  clearCachedSnapshot,
+  loadCachedSnapshot,
+  saveCachedSnapshot,
+} from './services/snapshotCache';
+import {
   broadcastProductAlert,
+  broadcastRealtimeAlert,
   clearServiceWorkerBadge,
   deleteProductRowFromSupabase,
   notifyServiceWorkerAlert,
@@ -199,15 +228,26 @@ export default function App() {
     }
   });
 
+  const initialCache = useMemo(
+    () => (user ? loadCachedSnapshot(user.username, user.role) : null),
+    // Read once on boot for instant first paint; background sync updates state immediately after.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
   const [activePage, setActivePage] = useState<PageId>('home');
   const [productCategoryFilter, setProductCategoryFilter] = useState<string>('');
-  const [products, setProducts] = useState<Product[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [quotations, setQuotations] = useState<QuotationRecord[]>([]);
-  const [backorders, setBackorders] = useState<BackorderRecord[]>([]);
-  const [categoryRules, setCategoryRules] = useState<CategoryRuleItem[]>([]);
+  const [products, setProducts] = useState<Product[]>(() => initialCache?.products ?? []);
+  const [customers, setCustomers] = useState<Customer[]>(() => initialCache?.customers ?? []);
+  const [quotations, setQuotations] = useState<QuotationRecord[]>(() => initialCache?.quotations ?? []);
+  const [backorders, setBackorders] = useState<BackorderRecord[]>(() =>
+    user && canViewBackorderRecords(user.role) && initialCache?.backorders
+      ? initialCache.backorders
+      : []
+  );
+  const [categoryRules, setCategoryRules] = useState<CategoryRuleItem[]>(() => initialCache?.categoryRules ?? []);
   const [users, setUsers] = useState<UserAccount[]>([]);
-  const [notifications, setNotifications] = useState<RealtimeNotification[]>([]);
+  const [notifications, setNotifications] = useState<RealtimeNotification[]>(() => initialCache?.notifications ?? []);
   const [onlineUsers, setOnlineUsers] = useState<ActiveUserPresence[]>([]);
   const [toasts, setToasts] = useState<RealtimeNotification[]>([]);
   const [undoToasts, setUndoToasts] = useState<UndoToastItem[]>([]);
@@ -215,7 +255,7 @@ export default function App() {
   const [wsConnected, setWsConnected] = useState(false);
   const [supabaseStatus, setSupabaseStatus] = useState<SupabaseRealtimeStatus>('unconfigured');
   const [syncing, setSyncing] = useState(false);
-  const [initialDataLoaded, setInitialDataLoaded] = useState(false);
+  const [initialDataLoaded, setInitialDataLoaded] = useState(() => Boolean(initialCache));
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
 
   // Google Sheets & Firebase Google Auth state (access token kept in memory only)
@@ -262,7 +302,7 @@ export default function App() {
   const syncInFlightRef = useRef(false);
   const gasPollInFlightRef = useRef(false);
   const migratingFallbackBackordersRef = useRef(false);
-  const knownHashesRef = useRef<SyncEntityHashes>({});
+  const knownHashesRef = useRef<SyncEntityHashes>(initialCache?.hashes ?? {});
   const quotationsRef = useRef<QuotationRecord[]>(quotations);
   quotationsRef.current = quotations;
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
@@ -355,13 +395,13 @@ export default function App() {
   }, []);
 
   const showBrowserPopupNotification = useCallback(
-    (notif: RealtimeNotification) => {
+    (notif: RealtimeNotification, unreadCountOverride?: number) => {
       if (typeof window === 'undefined' || !('Notification' in window)) return;
       if (window.Notification.permission !== 'granted') return;
       const iconUrl = resolvePublicAssetUrl('/pwa-192x192.png', import.meta.env.BASE_URL);
       const badgeCount = Math.max(
         1,
-        computeUnreadCount(notificationsRef.current, user?.username)
+        unreadCountOverride ?? computeUnreadCount(notificationsRef.current, user?.username)
       );
 
       void notifyServiceWorkerAlert(notif, badgeCount, iconUrl).then((handledBySw) => {
@@ -405,17 +445,22 @@ export default function App() {
 
   const processIncomingNotifications = useCallback(
     (incoming: RealtimeNotification[], usernameOverride?: string | null) => {
+      const activeUser = usernameOverride ?? user?.username;
       const newlyArrived = extractNewUnreadNotifications(
         incoming,
         seenNotificationIdsRef.current,
-        usernameOverride ?? user?.username,
+        activeUser,
         notificationsInitializedRef.current
       );
       notificationsInitializedRef.current = true;
       if (!notifDrawerOpenRef.current && newlyArrived.length > 0) {
+        const mergedById = new Map<string, RealtimeNotification>();
+        for (const n of notificationsRef.current) mergedById.set(n.id, n);
+        for (const n of incoming) mergedById.set(n.id, n);
+        const exactUnread = computeUnreadCount(Array.from(mergedById.values()), activeUser);
         for (const notif of newlyArrived.slice(0, 3)) {
           pushToast(notif);
-          showBrowserPopupNotification(notif);
+          showBrowserPopupNotification(notif, exactUnread);
         }
       }
     },
@@ -454,6 +499,7 @@ export default function App() {
       } catch {
         // ignore
       }
+      clearCachedSnapshot();
       knownHashesRef.current = {};
       seenNotificationIdsRef.current.clear();
       notificationsInitializedRef.current = false;
@@ -987,6 +1033,35 @@ export default function App() {
     };
   }, [user, syncData, processIncomingNotifications, resetToLoggedOutState, t]);
 
+  // Persist stale-while-revalidate snapshot for instant next page load (excludes passwords)
+  useEffect(() => {
+    if (!user || !initialDataLoaded) return;
+    const timer = window.setTimeout(() => {
+      saveCachedSnapshot(
+        buildCachedSnapshot({
+          username: user.username,
+          role: user.role,
+          products,
+          customers,
+          quotations,
+          backorders: canViewBackorderRecords(user.role) ? backorders : undefined,
+          categoryRules,
+          notifications,
+          hashes: knownHashesRef.current,
+        })
+      );
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [user, initialDataLoaded, products, customers, quotations, backorders, categoryRules, notifications]);
+
+  // Keep Web Push subscription synced on login when permission is already granted
+  useEffect(() => {
+    if (!user || typeof window === 'undefined' || !('Notification' in window)) return;
+    if (window.Notification.permission === 'granted') {
+      void ensurePushSubscription(user.username);
+    }
+  }, [user]);
+
   // Supabase Realtime (< 1s Broadcast 'live-alerts' + Postgres Changes on public.products)
   useEffect(() => {
     if (!user) {
@@ -995,15 +1070,21 @@ export default function App() {
     }
 
     let refreshTimer: number | null = null;
-    const scheduleBackgroundRefresh = () => {
+    const scheduleBackgroundRefresh = (category?: string) => {
       if (refreshTimer !== null) return;
       refreshTimer = window.setTimeout(() => {
         refreshTimer = null;
         if (document.visibilityState === 'visible') {
-          knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+          const nextHashes = { ...knownHashesRef.current };
+          if (!category || category === 'product') nextHashes.products = undefined;
+          if (!category || category === 'quotation') nextHashes.quotations = undefined;
+          if (!category || category === 'customer') nextHashes.customers = undefined;
+          if (!category || category === 'backorder') nextHashes.backorders = undefined;
+          if (!category || category === 'user') nextHashes.users = undefined;
+          knownHashesRef.current = nextHashes;
           void syncData();
         }
-      }, 1200);
+      }, 250);
     };
 
     const unsubscribe = subscribeSupabaseLiveAlerts({
@@ -1019,7 +1100,7 @@ export default function App() {
         );
         processIncomingNotifications([notif]);
         setLastSyncedAt(new Date().toISOString());
-        scheduleBackgroundRefresh();
+        scheduleBackgroundRefresh(notif.category);
       },
       onProductUpsert: (incomingProduct, notif) => {
         setProducts((prev) => {
@@ -1525,11 +1606,13 @@ export default function App() {
     const currentUsername = user.username;
     showConfirm(t('ออกจากระบบ', 'Sign Out'), t('ต้องการออกจากระบบใช่หรือไม่?', 'Sign out of your account?'), () => {
       void logoutRequest(currentUsername).catch(() => undefined);
+      void removePushSubscription(currentUsername);
       try {
         localStorage.removeItem('sskUser');
       } catch {
         // ignore
       }
+      clearCachedSnapshot();
       knownHashesRef.current = {};
       seenNotificationIdsRef.current.clear();
       notificationsInitializedRef.current = false;
@@ -1750,6 +1833,14 @@ export default function App() {
         setCustomers(res.customers);
       }
       applyMutationMeta(res);
+      void broadcastRealtimeAlert({
+        category: 'quotation',
+        actionType: isEditingQuotation ? 'update' : 'create',
+        targetId: res.quotation.quoteNumber,
+        title: isEditingQuotation ? 'แก้ไขใบเสนอราคา' : 'สร้างใบเสนอราคาใหม่',
+        body: [res.quotation.quoteNumber, res.quotation.customerName].filter(Boolean).join(' - '),
+        sender: user.name || user.username,
+      });
       await autoPushToSheets(['quotations', 'customers']);
       await refreshAfterMutationIfNoWs();
       if (isEditingQuotation) {
@@ -1867,6 +1958,14 @@ export default function App() {
             setQuotations((prev) => prev.filter((q) => q.quoteNumber !== record.quoteNumber));
           }
           applyMutationMeta(res);
+          void broadcastRealtimeAlert({
+            category: 'quotation',
+            actionType: 'delete',
+            targetId: record.quoteNumber,
+            title: 'ลบใบเสนอราคา',
+            body: [record.quoteNumber, record.customerName].filter(Boolean).join(' - '),
+            sender: user.name || user.username,
+          });
           await autoPushToSheets(['quotations']);
           await refreshAfterMutationIfNoWs();
           if (isEditingQuotation && draft.quoteNumber === record.quoteNumber) {
@@ -1929,6 +2028,14 @@ export default function App() {
         });
       }
       applyMutationMeta(res);
+      void broadcastRealtimeAlert({
+        category: 'customer',
+        actionType: customer.id ? 'update' : 'create',
+        targetId: res.customer?.id || customer.id || customer.code,
+        title: customer.id ? 'อัปเดตข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่',
+        body: [customer.code || res.customer?.code, customer.name || res.customer?.name].filter(Boolean).join(' - '),
+        sender: user.name || user.username,
+      });
       await autoPushToSheets(['customers']);
       await refreshAfterMutationIfNoWs();
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer saved successfully'), 'success');
@@ -1955,6 +2062,14 @@ export default function App() {
             setCustomers((prev) => prev.filter((c) => c.id !== customer.id));
           }
           applyMutationMeta(res);
+          void broadcastRealtimeAlert({
+            category: 'customer',
+            actionType: 'delete',
+            targetId: customer.id,
+            title: 'ลบข้อมูลลูกค้า',
+            body: [customer.code, customer.name].filter(Boolean).join(' - '),
+            sender: user.name || user.username,
+          });
           await autoPushToSheets(['customers']);
           await refreshAfterMutationIfNoWs();
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer deleted successfully'), 'success');
@@ -2043,6 +2158,16 @@ export default function App() {
         });
       }
       applyMutationMeta(res);
+      void broadcastRealtimeAlert({
+        category: 'backorder',
+        actionType: isEditingBackorder ? 'update' : 'create',
+        targetId: res.backorder?.id || backorderDraft.id,
+        title: isEditingBackorder ? 'อัปเดตรายการค้างส่ง' : 'เพิ่มรายการค้างส่งใหม่',
+        body: [res.backorder?.poNumber || backorderDraft.poNumber, res.backorder?.customerName || backorderDraft.customerName]
+          .filter(Boolean)
+          .join(' - '),
+        sender: user.name || user.username,
+      });
       await autoPushToSheets(['backorders']);
       await refreshAfterMutationIfNoWs();
 
@@ -2096,6 +2221,14 @@ export default function App() {
             setBackorders((prev) => prev.filter((b) => b.id !== record.id));
           }
           applyMutationMeta(res);
+          void broadcastRealtimeAlert({
+            category: 'backorder',
+            actionType: 'delete',
+            targetId: record.id,
+            title: 'ลบรายการค้างส่ง',
+            body: [record.poNumber, record.customerName].filter(Boolean).join(' - '),
+            sender: user.name || user.username,
+          });
           await autoPushToSheets(['backorders']);
           await refreshAfterMutationIfNoWs();
           if (isEditingBackorder && backorderDraft.id === record.id) {
@@ -2228,6 +2361,14 @@ export default function App() {
       const res = await saveUserRequest(data, user.username);
       setUsers(res.users);
       applyMutationMeta(res);
+      void broadcastRealtimeAlert({
+        category: 'user',
+        actionType: data.id ? 'update' : 'create',
+        targetId: data.username,
+        title: data.id ? 'อัปเดตผู้ใช้งาน' : 'เพิ่มผู้ใช้งานใหม่',
+        body: [data.name, data.username].filter(Boolean).join(' - '),
+        sender: user.name || user.username,
+      });
       await autoPushToSheets(['users']);
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลผู้ใช้งานเรียบร้อยแล้ว', 'User account saved successfully'), 'success');
     } catch (err) {
@@ -2300,6 +2441,14 @@ export default function App() {
           const res = await deleteUserRequest(targetUser.id, user.username);
           setUsers(res.users);
           applyMutationMeta(res);
+          void broadcastRealtimeAlert({
+            category: 'user',
+            actionType: 'delete',
+            targetId: targetUser.username,
+            title: 'ลบผู้ใช้งาน',
+            body: [targetUser.name, targetUser.username].filter(Boolean).join(' - '),
+            sender: user.name || user.username,
+          });
           await autoPushToSheets(['users']);
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบบัญชีผู้ใช้งานเรียบร้อยแล้ว', 'User account deleted'), 'success');
         } catch (err) {
@@ -2429,120 +2578,122 @@ export default function App() {
         {!initialDataLoaded && syncing && activePage !== 'guide' ? (
           <PageLoadingSkeleton activePage={activePage} />
         ) : (
-          <div className="animate-data-reveal md:flex md:flex-col md:flex-1 md:min-h-0 print:block">
-            {activePage === 'home' && (
-              <HomePage
-                products={products}
-                backorders={backorders}
-                categoryRules={categoryRules}
-                customersCount={customers.length}
-                quotationsCount={quotations.length}
-                userRole={user.role}
-                onNavigate={setActivePage}
-                onSelectCategory={(code) => {
-                  setProductCategoryFilter(code);
-                  setActivePage('products');
-                }}
-              />
-            )}
+          <Suspense fallback={<PageLoadingSkeleton activePage={activePage} />}>
+            <div className="animate-data-reveal md:flex md:flex-col md:flex-1 md:min-h-0 print:block">
+              {activePage === 'home' && (
+                <HomePage
+                  products={products}
+                  backorders={backorders}
+                  categoryRules={categoryRules}
+                  customersCount={customers.length}
+                  quotationsCount={quotations.length}
+                  userRole={user.role}
+                  onNavigate={setActivePage}
+                  onSelectCategory={(code) => {
+                    setProductCategoryFilter(code);
+                    setActivePage('products');
+                  }}
+                />
+              )}
 
-            {activePage === 'products' && (
-              <ProductsPage
-                products={products}
-                categoryRules={categoryRules}
-                selectedProductIds={selectedProductIds}
-                isEditingQuotation={isEditingQuotation}
-                editingQuoteNumber={isEditingQuotation ? draft.quoteNumber : null}
-                userRole={user.role}
-                initialCategoryFilter={productCategoryFilter}
-                onToggleSelect={handleToggleProductSelection}
-                onCreateProduct={handleCreateProduct}
-                onUpdateProduct={handleUpdateProduct}
-                onDeleteProduct={handleDeleteProduct}
-                onOpenQuotationPage={() => setActivePage('quotation')}
-              />
-            )}
+              {activePage === 'products' && (
+                <ProductsPage
+                  products={products}
+                  categoryRules={categoryRules}
+                  selectedProductIds={selectedProductIds}
+                  isEditingQuotation={isEditingQuotation}
+                  editingQuoteNumber={isEditingQuotation ? draft.quoteNumber : null}
+                  userRole={user.role}
+                  initialCategoryFilter={productCategoryFilter}
+                  onToggleSelect={handleToggleProductSelection}
+                  onCreateProduct={handleCreateProduct}
+                  onUpdateProduct={handleUpdateProduct}
+                  onDeleteProduct={handleDeleteProduct}
+                  onOpenQuotationPage={() => setActivePage('quotation')}
+                />
+              )}
 
-            {activePage === 'quotation' && (
-              <QuotationPage
-                draft={draft}
-                isEditingMode={isEditingQuotation}
-                products={products}
-                customers={customers}
-                quotations={quotations}
-                userRole={user.role}
-                onUpdateDraft={setDraft}
-                onSaveQuotation={handleSaveQuotation}
-                onClearQuotation={handleClearQuotation}
-                onExitEditMode={handleExitEditMode}
-                onCreateCustomProduct={handleCreateCustomProduct}
-                onAlert={showAlert}
-                onPushUndo={pushUndoToast}
-              />
-            )}
+              {activePage === 'quotation' && (
+                <QuotationPage
+                  draft={draft}
+                  isEditingMode={isEditingQuotation}
+                  products={products}
+                  customers={customers}
+                  quotations={quotations}
+                  userRole={user.role}
+                  onUpdateDraft={setDraft}
+                  onSaveQuotation={handleSaveQuotation}
+                  onClearQuotation={handleClearQuotation}
+                  onExitEditMode={handleExitEditMode}
+                  onCreateCustomProduct={handleCreateCustomProduct}
+                  onAlert={showAlert}
+                  onPushUndo={pushUndoToast}
+                />
+              )}
 
-            {activePage === 'history' && (
-              <HistoryPage
-                quotations={quotations}
-                userRole={user.role}
-                onEditQuotation={handleEditQuotationFromHistory}
-                onDeleteQuotation={handleDeleteQuotation}
-                onAlert={showAlert}
-              />
-            )}
+              {activePage === 'history' && (
+                <HistoryPage
+                  quotations={quotations}
+                  userRole={user.role}
+                  onEditQuotation={handleEditQuotationFromHistory}
+                  onDeleteQuotation={handleDeleteQuotation}
+                  onAlert={showAlert}
+                />
+              )}
 
-            {activePage === 'customers' && (
-              <CustomersPage
-                customers={customers}
-                userRole={user.role}
-                onSaveCustomer={handleSaveCustomer}
-                onDeleteCustomer={handleDeleteCustomer}
-                onStartQuoteForCustomer={handleStartQuoteForCustomer}
-              />
-            )}
+              {activePage === 'customers' && (
+                <CustomersPage
+                  customers={customers}
+                  userRole={user.role}
+                  onSaveCustomer={handleSaveCustomer}
+                  onDeleteCustomer={handleDeleteCustomer}
+                  onStartQuoteForCustomer={handleStartQuoteForCustomer}
+                />
+              )}
 
-            {activePage === 'backorders' && canAccessBackorders(user.role) && (
-              <BackorderEntryPage
-                draft={backorderDraft}
-                isEditingMode={isEditingBackorder}
-                products={products}
-                customers={customers}
-                userRole={user.role}
-                savedRecordsCount={backorders.length}
-                onUpdateDraft={setBackorderDraft}
-                onSaveBackorder={handleSaveBackorder}
-                onClearBackorder={handleClearBackorder}
-                onExitEditMode={handleExitBackorderEditMode}
-                onCreateCustomProduct={handleCreateCustomProduct}
-                onOpenRecordsPage={() => handleNavigate('backorder-records')}
-                onAlert={showAlert}
-                onPushUndo={pushUndoToast}
-              />
-            )}
+              {activePage === 'backorders' && canAccessBackorders(user.role) && (
+                <BackorderEntryPage
+                  draft={backorderDraft}
+                  isEditingMode={isEditingBackorder}
+                  products={products}
+                  customers={customers}
+                  userRole={user.role}
+                  savedRecordsCount={backorders.length}
+                  onUpdateDraft={setBackorderDraft}
+                  onSaveBackorder={handleSaveBackorder}
+                  onClearBackorder={handleClearBackorder}
+                  onExitEditMode={handleExitBackorderEditMode}
+                  onCreateCustomProduct={handleCreateCustomProduct}
+                  onOpenRecordsPage={() => handleNavigate('backorder-records')}
+                  onAlert={showAlert}
+                  onPushUndo={pushUndoToast}
+                />
+              )}
 
-            {activePage === 'backorder-records' && canViewBackorderRecords(user.role) && (
-              <BackorderRecordsPage
-                backorders={backorders}
-                readOnly={!canAccessBackorders(user.role)}
-                onOpenEntryPage={() => handleNavigate('backorders')}
-                onEditBackorder={handleEditBackorderFromRecords}
-                onDeleteBackorder={handleDeleteBackorder}
-                onStartBackorderForCustomer={handleStartBackorderForCustomer}
-              />
-            )}
+              {activePage === 'backorder-records' && canViewBackorderRecords(user.role) && (
+                <BackorderRecordsPage
+                  backorders={backorders}
+                  readOnly={!canAccessBackorders(user.role)}
+                  onOpenEntryPage={() => handleNavigate('backorders')}
+                  onEditBackorder={handleEditBackorderFromRecords}
+                  onDeleteBackorder={handleDeleteBackorder}
+                  onStartBackorderForCustomer={handleStartBackorderForCustomer}
+                />
+              )}
 
-            {activePage === 'users' && user.role === 'Super Admin' && (
-              <UsersPage
-                users={users}
-                currentUsername={user.username}
-                onSaveUser={handleSaveUser}
-                onToggleUserStatus={handleToggleUserStatus}
-                onDeleteUser={handleDeleteUser}
-              />
-            )}
+              {activePage === 'users' && user.role === 'Super Admin' && (
+                <UsersPage
+                  users={users}
+                  currentUsername={user.username}
+                  onSaveUser={handleSaveUser}
+                  onToggleUserStatus={handleToggleUserStatus}
+                  onDeleteUser={handleDeleteUser}
+                />
+              )}
 
-            {activePage === 'guide' && <GuidePage />}
-          </div>
+              {activePage === 'guide' && <GuidePage />}
+            </div>
+          </Suspense>
         )}
       </AppShell>
 
@@ -2572,35 +2723,39 @@ export default function App() {
         onClearAll={handleClearNotifications}
       />
 
-      <GoogleSheetsModal
-        open={sheetsModalOpen}
-        onClose={() => setSheetsModalOpen(false)}
-        userRole={user.role}
-        googleUser={googleUser}
-        needsGoogleAuth={needsGoogleAuth}
-        googleSigningIn={googleSigningIn}
-        serviceAccount={serviceAccountStatus}
-        sheetsConfig={sheetsConfig}
-        sheetsSyncing={sheetsSyncing}
-        counts={{
-          products: products.length,
-          customers: customers.length,
-          quotations: quotations.length,
-          backorders: canAccessBackorders(user.role) ? backorders.length : undefined,
-          users: users.length,
-        }}
-        onGoogleSignIn={handleGoogleSignInAction}
-        onGoogleSignOut={handleGoogleSignOutAction}
-        onInspectSheet={handleInspectSheetAction}
-        onConnectSheet={handleConnectSheetAction}
-        onCreateNewSheet={handleCreateNewSheetAction}
-        onToggleAutoSync={handleToggleAutoSyncAction}
-        onPullNow={handlePullFromSheetsNow}
-        onPushNow={handlePushToSheetsNow}
-        onDisconnect={handleDisconnectSheetAction}
-        onImportBundledCsv={handleImportBundledCsvAction}
-        onImportCsvFile={handleImportCsvFileAction}
-      />
+      {sheetsModalOpen && (
+        <Suspense fallback={null}>
+          <GoogleSheetsModal
+            open={sheetsModalOpen}
+            onClose={() => setSheetsModalOpen(false)}
+            userRole={user.role}
+            googleUser={googleUser}
+            needsGoogleAuth={needsGoogleAuth}
+            googleSigningIn={googleSigningIn}
+            serviceAccount={serviceAccountStatus}
+            sheetsConfig={sheetsConfig}
+            sheetsSyncing={sheetsSyncing}
+            counts={{
+              products: products.length,
+              customers: customers.length,
+              quotations: quotations.length,
+              backorders: canAccessBackorders(user.role) ? backorders.length : undefined,
+              users: users.length,
+            }}
+            onGoogleSignIn={handleGoogleSignInAction}
+            onGoogleSignOut={handleGoogleSignOutAction}
+            onInspectSheet={handleInspectSheetAction}
+            onConnectSheet={handleConnectSheetAction}
+            onCreateNewSheet={handleCreateNewSheetAction}
+            onToggleAutoSync={handleToggleAutoSyncAction}
+            onPullNow={handlePullFromSheetsNow}
+            onPushNow={handlePushToSheetsNow}
+            onDisconnect={handleDisconnectSheetAction}
+            onImportBundledCsv={handleImportBundledCsvAction}
+            onImportCsvFile={handleImportCsvFileAction}
+          />
+        </Suspense>
+      )}
 
       <ConfirmDialog
         dialog={dialog}

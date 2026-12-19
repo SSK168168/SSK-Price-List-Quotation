@@ -1,4 +1,4 @@
-import type { Product, RealtimeNotification } from '../shared/types.ts';
+import type { NotificationCategory, Product, RealtimeNotification } from '../shared/types.ts';
 
 export const SUPABASE_LIVE_CHANNEL = 'live-alerts';
 export const SUPABASE_ALERT_EVENT = 'product-alert';
@@ -26,6 +26,8 @@ export interface SupabaseConfig {
 
 export interface SupabaseBroadcastPayload {
   id?: string;
+  category?: NotificationCategory;
+  targetId?: string;
   title?: string;
   body?: string;
   productId?: string;
@@ -215,18 +217,20 @@ export function buildRealtimeNotificationFromBroadcast(
   const fallbackBody = [payload.code, payload.name].filter(Boolean).join(' - ');
   const message =
     String(payload.body ?? fallbackBody).trim() || 'มีการอัปเดตข้อมูลสินค้าแบบเรียลไทม์';
+  const category: NotificationCategory = payload.category || 'product';
+  const targetId = payload.targetId || payload.productId || payload.code || undefined;
   const stableId =
     payload.id ||
-    `supa-${actionType}-${payload.productId || payload.code || 'item'}-${timestamp}`;
+    `supa-${category}-${actionType}-${targetId || 'item'}-${timestamp}`;
 
   return {
     id: stableId,
-    category: 'product',
+    category,
     action: actionType === 'delete' ? 'deleted' : actionType === 'create' ? 'created' : 'updated',
     title,
     message,
     actor: sender,
-    targetId: payload.productId || payload.code || undefined,
+    targetId,
     createdAt: timestamp,
     readBy: [],
   };
@@ -344,89 +348,124 @@ function getSupabaseClient(): SupabaseClientLike | null {
 export function subscribeSupabaseLiveAlerts(
   handlers: SupabaseLiveHandlers
 ): () => void {
-  const client = getSupabaseClient();
-  if (!client) {
-    handlers.onStatusChange?.('unconfigured');
-    return () => undefined;
-  }
+  let cancelled = false;
+  let retryTimer: number | null = null;
+  let activeCleanup: (() => void) | null = null;
+  let attempts = 0;
 
-  handlers.onStatusChange?.('connecting');
-
-  if (activeChannel) {
-    try {
-      void client.removeChannel(activeChannel);
-    } catch {
-      // ignore cleanup error
+  const connectNow = () => {
+    if (cancelled) return;
+    const config = readSupabaseConfig();
+    if (!config) {
+      handlers.onStatusChange?.('unconfigured');
+      return;
     }
-    activeChannel = null;
-  }
 
-  const channel = client.channel(SUPABASE_LIVE_CHANNEL, {
-    config: {
-      broadcast: { self: false },
-    },
-  });
-
-  channel.on('broadcast', { event: SUPABASE_ALERT_EVENT }, (raw) => {
-    const payload = ((raw?.payload as SupabaseBroadcastPayload) || raw || {}) as SupabaseBroadcastPayload;
-    const notif = buildRealtimeNotificationFromBroadcast(payload);
-    handlers.onBroadcastAlert?.(notif, payload);
-  });
-
-  channel.on(
-    'postgres_changes',
-    { event: '*', schema: 'public', table: 'products' },
-    (raw) => {
-      const change = raw as unknown as SupabaseDbChangePayload;
-      const eventType = String(change.eventType ?? '').toUpperCase();
-      const notif = buildRealtimeNotificationFromDbChange(change);
-
-      if (eventType === 'DELETE') {
-        const deletedId = String(change.old?.id ?? change.old?.code ?? '').trim();
-        if (deletedId) {
-          handlers.onProductDelete?.(deletedId, notif);
-        }
-        return;
+    const client = getSupabaseClient();
+    if (!client) {
+      // Deferred CDN script may still be loading; retry briefly without blocking paint.
+      if (attempts < 40) {
+        attempts += 1;
+        retryTimer = window.setTimeout(connectNow, 150);
+      } else {
+        handlers.onStatusChange?.('disconnected');
       }
+      return;
+    }
 
-      if (change.new) {
-        const product = mapSupabaseRowToProduct(change.new);
-        if (product) {
-          handlers.onProductUpsert?.(product, notif);
-        }
+    handlers.onStatusChange?.('connecting');
+
+    if (activeChannel) {
+      try {
+        void client.removeChannel(activeChannel);
+      } catch {
+        // ignore cleanup error
       }
-    }
-  );
-
-  channel.subscribe((status) => {
-    if (status === 'SUBSCRIBED') {
-      handlers.onStatusChange?.('connected');
-    } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-      handlers.onStatusChange?.('disconnected');
-    } else {
-      handlers.onStatusChange?.('connecting');
-    }
-  });
-
-  activeChannel = channel;
-
-  return () => {
-    if (activeChannel === channel) {
       activeChannel = null;
     }
-    try {
-      void client.removeChannel(channel);
-    } catch {
-      // ignore cleanup error
+
+    const channel = client.channel(SUPABASE_LIVE_CHANNEL, {
+      config: {
+        broadcast: { self: false },
+      },
+    });
+
+    channel.on('broadcast', { event: SUPABASE_ALERT_EVENT }, (raw) => {
+      const payload = ((raw?.payload as SupabaseBroadcastPayload) || raw || {}) as SupabaseBroadcastPayload;
+      const notif = buildRealtimeNotificationFromBroadcast(payload);
+      handlers.onBroadcastAlert?.(notif, payload);
+    });
+
+    channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'products' },
+      (raw) => {
+        const change = raw as unknown as SupabaseDbChangePayload;
+        const eventType = String(change.eventType ?? '').toUpperCase();
+        const notif = buildRealtimeNotificationFromDbChange(change);
+
+        if (eventType === 'DELETE') {
+          const deletedId = String(change.old?.id ?? change.old?.code ?? '').trim();
+          if (deletedId) {
+            handlers.onProductDelete?.(deletedId, notif);
+          }
+          return;
+        }
+
+        if (change.new) {
+          const product = mapSupabaseRowToProduct(change.new);
+          if (product) {
+            handlers.onProductUpsert?.(product, notif);
+          }
+        }
+      }
+    );
+
+    channel.subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        handlers.onStatusChange?.('connected');
+      } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        handlers.onStatusChange?.('disconnected');
+      } else {
+        handlers.onStatusChange?.('connecting');
+      }
+    });
+
+    activeChannel = channel;
+    activeCleanup = () => {
+      if (activeChannel === channel) {
+        activeChannel = null;
+      }
+      try {
+        void client.removeChannel(channel);
+      } catch {
+        // ignore cleanup error
+      }
+    };
+  };
+
+  connectNow();
+
+  return () => {
+    cancelled = true;
+    if (retryTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (activeCleanup) {
+      activeCleanup();
+      activeCleanup = null;
     }
   };
 }
 
-export async function broadcastProductAlert(
+export async function broadcastRealtimeAlert(
   payload: SupabaseBroadcastPayload
 ): Promise<boolean> {
   const fullPayload: SupabaseBroadcastPayload = {
     ...payload,
+    category: payload.category || 'product',
+    targetId: payload.targetId || payload.productId || payload.code,
     id: payload.id || `alert-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     timestamp: payload.timestamp || new Date().toISOString(),
   };
@@ -469,6 +508,12 @@ export async function broadcastProductAlert(
   } catch {
     return false;
   }
+}
+
+export async function broadcastProductAlert(
+  payload: SupabaseBroadcastPayload
+): Promise<boolean> {
+  return broadcastRealtimeAlert({ ...payload, category: payload.category || 'product' });
 }
 
 export async function syncProductRowToSupabase(
