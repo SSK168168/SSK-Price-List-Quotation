@@ -101,8 +101,8 @@ var CACHE_TABS_PREFIX = 'SSK_TABS_V1';
 var CACHE_PRESENCE_KEY = 'SSK_GAS_ONLINE_USERS_V1';
 var CACHE_FAVICON_KEY = 'SSK_FAVICON_URL_V1';
 
-var PRODUCTS_CACHE_TTL_SEC = 30;
-var SMALL_ENTITY_CACHE_TTL_SEC = 15;
+var PRODUCTS_CACHE_TTL_SEC = 180;
+var SMALL_ENTITY_CACHE_TTL_SEC = 60;
 var METADATA_CACHE_TTL_SEC = 120;
 var PRESENCE_TTL_MS = 45000;
 
@@ -3325,7 +3325,6 @@ function handleDeleteProduct_(ss, mapping, actor, clientId, prodId) {
   var lock = acquireWriteLock_();
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
-    invalidateProductsCache_(ss, mapping);
     var sheet = ss.getSheetByName(mapping.products);
     var products = readProducts_(ss, mapping.products);
     var remaining = [];
@@ -3341,10 +3340,24 @@ function handleDeleteProduct_(ss, mapping, actor, clientId, prodId) {
     var rowNum = parseInt(removed.id.replace('prod-row-', ''), 10);
     if (sheet && !isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
       sheet.deleteRow(rowNum);
+      for (var pIdx = 0; pIdx < remaining.length; pIdx++) {
+        var r = parseInt(String(remaining[pIdx].id || '').replace('prod-row-', ''), 10);
+        if (!isNaN(r) && r > rowNum) {
+          remaining[pIdx] = Object.assign({}, remaining[pIdx], { id: 'prod-row-' + (r - 1) });
+        }
+      }
     } else if (sheet) {
       writeSheetMatrix_(sheet, [PRODUCT_HEADERS].concat(remaining.map(productToRowCells_)));
+      remaining = remaining.map(function (item, idx) {
+        return Object.assign({}, item, { id: 'prod-row-' + (idx + 2) });
+      });
     }
-    invalidateProductsCache_(ss, mapping);
+    var prodHash = computeProductsHash_(remaining);
+    setCachedProducts_(ss.getId(), mapping.products, remaining, prodHash);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.products = remaining;
+      REQ_MEMO_.productsHash = prodHash;
+    }
     var meta = saveMetaBatch_(
       ss,
       mapping,
@@ -3362,7 +3375,8 @@ function handleDeleteProduct_(ss, mapping, actor, clientId, prodId) {
       status: 200,
       notifications: meta.notifications,
       sheetsConfig: meta.sheetsConfig,
-      onlineUsers: touchPresence_(actor, clientId)
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { products: prodHash }
     };
   } finally {
     lock.releaseLock();
@@ -3670,7 +3684,6 @@ function handleDeleteCustomer_(ss, mapping, actor, clientId, custId) {
   var lock = acquireWriteLock_();
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
-    invalidateEntityCache_(ss.getId(), 'customers', mapping.customers);
     var customers = readCustomers_(ss, mapping.customers);
     var targetIdx = -1;
     for (var i = 0; i < customers.length; i++) {
@@ -3697,6 +3710,12 @@ function handleDeleteCustomer_(ss, mapping, actor, clientId, custId) {
     var rowNum = parseInt(removed.id.replace('cust-row-', ''), 10);
     if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
       sheet.deleteRow(rowNum);
+      for (var k = 0; k < remaining.length; k++) {
+        var r = parseInt(String(remaining[k].id || '').replace('cust-row-', ''), 10);
+        if (!isNaN(r) && r > rowNum) {
+          remaining[k] = Object.assign({}, remaining[k], { id: 'cust-row-' + (r - 1) });
+        }
+      }
     } else {
       writeSheetMatrix_(
         sheet,
@@ -3706,9 +3725,16 @@ function handleDeleteCustomer_(ss, mapping, actor, clientId, custId) {
           })
         )
       );
+      remaining = remaining.map(function (c, idx) {
+        return Object.assign({}, c, { id: 'cust-row-' + (idx + 2) });
+      });
     }
-    invalidateEntityCache_(ss.getId(), 'customers', mapping.customers);
-    var freshCustomers = readCustomers_(ss, mapping.customers);
+    var custHash = computeCustomersHash_(remaining);
+    setCachedEntity_(ss.getId(), 'customers', mapping.customers, remaining, custHash);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.customers = remaining;
+      REQ_MEMO_.customersHash = custHash;
+    }
     var meta = saveMetaBatch_(
       ss,
       mapping,
@@ -3724,11 +3750,11 @@ function handleDeleteCustomer_(ss, mapping, actor, clientId, custId) {
     return {
       success: true,
       status: 200,
-      customers: freshCustomers,
+      customers: remaining,
       notifications: meta.notifications,
       sheetsConfig: meta.sheetsConfig,
       onlineUsers: touchPresence_(actor, clientId),
-      hashes: { customers: computeCustomersHash_(freshCustomers) }
+      hashes: { customers: custHash }
     };
   } finally {
     lock.releaseLock();
@@ -3956,7 +3982,6 @@ function handleDeleteQuotation_(ss, mapping, actor, clientId, quoteNumber) {
   var lock = acquireWriteLock_();
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
-    invalidateEntityCache_(ss.getId(), 'quotations', mapping.quotations);
     var quotations = readQuotations_(ss, mapping.quotations);
     var remaining = [];
     var removed = null;
@@ -3972,11 +3997,24 @@ function handleDeleteQuotation_(ss, mapping, actor, clientId, quoteNumber) {
     var rowNum = Number(removed._rowNum);
     if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
       sheet.deleteRow(rowNum);
+      for (var qIdx = 0; qIdx < remaining.length; qIdx++) {
+        var qr = Number(remaining[qIdx]._rowNum);
+        if (!isNaN(qr) && qr > rowNum) {
+          remaining[qIdx] = Object.assign({}, remaining[qIdx], { _rowNum: qr - 1 });
+        }
+      }
     } else {
       writeSheetMatrix_(sheet, [QUOTATION_HEADERS].concat(remaining.slice().reverse().map(quotationToDefaultRow_)));
+      for (var qrIdx = 0; qrIdx < remaining.length; qrIdx++) {
+        remaining[qrIdx] = Object.assign({}, remaining[qrIdx], { _rowNum: remaining.length + 1 - qrIdx });
+      }
     }
-    invalidateEntityCache_(ss.getId(), 'quotations', mapping.quotations);
-    var freshQuotations = readQuotations_(ss, mapping.quotations);
+    var quoteHash = computeQuotationsHash_(remaining);
+    setCachedEntity_(ss.getId(), 'quotations', mapping.quotations, remaining, quoteHash);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.quotations = remaining;
+      REQ_MEMO_.quotationsHash = quoteHash;
+    }
     var meta = saveMetaBatch_(
       ss,
       mapping,
@@ -3992,11 +4030,11 @@ function handleDeleteQuotation_(ss, mapping, actor, clientId, quoteNumber) {
     return {
       success: true,
       status: 200,
-      quotations: freshQuotations,
+      quotations: remaining,
       notifications: meta.notifications,
       sheetsConfig: meta.sheetsConfig,
       onlineUsers: touchPresence_(actor, clientId),
-      hashes: { quotations: computeQuotationsHash_(freshQuotations) }
+      hashes: { quotations: quoteHash }
     };
   } finally {
     lock.releaseLock();
@@ -4172,7 +4210,6 @@ function handleDeleteBackorder_(ss, mapping, actor, clientId, backorderId) {
   var lock = acquireWriteLock_();
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
-    invalidateEntityCache_(ss.getId(), 'backorders', tabName);
     var backorders = readBackorders_(ss, tabName);
     var remaining = [];
     var removed = null;
@@ -4188,11 +4225,24 @@ function handleDeleteBackorder_(ss, mapping, actor, clientId, backorderId) {
     var rowNum = Number(removed._rowNum);
     if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
       sheet.deleteRow(rowNum);
+      for (var bIdx = 0; bIdx < remaining.length; bIdx++) {
+        var br = Number(remaining[bIdx]._rowNum);
+        if (!isNaN(br) && br > rowNum) {
+          remaining[bIdx] = Object.assign({}, remaining[bIdx], { _rowNum: br - 1 });
+        }
+      }
     } else {
       writeSheetMatrix_(sheet, [BACKORDER_HEADERS].concat(remaining.slice().reverse().map(backorderToDefaultRow_)));
+      for (var brIdx = 0; brIdx < remaining.length; brIdx++) {
+        remaining[brIdx] = Object.assign({}, remaining[brIdx], { _rowNum: remaining.length + 1 - brIdx });
+      }
     }
-    invalidateEntityCache_(ss.getId(), 'backorders', tabName);
-    var freshBackorders = readBackorders_(ss, tabName);
+    var boHash = computeBackordersHash_(remaining);
+    setCachedEntity_(ss.getId(), 'backorders', tabName, remaining, boHash);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.backorders = remaining;
+      REQ_MEMO_.backordersHash = boHash;
+    }
     var meta = saveMetaBatch_(
       ss,
       mapping,
@@ -4208,11 +4258,11 @@ function handleDeleteBackorder_(ss, mapping, actor, clientId, backorderId) {
     return {
       success: true,
       status: 200,
-      backorders: freshBackorders,
+      backorders: remaining,
       notifications: meta.notifications,
       sheetsConfig: meta.sheetsConfig,
       onlineUsers: touchPresence_(actor, clientId),
-      hashes: { backorders: computeBackordersHash_(freshBackorders) }
+      hashes: { backorders: boHash }
     };
   } finally {
     lock.releaseLock();
@@ -4376,7 +4426,6 @@ function handleDeleteUser_(ss, mapping, actor, clientId, userId) {
   var lock = acquireWriteLock_();
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
-    invalidateEntityCache_(ss.getId(), 'users', mapping.users);
     var users = readUsers_(ss, mapping.users);
     var targetIdx = -1;
     for (var i = 0; i < users.length; i++) {
@@ -4412,6 +4461,12 @@ function handleDeleteUser_(ss, mapping, actor, clientId, userId) {
     var rowNum = parseInt(target.id.replace('user-row-', ''), 10);
     if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
       sheet.deleteRow(rowNum);
+      for (var k = 0; k < remaining.length; k++) {
+        var r = parseInt(String(remaining[k].id || '').replace('user-row-', ''), 10);
+        if (!isNaN(r) && r > rowNum) {
+          remaining[k] = Object.assign({}, remaining[k], { id: 'user-row-' + (r - 1) });
+        }
+      }
     } else {
       writeSheetMatrix_(
         sheet,
@@ -4421,9 +4476,16 @@ function handleDeleteUser_(ss, mapping, actor, clientId, userId) {
           })
         )
       );
+      remaining = remaining.map(function (u, idx) {
+        return Object.assign({}, u, { id: 'user-row-' + (idx + 2) });
+      });
     }
-    invalidateEntityCache_(ss.getId(), 'users', mapping.users);
-    var freshUsers = readUsers_(ss, mapping.users);
+    var userHash = computeUsersHash_(remaining);
+    setCachedEntity_(ss.getId(), 'users', mapping.users, remaining, userHash);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.users = remaining;
+      REQ_MEMO_.usersHash = userHash;
+    }
     var meta = saveMetaBatch_(
       ss,
       mapping,
@@ -4439,11 +4501,11 @@ function handleDeleteUser_(ss, mapping, actor, clientId, userId) {
     return {
       success: true,
       status: 200,
-      users: freshUsers,
+      users: remaining,
       notifications: meta.notifications,
       sheetsConfig: meta.sheetsConfig,
       onlineUsers: touchPresence_(actor, clientId),
-      hashes: { users: computeUsersHash_(freshUsers) }
+      hashes: { users: userHash }
     };
   } finally {
     lock.releaseLock();

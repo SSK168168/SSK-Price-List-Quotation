@@ -19,7 +19,7 @@ interface CachedGzipEntry {
 }
 
 const syncGzipCache = new Map<string, CachedGzipEntry>();
-const MAX_SYNC_GZIP_CACHE = 8;
+const MAX_SYNC_GZIP_CACHE = 16;
 
 export async function compressJsonBufferCached(
   payload: unknown,
@@ -28,6 +28,8 @@ export async function compressJsonBufferCached(
   if (cacheKey) {
     const hit = syncGzipCache.get(cacheKey);
     if (hit) {
+      syncGzipCache.delete(cacheKey);
+      syncGzipCache.set(cacheKey, hit);
       return { gzipBuffer: hit.buffer };
     }
   }

@@ -1,9 +1,14 @@
 import {
+  isExpressApiActive,
+  markExpressBackendUnavailable,
+  shouldUseGasTransport,
+  waitForExpressBackendProbe,
+} from './backendRouter';
+import {
   extractGasBridgeResult,
   getRemoteGasUrl,
   invokeGasDispatch,
   invokeRemoteGasDispatch,
-  isGasBackendActive,
   isGasRuntime,
   parseGasRequestBody,
 } from './gasBridge';
@@ -98,8 +103,12 @@ async function apiFetch<T>(
     return parsed.data;
   }
 
+  if (!isExpressApiActive()) {
+    await waitForExpressBackendProbe();
+  }
+
   const remoteGasUrl = getRemoteGasUrl();
-  if (remoteGasUrl) {
+  if (!isExpressApiActive() && remoteGasUrl) {
     try {
       const raw = await invokeRemoteGasDispatch(remoteGasUrl, {
         method: (options.method || 'GET').toUpperCase(),
@@ -148,6 +157,27 @@ async function apiFetch<T>(
     try {
       data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
     } catch {
+      if (remoteGasUrl) {
+        markExpressBackendUnavailable();
+        const raw = await invokeRemoteGasDispatch(remoteGasUrl, {
+          method: (options.method || 'GET').toUpperCase(),
+          path: url,
+          body: parseGasRequestBody(options.body),
+          username: username || '',
+          clientId: getClientSessionId(),
+        });
+        const parsed = extractGasBridgeResult<T>(raw);
+        if (!parsed.ok) {
+          throw new ApiRequestError(
+            parsed.error.message,
+            parsed.error.status,
+            parsed.error.needsGoogleAuth,
+            parsed.error.conflict,
+            parsed.error.nextQuoteNumber
+          );
+        }
+        return parsed.data;
+      }
       throw new ApiRequestError(
         'ไม่พบเซิร์ฟเวอร์ API บนโฮสต์นี้',
         res.status || 404
@@ -243,7 +273,7 @@ export async function fetchSyncSnapshot(
   const qs = params.toString();
   const path = qs ? `/api/sync?${qs}` : '/api/sync';
   const body =
-    isGasBackendActive() && knownHashes
+    shouldUseGasTransport() && knownHashes
       ? JSON.stringify({ fresh, knownHashes })
       : undefined;
   return apiFetch<SyncSnapshotResponse>(
@@ -339,7 +369,7 @@ export async function upsertCustomerRequest(
     '/api/customers',
     {
       method: 'POST',
-      body: JSON.stringify({ ...customer, compactResponse: isGasBackendActive() }),
+      body: JSON.stringify({ ...customer, compactResponse: shouldUseGasTransport() }),
     },
     username
   );
@@ -390,7 +420,7 @@ export async function saveQuotationRequest(
       body: JSON.stringify({
         ...record,
         expectNew,
-        compactResponse: isGasBackendActive(),
+        compactResponse: shouldUseGasTransport(),
       }),
     },
     username
@@ -462,7 +492,7 @@ export async function saveBackorderRequest(
         method: 'POST',
         body: JSON.stringify({
           ...record,
-          compactResponse: isGasBackendActive(),
+          compactResponse: shouldUseGasTransport(),
         }),
       },
       username

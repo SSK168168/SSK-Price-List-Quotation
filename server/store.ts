@@ -286,24 +286,38 @@ function createSeedDatabase(): DatabaseState {
   };
 }
 
-class DataStore {
+export class DataStore {
+  private readonly dbPath: string;
+  private readonly dataDir: string;
   private state: DatabaseState;
+  private revision = 1;
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private persistInFlight: Promise<void> = Promise.resolve();
+  private persistDirty = false;
+  private closed = false;
 
-  constructor() {
+  constructor(dbPath = DB_PATH) {
+    this.dbPath = dbPath;
+    this.dataDir = path.dirname(dbPath);
     this.state = this.loadFromDisk();
+    if (dbPath === DB_PATH) {
+      process.once('exit', () => {
+        this.flushPersistSync();
+      });
+    }
   }
 
   private loadFromDisk(): DatabaseState {
     try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
+      if (!fs.existsSync(this.dataDir)) {
+        fs.mkdirSync(this.dataDir, { recursive: true });
       }
-      if (!fs.existsSync(DB_PATH)) {
+      if (!fs.existsSync(this.dbPath)) {
         const seed = createSeedDatabase();
-        fs.writeFileSync(DB_PATH, JSON.stringify(seed, null, 2), 'utf8');
+        fs.writeFileSync(this.dbPath, JSON.stringify(seed), 'utf8');
         return seed;
       }
-      const raw = fs.readFileSync(DB_PATH, 'utf8');
+      const raw = fs.readFileSync(this.dbPath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<DatabaseState>;
       const seed = createSeedDatabase();
 
@@ -363,7 +377,7 @@ class DataStore {
         migratedCashNet ||
         upgradedNewCsv
       ) {
-        fs.writeFileSync(DB_PATH, JSON.stringify(loaded, null, 2), 'utf8');
+        fs.writeFileSync(this.dbPath, JSON.stringify(loaded), 'utf8');
       }
       return loaded;
     } catch {
@@ -372,13 +386,62 @@ class DataStore {
     }
   }
 
+  public getRevision(): number {
+    return this.revision;
+  }
+
   private persist(): void {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
+    this.revision += 1;
+    this.persistDirty = true;
+    if (this.closed) return;
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer);
     }
-    const tmpPath = `${DB_PATH}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(this.state, null, 2), 'utf8');
-    fs.renameSync(tmpPath, DB_PATH);
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      void this.flushPersistAsync();
+    }, 40);
+    if (typeof this.persistTimer.unref === 'function') {
+      this.persistTimer.unref();
+    }
+  }
+
+  public async flushPersistAsync(): Promise<void> {
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    const runWrite = async () => {
+      while (this.persistDirty) {
+        this.persistDirty = false;
+        const snapshotJson = JSON.stringify(this.state);
+        await fs.promises.mkdir(this.dataDir, { recursive: true });
+        const tmpPath = `${this.dbPath}.${process.pid}.tmp`;
+        await fs.promises.writeFile(tmpPath, snapshotJson, 'utf8');
+        await fs.promises.rename(tmpPath, this.dbPath);
+      }
+    };
+    this.persistInFlight = this.persistInFlight.then(runWrite, runWrite);
+    await this.persistInFlight;
+  }
+
+  public flushPersistSync(): void {
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    if (!this.persistDirty) return;
+    this.persistDirty = false;
+    try {
+      if (!fs.existsSync(this.dataDir)) {
+        fs.mkdirSync(this.dataDir, { recursive: true });
+      }
+      const tmpPath = `${this.dbPath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(this.state), 'utf8');
+      fs.renameSync(tmpPath, this.dbPath);
+    } catch {
+      // ignore synchronous exit flush error
+    }
   }
 
   public getSafeUsers(): UserAccount[] {
@@ -453,6 +516,157 @@ class DataStore {
         phone: String(found.phone || '').trim(),
         status: found.status,
       },
+    };
+  }
+
+  public upsertSyncedUser(incoming: UserAccount): boolean {
+    const uname = String(incoming.username || '').trim();
+    if (!uname) return false;
+    const idx = this.state.users.findIndex(
+      (u) =>
+        (incoming.id && u.id === incoming.id) ||
+        u.username.trim().toLowerCase() === uname.toLowerCase()
+    );
+    const existing = idx >= 0 ? this.state.users[idx] : null;
+    const normalizedRole = normalizeRoleName(incoming.role);
+    const nextStatus = incoming.status === 'Inactive' ? 'Inactive' : 'Active';
+    const nextName = String(incoming.name || existing?.name || uname).trim() || uname;
+    const nextPhone = String(incoming.phone ?? existing?.phone ?? '').trim();
+    const nextPassword =
+      typeof incoming.password === 'string' && incoming.password.trim()
+        ? incoming.password.trim()
+        : existing?.password || '1234';
+
+    const nextUser: UserAccount = {
+      id: existing?.id || incoming.id || `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      username: uname,
+      password: nextPassword,
+      role: normalizedRole,
+      name: nextName,
+      phone: nextPhone,
+      status: nextStatus,
+      updatedAt: incoming.updatedAt || new Date().toISOString(),
+    };
+
+    if (
+      existing &&
+      existing.username === nextUser.username &&
+      existing.password === nextUser.password &&
+      existing.role === nextUser.role &&
+      existing.name === nextUser.name &&
+      (existing.phone || '') === (nextUser.phone || '') &&
+      existing.status === nextUser.status
+    ) {
+      return false;
+    }
+
+    if (idx >= 0) {
+      this.state.users[idx] = nextUser;
+    } else {
+      this.state.users.push(nextUser);
+    }
+    this.persist();
+    return true;
+  }
+
+  public applyRemoteMirrorSnapshot(params: {
+    products?: Product[];
+    customers?: Customer[];
+    quotations?: QuotationRecord[];
+    backorders?: BackorderRecord[];
+    categoryRules?: CategoryRuleItem[];
+    users?: UserAccount[];
+    notifications?: RealtimeNotification[];
+    sheetsConfig?: SheetsSyncConfig | null;
+  }): {
+    changed: boolean;
+    productsUpdated: boolean;
+    customersUpdated: boolean;
+    quotationsUpdated: boolean;
+    backordersUpdated: boolean;
+    categoryRulesUpdated: boolean;
+    usersUpdated: boolean;
+    notificationsUpdated: boolean;
+    sheetsConfigUpdated: boolean;
+  } {
+    let productsUpdated = false;
+    let customersUpdated = false;
+    let quotationsUpdated = false;
+    let backordersUpdated = false;
+    let categoryRulesUpdated = false;
+    let usersUpdated = false;
+    let notificationsUpdated = false;
+    let sheetsConfigUpdated = false;
+
+    if (Array.isArray(params.products) && params.products.length > 0) {
+      this.state.products = params.products;
+      productsUpdated = true;
+    }
+    if (Array.isArray(params.customers)) {
+      this.state.customers = params.customers;
+      customersUpdated = true;
+    }
+    if (Array.isArray(params.quotations)) {
+      this.state.quotations = params.quotations;
+      quotationsUpdated = true;
+    }
+    if (Array.isArray(params.backorders)) {
+      this.state.backorders = params.backorders;
+      backordersUpdated = true;
+    }
+    if (Array.isArray(params.categoryRules)) {
+      this.state.categoryRules = params.categoryRules;
+      categoryRulesUpdated = true;
+    }
+    if (Array.isArray(params.users) && params.users.length > 0) {
+      this.state.users = params.users.map((u) => {
+        const existing = this.state.users.find(
+          (eu) => eu.username.trim().toLowerCase() === String(u.username || '').trim().toLowerCase()
+        );
+        return {
+          ...u,
+          role: normalizeRoleName(u.role),
+          password:
+            typeof u.password === 'string' && u.password.trim()
+              ? u.password
+              : existing?.password || '1234',
+        };
+      });
+      usersUpdated = true;
+    }
+    if (Array.isArray(params.notifications)) {
+      this.state.notifications = params.notifications.slice(0, 60);
+      notificationsUpdated = true;
+    }
+    if (params.sheetsConfig !== undefined) {
+      this.state.sheetsConfig = params.sheetsConfig ?? null;
+      sheetsConfigUpdated = true;
+    }
+
+    const changed =
+      productsUpdated ||
+      customersUpdated ||
+      quotationsUpdated ||
+      backordersUpdated ||
+      categoryRulesUpdated ||
+      usersUpdated ||
+      notificationsUpdated ||
+      sheetsConfigUpdated;
+
+    if (changed) {
+      this.persist();
+    }
+
+    return {
+      changed,
+      productsUpdated,
+      customersUpdated,
+      quotationsUpdated,
+      backordersUpdated,
+      categoryRulesUpdated,
+      usersUpdated,
+      notificationsUpdated,
+      sheetsConfigUpdated,
     };
   }
 

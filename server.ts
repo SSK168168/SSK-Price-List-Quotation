@@ -23,9 +23,11 @@ import {
   isValidPushUsername,
 } from './server/pushService.ts';
 import {
+  compressJsonBufferCached,
   createStaticGzipMiddleware,
   sendJsonWithOptionalGzip,
 } from './server/httpCompression.ts';
+import { GasMirrorService } from './server/gasMirror.ts';
 import { startSupabaseRealtimeListener } from './server/supabaseRealtimeListener.ts';
 import { store } from './server/store.ts';
 import { canAccessBackorders, canViewBackorderRecords } from './src/shared/backorderUtils.ts';
@@ -103,6 +105,95 @@ async function startServer() {
       }
     }
   }
+
+  function buildSyncPayloadForActor(actor: { username: string; role: UserRole }) {
+    const onlineUsers = getOnlineUsers();
+    const onlineKey = onlineUsers
+      .map((u) => u.username.trim().toLowerCase())
+      .sort()
+      .join(',');
+    const { backorders, ...restSnap } = store.getSnapshot();
+    const payload: Record<string, unknown> = {
+      success: true,
+      ...restSnap,
+      serviceAccount: serviceAccountProvider.getPublicStatus(),
+      currentUser: store.getSafeUserByUsername(actor.username),
+      onlineUsers,
+    };
+    if (canViewBackorderRecords(actor.role)) {
+      payload.backorders = backorders;
+    }
+    if (actor.role === 'Super Admin') {
+      payload.users = store.getUsersForAdmin();
+    }
+    const cacheKey = `sync:v1:rev=${store.getRevision()}:user=${actor.username.toLowerCase()}:role=${actor.role}:sa=${serviceAccountProvider.getPublicStatus().configured ? 1 : 0}:online=${onlineKey}`;
+    return { payload, cacheKey };
+  }
+
+  let prewarmInFlight = false;
+  async function prewarmSyncGzipCache() {
+    if (prewarmInFlight) return;
+    prewarmInFlight = true;
+    try {
+      const activeUsers = store
+        .getSafeUsers()
+        .filter((u) => u.status === 'Active')
+        .slice(0, 4);
+      for (const u of activeUsers) {
+        const { payload, cacheKey } = buildSyncPayloadForActor({
+          username: u.username,
+          role: u.role,
+        });
+        await compressJsonBufferCached(payload, cacheKey);
+      }
+    } catch {
+      // ignore prewarm failures
+    } finally {
+      prewarmInFlight = false;
+    }
+  }
+
+  const gasMirror = new GasMirrorService({
+    store,
+    isServiceAccountConfigured: () => serviceAccountProvider.getPublicStatus().configured,
+    onSnapshotApplied: (applied) => {
+      const nextSnap = store.getSnapshot();
+      if (applied.productsUpdated) {
+        broadcast({ type: 'products:updated', payload: nextSnap.products });
+      }
+      if (applied.customersUpdated) {
+        broadcast({ type: 'customers:updated', payload: nextSnap.customers });
+      }
+      if (applied.quotationsUpdated) {
+        broadcast({ type: 'quotations:updated', payload: nextSnap.quotations });
+      }
+      if (applied.backordersUpdated) {
+        broadcastToBackorderRoles({
+          type: 'backorders:updated',
+          payload: nextSnap.backorders,
+        });
+      }
+      if (applied.categoryRulesUpdated) {
+        broadcast({
+          type: 'categoryRules:updated',
+          payload: nextSnap.categoryRules,
+        });
+      }
+      if (applied.usersUpdated) {
+        broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+      }
+      if (applied.notificationsUpdated) {
+        broadcast({ type: 'notifications:updated', payload: nextSnap.notifications });
+      }
+      if (applied.sheetsConfigUpdated) {
+        broadcast({ type: 'sheets:status', payload: nextSnap.sheetsConfig });
+      }
+      void prewarmSyncGzipCache();
+    },
+    onMutationConflict: () => {
+      void gasMirror.pullNow(undefined, true);
+    },
+  });
 
   const gasPushSecret = resolveGasPushSecret();
   const seenExternalAlertIds = new Set<string>();
@@ -271,25 +362,37 @@ async function startServer() {
 
   // Health check
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok' });
+    res.json({ status: 'ok', backend: 'express' });
   });
 
   // Auth
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', async (req, res) => {
     const { username, password } = req.body || {};
-    const result = store.authenticate(username, password);
+    let result = store.authenticate(username, password);
+    if (!result.success && gasMirror.isEnabled()) {
+      const gasAuth = await gasMirror.verifyLoginWithGas(
+        String(username || ''),
+        String(password || '')
+      );
+      if (gasAuth.success) {
+        result = store.authenticate(username, password);
+      }
+    }
     if (!result.success) {
       res.status(401).json(result);
       return;
     }
-    res.json(result);
+    res.json({
+      ...result,
+      onlineUsers: getOnlineUsers(),
+    });
   });
 
   app.post('/api/auth/logout', (_req, res) => {
     res.json({ success: true, onlineUsers: getOnlineUsers() });
   });
 
-  // Initial sync / snapshot (fast in-memory + gzipped; Google Sheets pull runs asynchronously unless waitSheets=1)
+  // Initial sync / snapshot (fast in-memory + cached gzipped; Google Sheets pull runs asynchronously unless waitSheets=1)
   app.get('/api/sync', async (req, res) => {
     const actor = getActor(req);
     if (!actor) {
@@ -305,22 +408,15 @@ async function startServer() {
       } else if (req.query.fresh === '1') {
         void runServerSheetsPullCycle(actor.username, false);
       }
+    } else if (gasMirror.isEnabled()) {
+      if (req.query.waitSheets === '1') {
+        await gasMirror.pullNow(actor.username, true);
+      } else if (req.query.fresh === '1') {
+        void gasMirror.pullNow(actor.username, false);
+      }
     }
-    const { backorders, ...restSnap } = store.getSnapshot();
-    const payload: Record<string, unknown> = {
-      success: true,
-      ...restSnap,
-      serviceAccount: serviceAccountProvider.getPublicStatus(),
-      currentUser: store.getSafeUserByUsername(actor.username),
-      onlineUsers: getOnlineUsers(),
-    };
-    if (canViewBackorderRecords(actor.role)) {
-      payload.backorders = backorders;
-    }
-    if (actor.role === 'Super Admin') {
-      payload.users = store.getUsersForAdmin();
-    }
-    await sendJsonWithOptionalGzip(req, res, payload);
+    const { payload, cacheKey } = buildSyncPayloadForActor(actor);
+    await sendJsonWithOptionalGzip(req, res, payload, cacheKey);
   });
 
   // Products
@@ -339,6 +435,13 @@ async function startServer() {
     broadcast({ type: 'products:updated', payload: snap.products });
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['products'], actor.role);
+    gasMirror.enqueueMutation({
+      method: 'POST',
+      path: '/api/products',
+      body: { ...(req.body || {}), id: result.product.id },
+      username: actor.username,
+      label: `addProduct:${result.product.code}`,
+    });
     res.json(result);
   });
 
@@ -357,6 +460,13 @@ async function startServer() {
     broadcast({ type: 'products:updated', payload: snap.products });
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['products'], actor.role);
+    gasMirror.enqueueMutation({
+      method: 'PUT',
+      path: `/api/products/${encodeURIComponent(req.params.id)}`,
+      body: { ...(req.body || {}), code: result.product.code },
+      username: actor.username,
+      label: `updateProduct:${result.product.code}`,
+    });
     res.json(result);
   });
 
@@ -375,11 +485,18 @@ async function startServer() {
     broadcast({ type: 'products:updated', payload: snap.products });
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['products'], actor.role);
+    gasMirror.enqueueMutation({
+      method: 'DELETE',
+      path: `/api/products/${encodeURIComponent(req.params.id)}`,
+      body: null,
+      username: actor.username,
+      label: `deleteProduct:${req.params.id}`,
+    });
     res.json(result);
   });
 
   // Customers
-  app.post('/api/customers', (req, res) => {
+  app.post('/api/customers', async (req, res) => {
     const actor = getActor(req);
     if (!actor) {
       res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
@@ -394,15 +511,23 @@ async function startServer() {
     broadcast({ type: 'customers:updated', payload: snap.customers });
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['customers'], actor.role);
-    res.json(result);
+    gasMirror.enqueueMutation({
+      method: 'POST',
+      path: '/api/customers',
+      body: { ...(req.body || {}), compactResponse: true },
+      username: actor.username,
+      label: `upsertCustomer:${result.customer.code}`,
+    });
+    await sendJsonWithOptionalGzip(req, res, result);
   });
 
-  app.delete('/api/customers/:id', (req, res) => {
+  app.delete('/api/customers/:id', async (req, res) => {
     const actor = getActor(req);
     if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
       res.status(403).json({ success: false, message: 'ไม่มีสิทธิ์ลบข้อมูลลูกค้า' });
       return;
     }
+    const targetCust = store.getSnapshot().customers.find((c) => c.id === req.params.id);
     const result = store.deleteCustomer(req.params.id, actor.username);
     if (!result.success) {
       res.status(404).json(result);
@@ -412,7 +537,14 @@ async function startServer() {
     broadcast({ type: 'customers:updated', payload: snap.customers });
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['customers'], actor.role);
-    res.json(result);
+    gasMirror.enqueueMutation({
+      method: 'DELETE',
+      path: `/api/customers/${encodeURIComponent(targetCust?.code || req.params.id)}`,
+      body: null,
+      username: actor.username,
+      label: `deleteCustomer:${req.params.id}`,
+    });
+    await sendJsonWithOptionalGzip(req, res, result);
   });
 
   // Quotations
@@ -425,7 +557,7 @@ async function startServer() {
     res.json({ success: true, quoteNumber: store.getNextQuoteNumber() });
   });
 
-  app.post('/api/quotations', (req, res) => {
+  app.post('/api/quotations', async (req, res) => {
     const actor = getActor(req);
     if (!actor) {
       res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
@@ -444,7 +576,14 @@ async function startServer() {
     broadcast({ type: 'customers:updated', payload: snap.customers });
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['quotations', 'customers'], actor.role);
-    res.json({
+    gasMirror.enqueueMutation({
+      method: 'POST',
+      path: '/api/quotations',
+      body: { ...quotePayload, expectNew: Boolean(expectNew), compactResponse: true },
+      username: actor.username,
+      label: `saveQuotation:${result.quotation.quoteNumber}`,
+    });
+    await sendJsonWithOptionalGzip(req, res, {
       success: true,
       quotation: result.quotation,
       quotations: snap.quotations,
@@ -452,7 +591,7 @@ async function startServer() {
     });
   });
 
-  app.delete('/api/quotations/:quoteNumber', (req, res) => {
+  app.delete('/api/quotations/:quoteNumber', async (req, res) => {
     const actor = getActor(req);
     if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
       res
@@ -469,11 +608,18 @@ async function startServer() {
     broadcast({ type: 'quotations:updated', payload: snap.quotations });
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['quotations'], actor.role);
-    res.json(result);
+    gasMirror.enqueueMutation({
+      method: 'DELETE',
+      path: `/api/quotations/${encodeURIComponent(req.params.quoteNumber)}`,
+      body: null,
+      username: actor.username,
+      label: `deleteQuotation:${req.params.quoteNumber}`,
+    });
+    await sendJsonWithOptionalGzip(req, res, result);
   });
 
   // Backorders (Super Admin & Admin only)
-  app.post('/api/backorders', (req, res) => {
+  app.post('/api/backorders', async (req, res) => {
     const actor = getActor(req);
     if (!actor || !canAccessBackorders(actor.role)) {
       res.status(403).json({
@@ -494,14 +640,21 @@ async function startServer() {
       backorderOnly: true,
     });
     queueServerAutoPush(['backorders'], actor.role);
-    res.json({
+    gasMirror.enqueueMutation({
+      method: 'POST',
+      path: '/api/backorders',
+      body: { ...(req.body || {}), id: result.backorder.id, compactResponse: true },
+      username: actor.username,
+      label: `saveBackorder:${result.backorder.id}`,
+    });
+    await sendJsonWithOptionalGzip(req, res, {
       success: true,
       backorder: result.backorder,
       backorders: snap.backorders,
     });
   });
 
-  app.delete('/api/backorders/:id', (req, res) => {
+  app.delete('/api/backorders/:id', async (req, res) => {
     const actor = getActor(req);
     if (!actor || !canAccessBackorders(actor.role)) {
       res.status(403).json({
@@ -522,7 +675,14 @@ async function startServer() {
       backorderOnly: true,
     });
     queueServerAutoPush(['backorders'], actor.role);
-    res.json({ success: true, backorders: snap.backorders });
+    gasMirror.enqueueMutation({
+      method: 'DELETE',
+      path: `/api/backorders/${encodeURIComponent(req.params.id)}`,
+      body: null,
+      username: actor.username,
+      label: `deleteBackorder:${req.params.id}`,
+    });
+    await sendJsonWithOptionalGzip(req, res, { success: true, backorders: snap.backorders });
   });
 
   // Users (Super Admin only)
@@ -556,6 +716,13 @@ async function startServer() {
     broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['users'], actor.role);
+    gasMirror.enqueueMutation({
+      method: 'POST',
+      path: '/api/users',
+      body: { ...(req.body || {}), username: result.user.username },
+      username: actor.username,
+      label: `saveUser:${result.user.username}`,
+    });
     res.json({ success: true, user: result.user, users: store.getUsersForAdmin() });
   });
 
@@ -568,6 +735,7 @@ async function startServer() {
       });
       return;
     }
+    const targetUser = store.getUsersForAdmin().find((u) => u.id === req.params.id);
     const result = store.deleteUser(req.params.id, actor.username);
     if (!result.success) {
       res.status(400).json(result);
@@ -577,6 +745,13 @@ async function startServer() {
     broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['users'], actor.role);
+    gasMirror.enqueueMutation({
+      method: 'DELETE',
+      path: `/api/users/${encodeURIComponent(targetUser?.username || req.params.id)}`,
+      body: null,
+      username: actor.username,
+      label: `deleteUser:${req.params.id}`,
+    });
     res.json({ success: true, users: store.getUsersForAdmin() });
   });
 
@@ -590,6 +765,13 @@ async function startServer() {
     const notifications = store.markAllNotificationsRead(actor.username);
     pushService.syncUserUnreadState(actor.username, { markAllRead: true, unreadCount: 0 });
     broadcast({ type: 'notifications:updated', payload: notifications });
+    gasMirror.enqueueMutation({
+      method: 'POST',
+      path: '/api/notifications/read-all',
+      body: null,
+      username: actor.username,
+      label: 'readAllNotifications',
+    });
     res.json({ success: true, notifications });
   });
 
@@ -605,6 +787,13 @@ async function startServer() {
       unreadCount: computeUnreadCount(notifications, actor.username),
     });
     broadcast({ type: 'notifications:updated', payload: notifications });
+    gasMirror.enqueueMutation({
+      method: 'POST',
+      path: `/api/notifications/${encodeURIComponent(req.params.id)}/read`,
+      body: null,
+      username: actor.username,
+      label: `readNotification:${req.params.id}`,
+    });
     res.json({ success: true, notifications });
   });
 
@@ -625,6 +814,13 @@ async function startServer() {
       unreadCount: computeUnreadCount(notifications, actor.username),
     });
     broadcast({ type: 'notifications:updated', payload: notifications });
+    gasMirror.enqueueMutation({
+      method: 'DELETE',
+      path: `/api/notifications/${encodeURIComponent(targetId)}`,
+      body: null,
+      username: actor.username,
+      label: `deleteNotification:${targetId}`,
+    });
     res.json({ success: true, notifications });
   });
 
@@ -637,6 +833,13 @@ async function startServer() {
     const notifications = store.clearNotifications();
     pushService.syncUserUnreadState(actor.username, { cleared: true });
     broadcast({ type: 'notifications:updated', payload: notifications });
+    gasMirror.enqueueMutation({
+      method: 'DELETE',
+      path: '/api/notifications',
+      body: null,
+      username: actor.username,
+      label: 'clearNotifications',
+    });
     res.json({ success: true, notifications });
   });
 
@@ -854,7 +1057,7 @@ async function startServer() {
   });
 
   // CSV Price List Import
-  app.post('/api/products/import-csv', (req, res) => {
+  app.post('/api/products/import-csv', async (req, res) => {
     const actor = getActor(req);
     if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
       res.status(403).json({
@@ -875,7 +1078,16 @@ async function startServer() {
     broadcast({ type: 'products:updated', payload: snap.products });
     emitRealtimeNotification(result.notification, { excludeUsername: actor.username });
     queueServerAutoPush(['products'], actor.role);
-    res.json({
+    if (!useBundled && typeof csvText === 'string' && csvText.trim()) {
+      gasMirror.enqueueMutation({
+        method: 'POST',
+        path: '/api/products/import-csv',
+        body: { csvText },
+        username: actor.username,
+        label: `importCsv:${result.count}`,
+      });
+    }
+    await sendJsonWithOptionalGzip(req, res, {
       success: true,
       count: result.count,
       products: snap.products,
@@ -1678,7 +1890,14 @@ async function startServer() {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
-    void bootstrapServiceAccountSync();
+    setTimeout(() => {
+      void prewarmSyncGzipCache();
+    }, 25);
+    if (serviceAccountProvider.getPublicStatus().configured) {
+      void bootstrapServiceAccountSync();
+    } else if (gasMirror.isEnabled()) {
+      void gasMirror.pullNow(undefined, false);
+    }
   });
 
   if (serviceAccountProvider.getPublicStatus().configured) {
@@ -1689,6 +1908,14 @@ async function startServer() {
     setInterval(() => {
       void runServerSheetsPullCycle('System Auto-Sync', false);
     }, syncIntervalMs);
+  } else if (gasMirror.isEnabled()) {
+    const gasPollMs = Math.max(
+      8000,
+      Number(process.env.GAS_MIRROR_POLL_INTERVAL_MS) || 15000
+    );
+    setInterval(() => {
+      void gasMirror.pullNow(undefined, false);
+    }, gasPollMs);
   }
 }
 

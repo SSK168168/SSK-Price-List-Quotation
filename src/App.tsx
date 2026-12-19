@@ -78,9 +78,12 @@ import {
   mergeBackordersWithFallback,
 } from './services/backorderLocalFallback';
 import {
-  isGasBackendActive,
-  syncRemoteGasUrlFromWindowSearch,
-} from './services/gasBridge';
+  shouldUseGasTransport,
+  shouldUseOptimisticBackgroundSave,
+  waitForExpressBackendProbe,
+} from './services/backendRouter';
+import { syncRemoteGasUrlFromWindowSearch } from './services/gasBridge';
+import { clientMutationQueue } from './services/mutationQueue';
 import {
   getGoogleAccessToken,
   googleSignIn,
@@ -115,6 +118,7 @@ import {
 } from './services/supabaseRealtime';
 import { useLanguage } from './contexts/LanguageContext';
 import {
+  buildBackorderId,
   canAccessBackorders,
   canViewBackorderRecords,
   computeBackorderGrandTotal,
@@ -135,8 +139,12 @@ import {
 import {
   calculateQuotationTotals,
   createQuotationItemFromProduct,
+  detectCategoryCode,
   getNextQuoteNumber,
+  normalizeCashPercentColumn,
+  normalizeDiscountColumn,
   normalizePaymentTermValue,
+  normalizeRoleName,
   normalizeValidDaysValue,
   resolveSalesContactForUser,
   resolveSalesPhoneForUser,
@@ -350,6 +358,12 @@ export default function App({
   const knownHashesRef = useRef<SyncEntityHashes>(initialCache?.hashes ?? {});
   const quotationsRef = useRef<QuotationRecord[]>(quotations);
   quotationsRef.current = quotations;
+  const customersRef = useRef<Customer[]>(customers);
+  customersRef.current = customers;
+  const backordersRef = useRef<BackorderRecord[]>(backorders);
+  backordersRef.current = backorders;
+  const usersRef = useRef<UserAccount[]>(users);
+  usersRef.current = users;
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
   const notificationsInitializedRef = useRef(false);
   const notificationsRef = useRef<RealtimeNotification[]>(notifications);
@@ -777,10 +791,12 @@ export default function App({
     syncInFlightRef.current = true;
     setSyncing(true);
     try {
+      await waitForExpressBackendProbe();
+      const useGasTransport = shouldUseGasTransport();
       const snap = await fetchSyncSnapshot(
         currentUser.username,
-        true,
-        isGasBackendActive() ? knownHashesRef.current : undefined,
+        Boolean(waitForSheets),
+        useGasTransport ? knownHashesRef.current : undefined,
         waitForSheets
       );
       applyLatestSnapshot(snap);
@@ -799,11 +815,13 @@ export default function App({
           : quotationsRef.current;
 
       if (!isEditingQuotationRef.current && !snap.nextQuoteNumber) {
-        const nextNumRes = await fetchNextQuoteNumber(currentUser.username);
+        const computedNextNum = Array.isArray(snap.quotations)
+          ? getNextQuoteNumber(latestQuotations.map((q) => q.quoteNumber))
+          : (await fetchNextQuoteNumber(currentUser.username)).quoteNumber;
         setDraft((prev) => {
           const collides = latestQuotations.some((q) => q.quoteNumber === prev.quoteNumber);
           if ((prev.items.length === 0 && !prev.customerName) || collides) {
-            return { ...prev, quoteNumber: nextNumRes.quoteNumber };
+            return { ...prev, quoteNumber: computedNextNum };
           }
           return prev;
         });
@@ -816,7 +834,7 @@ export default function App({
 
       const activeToken = getGoogleAccessToken();
       if (
-        !isGasBackendActive() &&
+        !useGasTransport &&
         snap.sheetsConfig?.autoSyncEnabled &&
         (activeToken || snap.serviceAccount?.configured)
       ) {
@@ -843,7 +861,7 @@ export default function App({
           void runBrowserOAuthPull();
         }
       }
-      if (isGasBackendActive()) {
+      if (useGasTransport) {
         setWsConnected(true);
       }
     } catch (err) {
@@ -867,7 +885,7 @@ export default function App({
   }, [applyLatestSnapshot, resetToLoggedOutState, showAlert, handleGoogleError, t]);
 
   const refreshAfterMutationIfNoWs = useCallback(async () => {
-    if (!user || isGasBackendActive()) return;
+    if (!user || shouldUseGasTransport()) return;
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
       try {
         const snap = await fetchSyncSnapshot(user.username);
@@ -890,80 +908,85 @@ export default function App({
       return;
     }
 
-    if (isGasBackendActive()) {
-      let cancelled = false;
-      void syncData(false);
-
-      const pollGasOnce = async () => {
-        if (
-          cancelled ||
-          document.visibilityState !== 'visible' ||
-          gasPollInFlightRef.current ||
-          syncInFlightRef.current
-        ) {
-          return;
-        }
-        gasPollInFlightRef.current = true;
-        try {
-          const snap = await fetchSyncSnapshot(
-            userUsername,
-            false,
-            knownHashesRef.current
-          );
-          if (cancelled) return;
-          applyLatestSnapshot(snap);
-          setWsConnected(true);
-          if (!isEditingQuotationRef.current && !snap.nextQuoteNumber) {
-            const latestQuotes =
-              !snap.quotationsUnchanged && Array.isArray(snap.quotations)
-                ? snap.quotations
-                : quotationsRef.current;
-            const nextQ = getNextQuoteNumber(latestQuotes.map((q) => q.quoteNumber));
-            setDraft((prev) => {
-              const collides = latestQuotes.some((q) => q.quoteNumber === prev.quoteNumber);
-              return (prev.items.length === 0 && !prev.customerName) || collides
-                ? { ...prev, quoteNumber: nextQ }
-                : prev;
-            });
-          }
-          const activeRole = snap.currentUser?.role || userRole;
-          if (activeRole === 'Super Admin' && !snap.usersUnchanged && !Array.isArray(snap.users)) {
-            const usersRes = await fetchUsersRequest(userUsername);
-            if (!cancelled) setUsers(usersRes.users);
-          }
-        } catch (err) {
-          if (err instanceof ApiRequestError && err.status === 401 && !err.needsGoogleAuth && !cancelled) {
-            resetToLoggedOutState(
-              t('เซสชันหมดอายุหรือไม่พบสิทธิ์ผู้ใช้งาน', 'Session Expired or Account Unavailable'),
-              err.message || t('บัญชีผู้ใช้งานถูกระงับหรือลบออกจากระบบ', 'Account suspended or removed')
-            );
-          }
-          // keep last state on transient GAS poll error
-        } finally {
-          gasPollInFlightRef.current = false;
-        }
-      };
-
-      const handleVisibilityChange = () => {
-        if (document.visibilityState === 'visible') {
-          void pollGasOnce();
-        }
-      };
-
-      const timer = window.setInterval(pollGasOnce, 8000);
-      document.addEventListener('visibilitychange', handleVisibilityChange);
-      return () => {
-        cancelled = true;
-        gasPollInFlightRef.current = false;
-        window.clearInterval(timer);
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
-      };
-    }
-
     let cancelled = false;
+    let cleanupMode: (() => void) | null = null;
     let attempt = 0;
 
-    const connect = () => {
+    const startRealtimeTransport = async () => {
+      await waitForExpressBackendProbe();
+      if (cancelled) return;
+
+      if (shouldUseGasTransport()) {
+        void syncData(false);
+
+        const pollGasOnce = async () => {
+          if (
+            cancelled ||
+            document.visibilityState !== 'visible' ||
+            gasPollInFlightRef.current ||
+            syncInFlightRef.current ||
+            clientMutationQueue.hasPendingMutations()
+          ) {
+            return;
+          }
+          gasPollInFlightRef.current = true;
+          try {
+            const snap = await fetchSyncSnapshot(
+              userUsername,
+              false,
+              knownHashesRef.current
+            );
+            if (cancelled || clientMutationQueue.hasPendingMutations()) return;
+            applyLatestSnapshot(snap);
+            setWsConnected(true);
+            if (!isEditingQuotationRef.current && !snap.nextQuoteNumber) {
+              const latestQuotes =
+                !snap.quotationsUnchanged && Array.isArray(snap.quotations)
+                  ? snap.quotations
+                  : quotationsRef.current;
+              const nextQ = getNextQuoteNumber(latestQuotes.map((q) => q.quoteNumber));
+              setDraft((prev) => {
+                const collides = latestQuotes.some((q) => q.quoteNumber === prev.quoteNumber);
+                return (prev.items.length === 0 && !prev.customerName) || collides
+                  ? { ...prev, quoteNumber: nextQ }
+                  : prev;
+              });
+            }
+            const activeRole = snap.currentUser?.role || userRole;
+            if (activeRole === 'Super Admin' && !snap.usersUnchanged && !Array.isArray(snap.users)) {
+              const usersRes = await fetchUsersRequest(userUsername);
+              if (!cancelled) setUsers(usersRes.users);
+            }
+          } catch (err) {
+            if (err instanceof ApiRequestError && err.status === 401 && !err.needsGoogleAuth && !cancelled) {
+              resetToLoggedOutState(
+                t('เซสชันหมดอายุหรือไม่พบสิทธิ์ผู้ใช้งาน', 'Session Expired or Account Unavailable'),
+                err.message || t('บัญชีผู้ใช้งานถูกระงับหรือลบออกจากระบบ', 'Account suspended or removed')
+              );
+            }
+            // keep last state on transient GAS poll error
+          } finally {
+            gasPollInFlightRef.current = false;
+          }
+        };
+
+        const handleVisibilityChange = () => {
+          if (document.visibilityState === 'visible') {
+            void pollGasOnce();
+          }
+        };
+
+        const timer = window.setInterval(pollGasOnce, 8000);
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        cleanupMode = () => {
+          gasPollInFlightRef.current = false;
+          window.clearInterval(timer);
+          document.removeEventListener('visibilitychange', handleVisibilityChange);
+        };
+        return;
+      }
+
+      const connect = () => {
       if (cancelled) return;
       const latestUser = userRef.current;
       if (!latestUser) return;
@@ -1130,18 +1153,24 @@ export default function App({
       };
     };
 
-    void syncData(false);
-    connect();
+      void syncData(false);
+      connect();
+      cleanupMode = () => {
+        if (reconnectTimerRef.current !== null) {
+          clearTimeout(reconnectTimerRef.current);
+        }
+        if (wsRef.current) {
+          wsRef.current.close();
+          wsRef.current = null;
+        }
+      };
+    };
+
+    void startRealtimeTransport();
 
     return () => {
       cancelled = true;
-      if (reconnectTimerRef.current !== null) {
-        clearTimeout(reconnectTimerRef.current);
-      }
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
+      cleanupMode?.();
     };
   }, [userUsername, userRole, syncData, processIncomingNotifications, resetToLoggedOutState, applyLatestSnapshot, t]);
 
@@ -1229,7 +1258,10 @@ export default function App({
       if (refreshTimer !== null) return;
       refreshTimer = window.setTimeout(() => {
         refreshTimer = null;
-        if (document.visibilityState === 'visible') {
+        if (
+          document.visibilityState === 'visible' &&
+          !clientMutationQueue.hasPendingMutations()
+        ) {
           const nextHashes = { ...knownHashesRef.current };
           if (!category || category === 'product') nextHashes.products = undefined;
           if (!category || category === 'quotation') nextHashes.quotations = undefined;
@@ -1352,7 +1384,7 @@ export default function App({
   // when server Service Account or GAS is used, backend performs this automatically)
   useEffect(() => {
     if (
-      isGasBackendActive() ||
+      shouldUseGasTransport() ||
       !user ||
       !sheetsConfig?.autoSyncEnabled ||
       serviceAccountStatus.configured ||
@@ -1402,7 +1434,7 @@ export default function App({
       targets: Array<'products' | 'customers' | 'quotations' | 'backorders' | 'users'>
     ) => {
       if (
-        isGasBackendActive() ||
+        shouldUseGasTransport() ||
         !user ||
         !sheetsConfig?.autoSyncEnabled ||
         serviceAccountStatus.configured
@@ -1637,7 +1669,7 @@ export default function App({
     try {
       const res = await pullFromGoogleSheetsRequest(user.username, token, true);
       setSheetsConfig(res.sheetsConfig);
-      if (res.changed || isGasBackendActive()) {
+      if (res.changed || shouldUseGasTransport()) {
         const snap = await fetchSyncSnapshot(user.username, true);
         applyLatestSnapshot(snap);
       }
@@ -1735,7 +1767,7 @@ export default function App({
           setProducts(res.products);
           knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
           applyMutationMeta(res);
-          await autoPushToSheets(['products']);
+          void autoPushToSheets(['products']);
           showAlert(
             t('นำเข้าสำเร็จ', 'Import Complete'),
             t(
@@ -1768,7 +1800,7 @@ export default function App({
           setProducts(res.products);
           knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
           applyMutationMeta(res);
-          await autoPushToSheets(['products']);
+          void autoPushToSheets(['products']);
           showAlert(
             t('นำเข้าสำเร็จ', 'Import Complete'),
             t(
@@ -1944,6 +1976,66 @@ export default function App({
 
   const handleCreateProduct = async (data: Partial<Product>) => {
     if (!user) return;
+    const trimmedName = String(data.name || '').trim();
+    if (!trimmedName) {
+      showAlert(t('ข้อผิดพลาด', 'Error'), t('กรุณาระบุชื่อสินค้า', 'Product name is required'), 'error');
+      return;
+    }
+
+    if (shouldUseOptimisticBackgroundSave()) {
+      const code = String(data.code || '').trim() || '-';
+      const optimisticId = `prod-opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const optimisticProduct: Product = {
+        id: optimisticId,
+        code,
+        name: trimmedName,
+        pkg: String(data.pkg || '-').trim() || '-',
+        unit: String(data.unit || 'ชิ้น').trim() || 'ชิ้น',
+        price: Math.max(0, Math.round((Number(data.price) || 0) * 100) / 100),
+        discount: normalizeDiscountColumn(data.discount),
+        cashPercent: normalizeCashPercentColumn(data.cashPercent),
+        note: String(data.note || '-').trim() || '-',
+        category: detectCategoryCode(code, trimmedName, String(data.category || '')),
+        updatedAt: new Date().toISOString(),
+      };
+      setProducts((prev) => [...prev, optimisticProduct]);
+      knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+      void syncProductRowToSupabase(optimisticProduct, user.name || user.username);
+      emitInstantAlert({
+        category: 'product',
+        actionType: 'create',
+        productId: optimisticId,
+        code: optimisticProduct.code,
+        name: optimisticProduct.name,
+        title: 'เพิ่มสินค้าใหม่',
+        message: [optimisticProduct.code, optimisticProduct.name].filter(Boolean).join(' - '),
+      });
+      showAlert(t('บันทึกสำเร็จ', 'Saved'), t('เพิ่มรายการสินค้าเรียบร้อยแล้ว', 'Product added successfully'), 'success');
+
+      void clientMutationQueue.enqueue({
+        label: `create-product:${optimisticProduct.name}`,
+        execute: () => createProductRequest(data, user.username),
+        onSuccess: (res) => {
+          setProducts((prev) =>
+            prev.map((p) => (p.id === optimisticId ? res.product : p))
+          );
+          applyMutationMeta(res);
+          void syncProductRowToSupabase(res.product, user.name || user.username);
+          void autoPushToSheets(['products']);
+        },
+        onError: (err) => {
+          setProducts((prev) => prev.filter((p) => p.id !== optimisticId));
+          knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+          showAlert(
+            t('ซิงค์สินค้าไม่สำเร็จ', 'Product Sync Failed'),
+            err instanceof Error ? err.message : t('ไม่สามารถเพิ่มสินค้าได้ ระบบได้ย้อนกลับรายการแล้ว', 'Failed to create product; reverted.'),
+            'error'
+          );
+        },
+      });
+      return;
+    }
+
     try {
       const res = await createProductRequest(data, user.username);
       setProducts((prev) => [...prev, res.product]);
@@ -1959,8 +2051,8 @@ export default function App({
         title: 'เพิ่มสินค้าใหม่',
         message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
       });
-      await autoPushToSheets(['products']);
-      await refreshAfterMutationIfNoWs();
+      void autoPushToSheets(['products']);
+      void refreshAfterMutationIfNoWs();
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('เพิ่มรายการสินค้าเรียบร้อยแล้ว', 'Product added successfully'), 'success');
     } catch (err) {
       showAlert(
@@ -1973,6 +2065,74 @@ export default function App({
 
   const handleUpdateProduct = async (id: string, data: Partial<Product>) => {
     if (!user) return;
+    if (shouldUseOptimisticBackgroundSave()) {
+      const previousProduct = products.find((p) => p.id === id);
+      if (!previousProduct) {
+        showAlert(t('ข้อผิดพลาด', 'Error'), t('ไม่พบรายการสินค้า', 'Product not found'), 'error');
+        return;
+      }
+      const nextCode = data.code !== undefined ? String(data.code).trim() || '-' : previousProduct.code;
+      const nextName = data.name !== undefined ? String(data.name).trim() || previousProduct.name : previousProduct.name;
+      const optimisticProduct: Product = {
+        ...previousProduct,
+        code: nextCode,
+        name: nextName,
+        pkg: data.pkg !== undefined ? String(data.pkg).trim() || '-' : previousProduct.pkg,
+        unit: data.unit !== undefined ? String(data.unit).trim() || 'ชิ้น' : previousProduct.unit,
+        price:
+          data.price !== undefined
+            ? Math.max(0, Math.round((Number(data.price) || 0) * 100) / 100)
+            : previousProduct.price,
+        discount: data.discount !== undefined ? normalizeDiscountColumn(data.discount) : previousProduct.discount,
+        cashPercent:
+          data.cashPercent !== undefined ? normalizeCashPercentColumn(data.cashPercent) : previousProduct.cashPercent,
+        note: data.note !== undefined ? String(data.note).trim() || '-' : previousProduct.note,
+        category: detectCategoryCode(
+          nextCode,
+          nextName,
+          data.category !== undefined ? String(data.category) : previousProduct.category
+        ),
+        updatedAt: new Date().toISOString(),
+      };
+
+      setProducts((prev) => prev.map((p) => (p.id === id ? optimisticProduct : p)));
+      knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+      void syncProductRowToSupabase(optimisticProduct, user.name || user.username);
+      emitInstantAlert({
+        category: 'product',
+        actionType: 'update',
+        productId: optimisticProduct.id,
+        code: optimisticProduct.code,
+        name: optimisticProduct.name,
+        title: 'อัปเดตรายการสินค้า',
+        message: [optimisticProduct.code, optimisticProduct.name].filter(Boolean).join(' - '),
+      });
+      showAlert(t('บันทึกสำเร็จ', 'Saved'), t('แก้ไขรายการสินค้าเรียบร้อยแล้ว', 'Product updated successfully'), 'success');
+
+      void clientMutationQueue.enqueue({
+        label: `update-product:${id}`,
+        execute: () => updateProductRequest(id, { ...data, code: optimisticProduct.code }, user.username),
+        onSuccess: (res) => {
+          setProducts((prev) =>
+            prev.map((p) => (p.id === id || p.id === res.product.id ? res.product : p))
+          );
+          applyMutationMeta(res);
+          void syncProductRowToSupabase(res.product, user.name || user.username);
+          void autoPushToSheets(['products']);
+        },
+        onError: (err) => {
+          setProducts((prev) => prev.map((p) => (p.id === id ? previousProduct : p)));
+          knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+          showAlert(
+            t('ซิงค์สินค้าไม่สำเร็จ', 'Product Update Failed'),
+            err instanceof Error ? err.message : t('ไม่สามารถแก้ไขสินค้าได้ ระบบได้คืนค่าเดิมแล้ว', 'Failed to update product; reverted.'),
+            'error'
+          );
+        },
+      });
+      return;
+    }
+
     try {
       const res = await updateProductRequest(id, data, user.username);
       setProducts((prev) => prev.map((p) => (p.id === id ? res.product : p)));
@@ -1988,8 +2148,8 @@ export default function App({
         title: 'อัปเดตรายการสินค้า',
         message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
       });
-      await autoPushToSheets(['products']);
-      await refreshAfterMutationIfNoWs();
+      void autoPushToSheets(['products']);
+      void refreshAfterMutationIfNoWs();
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('แก้ไขรายการสินค้าเรียบร้อยแล้ว', 'Product updated successfully'), 'success');
     } catch (err) {
       showAlert(
@@ -2009,6 +2169,42 @@ export default function App({
         `Delete product "${product.name}" (${product.code})?`
       ),
       async () => {
+        if (shouldUseOptimisticBackgroundSave()) {
+          const prevProductsSnapshot = [...products];
+          setProducts((prev) => prev.filter((p) => p.id !== product.id));
+          knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+          void deleteProductRowFromSupabase(product.id);
+          emitInstantAlert({
+            category: 'product',
+            actionType: 'delete',
+            productId: product.id,
+            code: product.code,
+            name: product.name,
+            title: 'ลบรายการสินค้า',
+            message: [product.code, product.name].filter(Boolean).join(' - '),
+          });
+          showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบรายการสินค้าเรียบร้อยแล้ว', 'Product deleted successfully'), 'success');
+
+          void clientMutationQueue.enqueue({
+            label: `delete-product:${product.id}`,
+            execute: () => deleteProductRequest(product.id, user.username),
+            onSuccess: (res) => {
+              applyMutationMeta(res);
+              void autoPushToSheets(['products']);
+            },
+            onError: (err) => {
+              setProducts(prevProductsSnapshot);
+              knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+              showAlert(
+                t('ลบสินค้าไม่สำเร็จ', 'Delete Failed'),
+                err instanceof Error ? err.message : t('ไม่สามารถลบสินค้าได้ ระบบได้คืนค่ารายการแล้ว', 'Failed to delete product; restored.'),
+                'error'
+              );
+            },
+          });
+          return;
+        }
+
         try {
           const res = await deleteProductRequest(product.id, user.username);
           setProducts((prev) => prev.filter((p) => p.id !== product.id));
@@ -2024,8 +2220,8 @@ export default function App({
             title: 'ลบรายการสินค้า',
             message: [product.code, product.name].filter(Boolean).join(' - '),
           });
-          await autoPushToSheets(['products']);
-          await refreshAfterMutationIfNoWs();
+          void autoPushToSheets(['products']);
+          void refreshAfterMutationIfNoWs();
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบรายการสินค้าเรียบร้อยแล้ว', 'Product deleted successfully'), 'success');
         } catch (err) {
           showAlert(
@@ -2042,6 +2238,58 @@ export default function App({
     data: Partial<Product>
   ): Promise<Product | null> => {
     if (!user) return null;
+    const trimmedName = String(data.name || '').trim();
+    if (!trimmedName) return null;
+
+    if (shouldUseOptimisticBackgroundSave()) {
+      const code = String(data.code || '').trim() || '-';
+      const optimisticId = `prod-opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const optimisticProduct: Product = {
+        id: optimisticId,
+        code,
+        name: trimmedName,
+        pkg: String(data.pkg || '-').trim() || '-',
+        unit: String(data.unit || 'ชิ้น').trim() || 'ชิ้น',
+        price: Math.max(0, Math.round((Number(data.price) || 0) * 100) / 100),
+        discount: normalizeDiscountColumn(data.discount),
+        cashPercent: normalizeCashPercentColumn(data.cashPercent),
+        note: String(data.note || '-').trim() || '-',
+        category: detectCategoryCode(code, trimmedName, String(data.category || '')),
+        updatedAt: new Date().toISOString(),
+      };
+      setProducts((prev) => [...prev, optimisticProduct]);
+      knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+      void syncProductRowToSupabase(optimisticProduct, user.name || user.username);
+      emitInstantAlert({
+        category: 'product',
+        actionType: 'create',
+        productId: optimisticId,
+        code: optimisticProduct.code,
+        name: optimisticProduct.name,
+        title: 'เพิ่มสินค้าใหม่',
+        message: [optimisticProduct.code, optimisticProduct.name].filter(Boolean).join(' - '),
+      });
+
+      void clientMutationQueue.enqueue({
+        label: `create-custom-product:${optimisticProduct.name}`,
+        execute: () => createProductRequest(data, user.username),
+        onSuccess: (res) => {
+          setProducts((prev) =>
+            prev.map((p) => (p.id === optimisticId ? res.product : p))
+          );
+          applyMutationMeta(res);
+          void syncProductRowToSupabase(res.product, user.name || user.username);
+          void autoPushToSheets(['products']);
+        },
+        onError: () => {
+          setProducts((prev) => prev.filter((p) => p.id !== optimisticId));
+          knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+        },
+      });
+
+      return optimisticProduct;
+    }
+
     try {
       const res = await createProductRequest(data, user.username);
       setProducts((prev) => [...prev, res.product]);
@@ -2057,8 +2305,8 @@ export default function App({
         title: 'เพิ่มสินค้าใหม่',
         message: [res.product.code, res.product.name].filter(Boolean).join(' - '),
       });
-      await autoPushToSheets(['products']);
-      await refreshAfterMutationIfNoWs();
+      void autoPushToSheets(['products']);
+      void refreshAfterMutationIfNoWs();
       return res.product;
     } catch {
       return null;
@@ -2068,6 +2316,202 @@ export default function App({
   const handleSaveQuotation = async () => {
     if (!user) return;
     const totals = calculateQuotationTotals(draft.items, draft.includeVat);
+
+    if (shouldUseOptimisticBackgroundSave()) {
+      const quoteNumber = String(draft.quoteNumber || '').trim();
+      const customerName = String(draft.customerName || '').trim();
+      if (!quoteNumber) {
+        showAlert(t('ข้อผิดพลาด', 'Error'), t('กรุณาระบุเลขที่ใบเสนอราคา', 'Quotation number is required'), 'error');
+        return;
+      }
+      if (!customerName) {
+        showAlert(t('ข้อผิดพลาด', 'Error'), t('กรุณาระบุชื่อลูกค้า', 'Customer name is required'), 'error');
+        return;
+      }
+      if (!Array.isArray(draft.items) || draft.items.length === 0) {
+        showAlert(t('ข้อผิดพลาด', 'Error'), t('กรุณาเลือกรายการสินค้าอย่างน้อย 1 รายการ', 'Please add at least 1 product item'), 'error');
+        return;
+      }
+
+      const prevQuotationsSnapshot = quotationsRef.current;
+      const prevCustomersSnapshot = customersRef.current;
+      const prevDraftSnapshot: QuotationDraft = { ...draft, items: [...draft.items] };
+      const wasEditing = isEditingQuotation;
+
+      if (!wasEditing && prevQuotationsSnapshot.some((q) => q.quoteNumber === quoteNumber)) {
+        const nextNum = getNextQuoteNumber(prevQuotationsSnapshot.map((q) => q.quoteNumber));
+        setDraft((prev) => ({ ...prev, quoteNumber: nextNum }));
+        showAlert(
+          t('อัปเดตเลขที่ใบเสนอราคา', 'Quotation Number Updated'),
+          t(
+            `เลขที่ใบเสนอราคา ${quoteNumber} ถูกใช้งานแล้ว กรุณาใช้เลขที่ใหม่ ${nextNum}`,
+            `Quotation ${quoteNumber} already exists. Updated to ${nextNum}.`
+          ),
+          'warning'
+        );
+        return;
+      }
+
+      const existingQuote = prevQuotationsSnapshot.find((q) => q.quoteNumber === quoteNumber);
+      const existingCustomer = prevCustomersSnapshot.find(
+        (c) =>
+          (draft.customerId && c.code.toLowerCase() === draft.customerId.trim().toLowerCase()) ||
+          c.name.toLowerCase() === customerName.toLowerCase()
+      );
+      const resolvedCustomerCode =
+        String(draft.customerId || '').trim() ||
+        existingCustomer?.code ||
+        `CUST-${String(prevCustomersSnapshot.length + 1).padStart(3, '0')}`;
+      const nowIso = new Date().toISOString();
+      const optimisticRecord: QuotationRecord = {
+        quoteNumber,
+        date: String(draft.date || '').trim(),
+        customerId: resolvedCustomerCode,
+        customerName,
+        customerAddress: String(draft.customerAddress || '').trim(),
+        customerTaxId: String(draft.customerTaxId || '').trim(),
+        customerContact: String(draft.customerContact || '').trim(),
+        customerShipping: String(draft.customerShipping || '').trim(),
+        validDays: normalizeValidDaysValue(draft.validDays || '30'),
+        paymentTerm: normalizePaymentTermValue(draft.paymentTerm || '30'),
+        salesContact: existingQuote
+          ? existingQuote.salesContact || draft.salesContact
+          : draft.salesContact || resolveSalesContactForUser(user),
+        salesPhone: existingQuote
+          ? existingQuote.salesPhone || draft.salesPhone
+          : draft.salesPhone || resolveSalesPhoneForUser(user),
+        note: String(draft.note || '').trim(),
+        includeVat: Boolean(draft.includeVat),
+        grandTotal: Math.round(totals.grandTotal * 100) / 100,
+        items: draft.items.map((item) => ({ ...item })),
+        updatedBy: user.username,
+        updatedAt: nowIso,
+      };
+
+      const optimisticQuotations = upsertQuotationList(prevQuotationsSnapshot, optimisticRecord);
+      setQuotations(optimisticQuotations);
+
+      if (!existingCustomer) {
+        const optimisticCustomer: Customer = {
+          id: `cust-opt-${Date.now()}`,
+          code: resolvedCustomerCode,
+          name: customerName,
+          address: optimisticRecord.customerAddress,
+          taxId: optimisticRecord.customerTaxId,
+          phone: optimisticRecord.customerContact,
+          shipping: optimisticRecord.customerShipping,
+          paymentTerm: optimisticRecord.paymentTerm,
+          updatedAt: nowIso,
+        };
+        setCustomers((prev) => [...prev, optimisticCustomer]);
+      } else {
+        setCustomers((prev) =>
+          prev.map((c) =>
+            c.id === existingCustomer.id
+              ? {
+                  ...c,
+                  address: optimisticRecord.customerAddress || c.address,
+                  taxId: optimisticRecord.customerTaxId || c.taxId,
+                  phone: optimisticRecord.customerContact || c.phone,
+                  shipping: optimisticRecord.customerShipping || c.shipping,
+                  paymentTerm: optimisticRecord.paymentTerm || c.paymentTerm,
+                  updatedAt: nowIso,
+                }
+              : c
+          )
+        );
+      }
+
+      knownHashesRef.current = {
+        ...knownHashesRef.current,
+        quotations: undefined,
+        customers: undefined,
+      };
+      emitInstantAlert({
+        category: 'quotation',
+        actionType: wasEditing ? 'update' : 'create',
+        targetId: optimisticRecord.quoteNumber,
+        title: wasEditing ? 'แก้ไขใบเสนอราคา' : 'สร้างใบเสนอราคาใหม่',
+        message: [optimisticRecord.quoteNumber, optimisticRecord.customerName].filter(Boolean).join(' - '),
+      });
+
+      if (wasEditing) {
+        showAlert(
+          t('บันทึกการแก้ไขสำเร็จ', 'Changes Saved'),
+          t(
+            `บันทึกการแก้ไขใบเสนอราคาเลขที่ ${quoteNumber} เรียบร้อยแล้ว`,
+            `Updated quotation ${quoteNumber} successfully.`
+          ),
+          'success'
+        );
+      } else {
+        const nextNum = getNextQuoteNumber(optimisticQuotations.map((q) => q.quoteNumber));
+        setDraft(
+          createBlankDraft(
+            nextNum,
+            lang,
+            resolveSalesContactForUser(user),
+            resolveSalesPhoneForUser(user)
+          )
+        );
+        showAlert(
+          t('บันทึกสำเร็จ', 'Saved'),
+          t(
+            `บันทึกใบเสนอราคาเลขที่ ${optimisticRecord.quoteNumber} เรียบร้อยแล้ว และเตรียมเลขที่ใหม่ให้แล้ว`,
+            `Saved quotation ${optimisticRecord.quoteNumber} and prepared the next number.`
+          ),
+          'success'
+        );
+      }
+
+      void clientMutationQueue.enqueue({
+        label: `save-quotation:${quoteNumber}`,
+        execute: () =>
+          saveQuotationRequest(
+            {
+              ...prevDraftSnapshot,
+              grandTotal: totals.grandTotal,
+            },
+            user.username,
+            !wasEditing
+          ),
+        onSuccess: (res) => {
+          const serverQuotations = Array.isArray(res.quotations)
+            ? res.quotations
+            : upsertQuotationList(quotationsRef.current, res.quotation);
+          setQuotations(serverQuotations);
+          if (Array.isArray(res.customers)) {
+            setCustomers(res.customers);
+          }
+          applyMutationMeta(res);
+          void autoPushToSheets(['quotations', 'customers']);
+        },
+        onError: (err) => {
+          setQuotations(prevQuotationsSnapshot);
+          setCustomers(prevCustomersSnapshot);
+          knownHashesRef.current = {
+            ...knownHashesRef.current,
+            quotations: undefined,
+            customers: undefined,
+          };
+          if (err instanceof ApiRequestError && err.conflict && err.nextQuoteNumber) {
+            setIsEditingQuotation(wasEditing);
+            setDraft({ ...prevDraftSnapshot, quoteNumber: err.nextQuoteNumber });
+            showAlert(t('อัปเดตเลขที่ใบเสนอราคา', 'Quotation Number Updated'), err.message, 'warning');
+            return;
+          }
+          setIsEditingQuotation(wasEditing);
+          setDraft(prevDraftSnapshot);
+          showAlert(
+            t('ซิงค์ใบเสนอราคาไม่สำเร็จ', 'Quotation Sync Failed'),
+            err instanceof Error ? err.message : t('ไม่สามารถบันทึกใบเสนอราคาได้ ระบบได้คืนค่าเดิมแล้ว', 'Failed to save quotation; reverted.'),
+            'error'
+          );
+        },
+      });
+      return;
+    }
+
     try {
       const res = await saveQuotationRequest(
         {
@@ -2092,8 +2536,8 @@ export default function App({
         title: isEditingQuotation ? 'แก้ไขใบเสนอราคา' : 'สร้างใบเสนอราคาใหม่',
         message: [res.quotation.quoteNumber, res.quotation.customerName].filter(Boolean).join(' - '),
       });
-      await autoPushToSheets(['quotations', 'customers']);
-      await refreshAfterMutationIfNoWs();
+      void autoPushToSheets(['quotations', 'customers']);
+      void refreshAfterMutationIfNoWs();
       if (isEditingQuotation) {
         showAlert(
           t('บันทึกการแก้ไขสำเร็จ', 'Changes Saved'),
@@ -2280,6 +2724,78 @@ export default function App({
       t('ลบประวัติใบเสนอราคา', 'Delete Quotation'),
       t(`ต้องการลบประวัติใบเสนอราคาเลขที่ ${record.quoteNumber} ใช่หรือไม่?`, `Delete quotation ${record.quoteNumber} from history?`),
       async () => {
+        if (shouldUseOptimisticBackgroundSave()) {
+          const prevQuotationsSnapshot = quotationsRef.current;
+          const remaining = prevQuotationsSnapshot.filter((q) => q.quoteNumber !== record.quoteNumber);
+          setQuotations(remaining);
+          knownHashesRef.current = { ...knownHashesRef.current, quotations: undefined };
+          emitInstantAlert({
+            category: 'quotation',
+            actionType: 'delete',
+            targetId: record.quoteNumber,
+            title: 'ลบใบเสนอราคา',
+            message: [record.quoteNumber, record.customerName].filter(Boolean).join(' - '),
+          });
+          if (isEditingQuotation && draft.quoteNumber === record.quoteNumber) {
+            setIsEditingQuotation(false);
+            setDraft(
+              createBlankDraft(
+                getNextQuoteNumber(remaining.map((q) => q.quoteNumber)),
+                lang,
+                resolveSalesContactForUser(user),
+                resolveSalesPhoneForUser(user)
+              )
+            );
+          }
+          showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบประวัติใบเสนอราคาเรียบร้อยแล้ว', 'Quotation record deleted'), 'success');
+
+          void clientMutationQueue.enqueue({
+            label: `delete-quotation:${record.quoteNumber}`,
+            execute: () => deleteQuotationRequest(record.quoteNumber, user.username),
+            onSuccess: (res) => {
+              if (Array.isArray(res.quotations)) {
+                setQuotations(res.quotations);
+              }
+              applyMutationMeta(res);
+              void autoPushToSheets(['quotations']);
+            },
+            onError: (err) => {
+              setQuotations(prevQuotationsSnapshot);
+              knownHashesRef.current = { ...knownHashesRef.current, quotations: undefined };
+              showAlert(
+                t('ลบใบเสนอราคาไม่สำเร็จ', 'Delete Failed'),
+                err instanceof Error ? err.message : t('ไม่สามารถลบใบเสนอราคาได้ ระบบได้คืนค่ารายการแล้ว', 'Failed to delete quotation; restored.'),
+                'error'
+              );
+            },
+          });
+
+          pushUndoToast({
+            message: t(`ลบใบเสนอราคา ${record.quoteNumber} แล้ว`, `Deleted quotation ${record.quoteNumber}`),
+            durationMs: 7000,
+            onUndo: async () => {
+              const beforeRestore = quotationsRef.current;
+              setQuotations(upsertQuotationList(beforeRestore, record));
+              void clientMutationQueue.enqueue({
+                label: `restore-quotation:${record.quoteNumber}`,
+                execute: () => saveQuotationRequest({ ...record }, user.username, true),
+                onSuccess: (restored) => {
+                  const nextList = Array.isArray(restored.quotations)
+                    ? restored.quotations
+                    : upsertQuotationList(quotationsRef.current, restored.quotation);
+                  setQuotations(nextList);
+                  applyMutationMeta(restored);
+                  void autoPushToSheets(['quotations']);
+                },
+                onError: () => {
+                  setQuotations(beforeRestore);
+                },
+              });
+            },
+          });
+          return;
+        }
+
         try {
           const res = await deleteQuotationRequest(record.quoteNumber, user.username);
           if (Array.isArray(res.quotations)) {
@@ -2295,8 +2811,8 @@ export default function App({
             title: 'ลบใบเสนอราคา',
             message: [record.quoteNumber, record.customerName].filter(Boolean).join(' - '),
           });
-          await autoPushToSheets(['quotations']);
-          await refreshAfterMutationIfNoWs();
+          void autoPushToSheets(['quotations']);
+          void refreshAfterMutationIfNoWs();
           if (isEditingQuotation && draft.quoteNumber === record.quoteNumber) {
             setIsEditingQuotation(false);
             setDraft(
@@ -2328,8 +2844,8 @@ export default function App({
                 : upsertQuotationList(quotationsRef.current, restored.quotation);
               setQuotations(nextList);
               applyMutationMeta(restored);
-              await autoPushToSheets(['quotations']);
-              await refreshAfterMutationIfNoWs();
+              void autoPushToSheets(['quotations']);
+              void refreshAfterMutationIfNoWs();
             },
           });
         } catch (err) {
@@ -2345,6 +2861,85 @@ export default function App({
 
   const handleSaveCustomer = async (customer: Partial<Customer>) => {
     if (!user) return;
+    if (shouldUseOptimisticBackgroundSave()) {
+      const rawCode = String(customer.code || '').trim();
+      const rawName = String(customer.name || '').trim();
+      if (!rawName && !rawCode) {
+        showAlert(t('ข้อผิดพลาด', 'Error'), t('กรุณาระบุชื่อลูกค้า', 'Customer name is required'), 'error');
+        return;
+      }
+      const prevCustomersSnapshot = customersRef.current;
+      const existingCustomer = prevCustomersSnapshot.find(
+        (c) =>
+          (customer.id && c.id === customer.id) ||
+          (rawCode && c.code.toLowerCase() === rawCode.toLowerCase()) ||
+          (rawName && c.name.toLowerCase() === rawName.toLowerCase())
+      );
+      const generatedCode =
+        rawCode ||
+        existingCustomer?.code ||
+        `CUST-${String(prevCustomersSnapshot.length + 1).padStart(3, '0')}`;
+      const optimisticId = existingCustomer?.id || `cust-opt-${Date.now()}`;
+      const optimisticCustomer: Customer = {
+        id: optimisticId,
+        code: generatedCode,
+        name: rawName || existingCustomer?.name || generatedCode,
+        address: customer.address !== undefined ? String(customer.address || '').trim() : existingCustomer?.address || '',
+        taxId: customer.taxId !== undefined ? String(customer.taxId || '').trim() : existingCustomer?.taxId || '',
+        phone: customer.phone !== undefined ? String(customer.phone || '').trim() : existingCustomer?.phone || '',
+        shipping: customer.shipping !== undefined ? String(customer.shipping || '').trim() : existingCustomer?.shipping || '',
+        paymentTerm: normalizePaymentTermValue(
+          customer.paymentTerm !== undefined && String(customer.paymentTerm).trim() !== ''
+            ? customer.paymentTerm
+            : existingCustomer?.paymentTerm || '30'
+        ),
+        updatedAt: new Date().toISOString(),
+      };
+
+      setCustomers((prev) =>
+        existingCustomer
+          ? prev.map((c) => (c.id === existingCustomer.id ? optimisticCustomer : c))
+          : [...prev, optimisticCustomer]
+      );
+      knownHashesRef.current = { ...knownHashesRef.current, customers: undefined };
+      emitInstantAlert({
+        category: 'customer',
+        actionType: customer.id ? 'update' : 'create',
+        targetId: optimisticCustomer.id || optimisticCustomer.code,
+        title: customer.id ? 'อัปเดตข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่',
+        message: [optimisticCustomer.code, optimisticCustomer.name].filter(Boolean).join(' - '),
+      });
+      showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer saved successfully'), 'success');
+
+      void clientMutationQueue.enqueue({
+        label: `upsert-customer:${optimisticCustomer.name}`,
+        execute: () => upsertCustomerRequest(customer, user.username),
+        onSuccess: (res) => {
+          if (Array.isArray(res.customers)) {
+            setCustomers(res.customers);
+          } else if (res.customer) {
+            setCustomers((prev) =>
+              prev.map((c) =>
+                c.id === optimisticId || c.id === res.customer.id ? res.customer : c
+              )
+            );
+          }
+          applyMutationMeta(res);
+          void autoPushToSheets(['customers']);
+        },
+        onError: (err) => {
+          setCustomers(prevCustomersSnapshot);
+          knownHashesRef.current = { ...knownHashesRef.current, customers: undefined };
+          showAlert(
+            t('ซิงค์ลูกค้าไม่สำเร็จ', 'Customer Sync Failed'),
+            err instanceof Error ? err.message : t('ไม่สามารถบันทึกข้อมูลลูกค้าได้ ระบบได้คืนค่าเดิมแล้ว', 'Failed to save customer; reverted.'),
+            'error'
+          );
+        },
+      });
+      return;
+    }
+
     try {
       const res = await upsertCustomerRequest(customer, user.username);
       if (Array.isArray(res.customers)) {
@@ -2365,8 +2960,8 @@ export default function App({
         title: customer.id ? 'อัปเดตข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่',
         message: [customer.code || res.customer?.code, customer.name || res.customer?.name].filter(Boolean).join(' - '),
       });
-      await autoPushToSheets(['customers']);
-      await refreshAfterMutationIfNoWs();
+      void autoPushToSheets(['customers']);
+      void refreshAfterMutationIfNoWs();
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer saved successfully'), 'success');
     } catch (err) {
       showAlert(
@@ -2383,6 +2978,82 @@ export default function App({
       t('ลบข้อมูลลูกค้า', 'Delete Customer'),
       t(`ต้องการลบลูกค้า "${customer.name}" (${customer.code}) ใช่หรือไม่?`, `Delete customer "${customer.name}" (${customer.code})?`),
       async () => {
+        if (shouldUseOptimisticBackgroundSave()) {
+          const prevCustomersSnapshot = customersRef.current;
+          setCustomers((prev) => prev.filter((c) => c.id !== customer.id));
+          knownHashesRef.current = { ...knownHashesRef.current, customers: undefined };
+          emitInstantAlert({
+            category: 'customer',
+            actionType: 'delete',
+            targetId: customer.id,
+            title: 'ลบข้อมูลลูกค้า',
+            message: [customer.code, customer.name].filter(Boolean).join(' - '),
+          });
+          showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer deleted successfully'), 'success');
+
+          void clientMutationQueue.enqueue({
+            label: `delete-customer:${customer.id}`,
+            execute: () => deleteCustomerRequest(customer.id, user.username),
+            onSuccess: (res) => {
+              if (Array.isArray(res.customers)) {
+                setCustomers(res.customers);
+              }
+              applyMutationMeta(res);
+              void autoPushToSheets(['customers']);
+            },
+            onError: (err) => {
+              setCustomers(prevCustomersSnapshot);
+              knownHashesRef.current = { ...knownHashesRef.current, customers: undefined };
+              showAlert(
+                t('ลบลูกค้าไม่สำเร็จ', 'Delete Failed'),
+                err instanceof Error ? err.message : t('ไม่สามารถลบลูกค้าได้ ระบบได้คืนค่ารายการแล้ว', 'Failed to delete customer; restored.'),
+                'error'
+              );
+            },
+          });
+
+          pushUndoToast({
+            message: t(`ลบลูกค้า "${customer.name}" แล้ว`, `Deleted customer "${customer.name}"`),
+            durationMs: 7000,
+            onUndo: async () => {
+              const beforeRestore = customersRef.current;
+              setCustomers((prev) => [...prev.filter((c) => c.id !== customer.id), customer]);
+              void clientMutationQueue.enqueue({
+                label: `restore-customer:${customer.code}`,
+                execute: () =>
+                  upsertCustomerRequest(
+                    {
+                      id: customer.id,
+                      code: customer.code,
+                      name: customer.name,
+                      address: customer.address,
+                      taxId: customer.taxId,
+                      phone: customer.phone,
+                      shipping: customer.shipping,
+                      paymentTerm: customer.paymentTerm,
+                    },
+                    user.username
+                  ),
+                onSuccess: (restored) => {
+                  if (Array.isArray(restored.customers)) {
+                    setCustomers(restored.customers);
+                  } else if (restored.customer) {
+                    setCustomers((prev) =>
+                      prev.map((c) => (c.id === customer.id ? restored.customer : c))
+                    );
+                  }
+                  applyMutationMeta(restored);
+                  void autoPushToSheets(['customers']);
+                },
+                onError: () => {
+                  setCustomers(beforeRestore);
+                },
+              });
+            },
+          });
+          return;
+        }
+
         try {
           const res = await deleteCustomerRequest(customer.id, user.username);
           if (Array.isArray(res.customers)) {
@@ -2398,8 +3069,8 @@ export default function App({
             title: 'ลบข้อมูลลูกค้า',
             message: [customer.code, customer.name].filter(Boolean).join(' - '),
           });
-          await autoPushToSheets(['customers']);
-          await refreshAfterMutationIfNoWs();
+          void autoPushToSheets(['customers']);
+          void refreshAfterMutationIfNoWs();
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer deleted successfully'), 'success');
           pushUndoToast({
             message: t(`ลบลูกค้า "${customer.name}" แล้ว`, `Deleted customer "${customer.name}"`),
@@ -2424,8 +3095,8 @@ export default function App({
                 setCustomers((prev) => [...prev, restored.customer]);
               }
               applyMutationMeta(restored);
-              await autoPushToSheets(['customers']);
-              await refreshAfterMutationIfNoWs();
+              void autoPushToSheets(['customers']);
+              void refreshAfterMutationIfNoWs();
             },
           });
         } catch (err) {
@@ -2464,6 +3135,129 @@ export default function App({
   const handleSaveBackorder = async () => {
     if (!user || !canAccessBackorders(user.role)) return;
     const grandTotal = computeBackorderGrandTotal(backorderDraft.items);
+
+    if (shouldUseOptimisticBackgroundSave()) {
+      const customerName = String(backorderDraft.customerName || '').trim();
+      if (!customerName) {
+        showAlert(t('ข้อผิดพลาด', 'Error'), t('กรุณาระบุชื่อลูกค้า', 'Customer name is required'), 'error');
+        return;
+      }
+      if (!Array.isArray(backorderDraft.items) || backorderDraft.items.length === 0) {
+        showAlert(t('ข้อผิดพลาด', 'Error'), t('กรุณาเพิ่มรายการสินค้าอย่างน้อย 1 รายการ', 'Please add at least 1 product item'), 'error');
+        return;
+      }
+
+      const prevBackordersSnapshot = backordersRef.current;
+      const prevDraftSnapshot: BackorderDraft = {
+        ...backorderDraft,
+        items: [...backorderDraft.items],
+      };
+      const wasEditing = isEditingBackorder;
+      const resolvedId = backorderDraft.id || buildBackorderId();
+      const optimisticRecord: BackorderRecord = {
+        id: resolvedId,
+        date: String(backorderDraft.date || '').trim() || getTodayIsoDate(),
+        poNumber: String(backorderDraft.poNumber || '').trim(),
+        customerId: String(backorderDraft.customerId || '').trim(),
+        customerName,
+        customerAddress: String(backorderDraft.customerAddress || '').trim(),
+        customerShipping: String(backorderDraft.customerShipping || '').trim(),
+        note: String(backorderDraft.note || '').trim(),
+        grandTotal: Math.round(grandTotal * 100) / 100,
+        status: 'ค้างส่ง',
+        items: backorderDraft.items.map((item) => ({ ...item })),
+        updatedBy: user.username,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setBackorders((prev) => {
+        const exists = prev.some((b) => b.id === resolvedId);
+        return exists
+          ? prev.map((b) => (b.id === resolvedId ? optimisticRecord : b))
+          : [optimisticRecord, ...prev];
+      });
+      knownHashesRef.current = { ...knownHashesRef.current, backorders: undefined };
+      emitInstantAlert({
+        category: 'backorder',
+        actionType: wasEditing ? 'update' : 'create',
+        targetId: resolvedId,
+        title: wasEditing ? 'อัปเดตรายการค้างส่ง' : 'เพิ่มรายการค้างส่งใหม่',
+        message: [optimisticRecord.poNumber, optimisticRecord.customerName]
+          .filter(Boolean)
+          .join(' - '),
+      });
+
+      if (wasEditing) {
+        showAlert(
+          t('บันทึกการแก้ไขสำเร็จ', 'Changes Saved'),
+          t(
+            `อัปเดตรายการค้างส่ง (${resolvedId}) เรียบร้อยแล้ว`,
+            `Updated backorder (${resolvedId}) successfully.`
+          ),
+          'success'
+        );
+        setIsEditingBackorder(false);
+        setBackorderDraft(createBlankBackorderDraft());
+      } else {
+        setBackorderDraft(createBlankBackorderDraft());
+        showAlert(
+          t('บันทึกสำเร็จ', 'Saved'),
+          t(
+            `บันทึกรายการค้างส่งของ "${optimisticRecord.customerName}" เรียบร้อยแล้ว`,
+            `Saved backorder for "${optimisticRecord.customerName}".`
+          ),
+          'success'
+        );
+      }
+
+      void clientMutationQueue.enqueue({
+        label: `save-backorder:${resolvedId}`,
+        execute: () =>
+          saveBackorderRequest(
+            {
+              id: resolvedId,
+              date: optimisticRecord.date,
+              poNumber: optimisticRecord.poNumber,
+              customerId: optimisticRecord.customerId,
+              customerName: optimisticRecord.customerName,
+              customerAddress: optimisticRecord.customerAddress,
+              customerShipping: optimisticRecord.customerShipping,
+              note: optimisticRecord.note,
+              grandTotal: optimisticRecord.grandTotal,
+              items: prevDraftSnapshot.items,
+            },
+            user.username
+          ),
+        onSuccess: (res) => {
+          if (Array.isArray(res.backorders)) {
+            setBackorders(res.backorders);
+          } else if (res.backorder) {
+            setBackorders((prev) =>
+              prev.map((b) =>
+                b.id === resolvedId || b.id === res.backorder.id ? res.backorder : b
+              )
+            );
+          }
+          applyMutationMeta(res);
+          void autoPushToSheets(['backorders']);
+        },
+        onError: (err) => {
+          setBackorders(prevBackordersSnapshot);
+          setIsEditingBackorder(wasEditing);
+          setBackorderDraft(prevDraftSnapshot);
+          knownHashesRef.current = { ...knownHashesRef.current, backorders: undefined };
+          showAlert(
+            t('ซิงค์รายการค้างส่งไม่สำเร็จ', 'Backorder Sync Failed'),
+            err instanceof Error
+              ? err.message
+              : t('ไม่สามารถบันทึกรายการค้างส่งได้ ระบบได้คืนค่าเดิมแล้ว', 'Failed to save backorder; reverted.'),
+            'error'
+          );
+        },
+      });
+      return;
+    }
+
     try {
       const res = await saveBackorderRequest(
         {
@@ -2500,8 +3294,8 @@ export default function App({
           .filter(Boolean)
           .join(' - '),
       });
-      await autoPushToSheets(['backorders']);
-      await refreshAfterMutationIfNoWs();
+      void autoPushToSheets(['backorders']);
+      void refreshAfterMutationIfNoWs();
 
       if (isEditingBackorder) {
         showAlert(
@@ -2545,6 +3339,80 @@ export default function App({
         `Delete backorder "${record.customerName}" (${record.id})?`
       ),
       async () => {
+        if (shouldUseOptimisticBackgroundSave()) {
+          const prevBackordersSnapshot = backordersRef.current;
+          setBackorders((prev) => prev.filter((b) => b.id !== record.id));
+          knownHashesRef.current = { ...knownHashesRef.current, backorders: undefined };
+          emitInstantAlert({
+            category: 'backorder',
+            actionType: 'delete',
+            targetId: record.id,
+            title: 'ลบรายการค้างส่ง',
+            message: [record.poNumber, record.customerName].filter(Boolean).join(' - '),
+          });
+          if (isEditingBackorder && backorderDraft.id === record.id) {
+            setIsEditingBackorder(false);
+            setBackorderDraft(createBlankBackorderDraft());
+          }
+          showAlert(
+            t('ลบสำเร็จ', 'Deleted'),
+            t('ลบรายการค้างส่งเรียบร้อยแล้ว', 'Backorder deleted successfully'),
+            'success'
+          );
+
+          void clientMutationQueue.enqueue({
+            label: `delete-backorder:${record.id}`,
+            execute: () => deleteBackorderRequest(record.id, user.username),
+            onSuccess: (res) => {
+              if (Array.isArray(res.backorders)) {
+                setBackorders(res.backorders);
+              }
+              applyMutationMeta(res);
+              void autoPushToSheets(['backorders']);
+            },
+            onError: (err) => {
+              setBackorders(prevBackordersSnapshot);
+              knownHashesRef.current = { ...knownHashesRef.current, backorders: undefined };
+              showAlert(
+                t('ลบรายการค้างส่งไม่สำเร็จ', 'Delete Failed'),
+                err instanceof Error
+                  ? err.message
+                  : t('ไม่สามารถลบรายการค้างส่งได้ ระบบได้คืนค่ารายการแล้ว', 'Failed to delete backorder; restored.'),
+                'error'
+              );
+            },
+          });
+
+          pushUndoToast({
+            message: t(`ลบรายการค้างส่ง "${record.customerName}" แล้ว`, `Deleted backorder "${record.customerName}"`),
+            durationMs: 7000,
+            onUndo: async () => {
+              const beforeRestore = backordersRef.current;
+              setBackorders((prev) => [record, ...prev.filter((b) => b.id !== record.id)]);
+              void clientMutationQueue.enqueue({
+                label: `restore-backorder:${record.id}`,
+                execute: () => saveBackorderRequest(record, user.username),
+                onSuccess: (restored) => {
+                  if (Array.isArray(restored.backorders)) {
+                    setBackorders(restored.backorders);
+                  } else if (restored.backorder) {
+                    setBackorders((prev) => [
+                      restored.backorder,
+                      ...prev.filter((b) => b.id !== record.id && b.id !== restored.backorder.id),
+                    ]);
+                  }
+                  applyMutationMeta(restored);
+                  void autoPushToSheets(['backorders']);
+                },
+                onError: () => {
+                  setBackorders(beforeRestore);
+                },
+              });
+            },
+          });
+          return;
+        }
+
         try {
           const res = await deleteBackorderRequest(record.id, user.username);
           if (Array.isArray(res.backorders)) {
@@ -2560,8 +3428,8 @@ export default function App({
             title: 'ลบรายการค้างส่ง',
             message: [record.poNumber, record.customerName].filter(Boolean).join(' - '),
           });
-          await autoPushToSheets(['backorders']);
-          await refreshAfterMutationIfNoWs();
+          void autoPushToSheets(['backorders']);
+          void refreshAfterMutationIfNoWs();
           if (isEditingBackorder && backorderDraft.id === record.id) {
             setIsEditingBackorder(false);
             setBackorderDraft(createBlankBackorderDraft());
@@ -2582,8 +3450,8 @@ export default function App({
                 setBackorders((prev) => [restored.backorder, ...prev.filter((b) => b.id !== restored.backorder.id)]);
               }
               applyMutationMeta(restored);
-              await autoPushToSheets(['backorders']);
-              await refreshAfterMutationIfNoWs();
+              void autoPushToSheets(['backorders']);
+              void refreshAfterMutationIfNoWs();
             },
           });
         } catch (err) {
@@ -2688,6 +3556,100 @@ export default function App({
 
   const handleSaveUser = async (data: Partial<UserAccount>) => {
     if (!user) return;
+    if (shouldUseOptimisticBackgroundSave()) {
+      const username = String(data.username || '').trim();
+      if (!username) {
+        showAlert(t('ข้อผิดพลาด', 'Error'), t('กรุณาระบุชื่อผู้ใช้งาน', 'Username is required'), 'error');
+        return;
+      }
+      const prevUsersSnapshot = usersRef.current;
+      const existing = data.id ? prevUsersSnapshot.find((u) => u.id === data.id) : undefined;
+      if (
+        prevUsersSnapshot.some(
+          (u) =>
+            u.username.trim().toLowerCase() === username.toLowerCase() &&
+            (!data.id || u.id !== data.id)
+        )
+      ) {
+        showAlert(
+          t('ข้อผิดพลาด', 'Error'),
+          t(`Username "${username}" มีอยู่ในระบบแล้ว`, `Username "${username}" already exists`),
+          'error'
+        );
+        return;
+      }
+      const password = String(data.password || '').trim();
+      if (!existing && !password) {
+        showAlert(t('ข้อผิดพลาด', 'Error'), t('กรุณากำหนดรหัสผ่านสำหรับผู้ใช้ใหม่', 'Password is required for new users'), 'error');
+        return;
+      }
+      const nextRole = normalizeRoleName(data.role !== undefined ? data.role : existing?.role || 'Users');
+      const nextStatus: UserStatus =
+        String(data.status !== undefined ? data.status : existing?.status || 'Active').toLowerCase() === 'inactive'
+          ? 'Inactive'
+          : 'Active';
+      if (
+        existing &&
+        existing.role === 'Super Admin' &&
+        existing.status === 'Active' &&
+        (nextRole !== 'Super Admin' || nextStatus !== 'Active') &&
+        !prevUsersSnapshot.some((u) => u.id !== existing.id && u.role === 'Super Admin' && u.status === 'Active')
+      ) {
+        showAlert(
+          t('ข้อผิดพลาด', 'Error'),
+          t('ต้องมี Super Admin ที่ใช้งานได้เหลืออย่างน้อย 1 บัญชี', 'At least one active Super Admin account is required'),
+          'error'
+        );
+        return;
+      }
+
+      const optimisticId = existing?.id || `user-opt-${Date.now()}`;
+      const optimisticUser: UserAccount = {
+        id: optimisticId,
+        username,
+        password: password || existing?.password || '1234',
+        role: nextRole,
+        name: String(data.name || username).trim() || username,
+        phone: String(data.phone !== undefined ? data.phone : existing?.phone || '').trim(),
+        status: nextStatus,
+        updatedAt: new Date().toISOString(),
+      };
+      setUsers((prev) =>
+        existing
+          ? prev.map((u) => (u.id === existing.id ? optimisticUser : u))
+          : [...prev, optimisticUser]
+      );
+      knownHashesRef.current = { ...knownHashesRef.current, users: undefined };
+      emitInstantAlert({
+        category: 'user',
+        actionType: data.id ? 'update' : 'create',
+        targetId: data.username,
+        title: data.id ? 'อัปเดตผู้ใช้งาน' : 'เพิ่มผู้ใช้งานใหม่',
+        message: [data.name, data.username].filter(Boolean).join(' - '),
+      });
+      showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลผู้ใช้งานเรียบร้อยแล้ว', 'User account saved successfully'), 'success');
+
+      void clientMutationQueue.enqueue({
+        label: `save-user:${username}`,
+        execute: () => saveUserRequest(data, user.username),
+        onSuccess: (res) => {
+          setUsers(res.users);
+          applyMutationMeta(res);
+          void autoPushToSheets(['users']);
+        },
+        onError: (err) => {
+          setUsers(prevUsersSnapshot);
+          knownHashesRef.current = { ...knownHashesRef.current, users: undefined };
+          showAlert(
+            t('ซิงค์ผู้ใช้งานไม่สำเร็จ', 'User Sync Failed'),
+            err instanceof Error ? err.message : t('ไม่สามารถบันทึกผู้ใช้งานได้ ระบบได้คืนค่าเดิมแล้ว', 'Failed to save user; reverted.'),
+            'error'
+          );
+        },
+      });
+      return;
+    }
+
     try {
       const res = await saveUserRequest(data, user.username);
       setUsers(res.users);
@@ -2699,7 +3661,7 @@ export default function App({
         title: data.id ? 'อัปเดตผู้ใช้งาน' : 'เพิ่มผู้ใช้งานใหม่',
         message: [data.name, data.username].filter(Boolean).join(' - '),
       });
-      await autoPushToSheets(['users']);
+      void autoPushToSheets(['users']);
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลผู้ใช้งานเรียบร้อยแล้ว', 'User account saved successfully'), 'success');
     } catch (err) {
       showAlert(
@@ -2714,6 +3676,97 @@ export default function App({
     if (!user) return;
     const prevStatus: UserStatus = targetUser.status;
     const nextStatus: UserStatus = prevStatus === 'Active' ? 'Inactive' : 'Active';
+
+    if (shouldUseOptimisticBackgroundSave()) {
+      const prevUsersSnapshot = usersRef.current;
+      if (
+        targetUser.role === 'Super Admin' &&
+        prevStatus === 'Active' &&
+        nextStatus !== 'Active' &&
+        !prevUsersSnapshot.some((u) => u.id !== targetUser.id && u.role === 'Super Admin' && u.status === 'Active')
+      ) {
+        showAlert(
+          t('ข้อผิดพลาด', 'Error'),
+          t('ต้องมี Super Admin ที่ใช้งานได้เหลืออย่างน้อย 1 บัญชี', 'At least one active Super Admin account is required'),
+          'error'
+        );
+        return;
+      }
+
+      setUsers((prev) =>
+        prev.map((u) => (u.id === targetUser.id ? { ...u, status: nextStatus } : u))
+      );
+      knownHashesRef.current = { ...knownHashesRef.current, users: undefined };
+
+      void clientMutationQueue.enqueue({
+        label: `toggle-user:${targetUser.username}`,
+        execute: () =>
+          saveUserRequest(
+            {
+              id: targetUser.id,
+              username: targetUser.username,
+              password: targetUser.password,
+              role: targetUser.role,
+              name: targetUser.name,
+              status: nextStatus,
+            },
+            user.username
+          ),
+        onSuccess: (res) => {
+          setUsers(res.users);
+          applyMutationMeta(res);
+          void autoPushToSheets(['users']);
+        },
+        onError: (err) => {
+          setUsers(prevUsersSnapshot);
+          knownHashesRef.current = { ...knownHashesRef.current, users: undefined };
+          showAlert(
+            t('เปลี่ยนสถานะไม่สำเร็จ', 'Status Change Failed'),
+            err instanceof Error ? err.message : t('ไม่สามารถเปลี่ยนสถานะผู้ใช้ได้ ระบบได้คืนค่าเดิมแล้ว', 'Failed to toggle user status; reverted.'),
+            'error'
+          );
+        },
+      });
+
+      pushUndoToast({
+        message: t(
+          `เปลี่ยนสถานะ ${targetUser.username} เป็น ${nextStatus} แล้ว`,
+          `Set ${targetUser.username} to ${nextStatus}`
+        ),
+        durationMs: 6000,
+        onUndo: async () => {
+          const beforeRevert = usersRef.current;
+          setUsers((prev) =>
+            prev.map((u) => (u.id === targetUser.id ? { ...u, status: prevStatus } : u))
+          );
+          void clientMutationQueue.enqueue({
+            label: `revert-user:${targetUser.username}`,
+            execute: () =>
+              saveUserRequest(
+                {
+                  id: targetUser.id,
+                  username: targetUser.username,
+                  password: targetUser.password,
+                  role: targetUser.role,
+                  name: targetUser.name,
+                  status: prevStatus,
+                },
+                user.username
+              ),
+            onSuccess: (revertRes) => {
+              setUsers(revertRes.users);
+              applyMutationMeta(revertRes);
+              void autoPushToSheets(['users']);
+            },
+            onError: () => {
+              setUsers(beforeRevert);
+            },
+          });
+        },
+      });
+      return;
+    }
+
     try {
       const res = await saveUserRequest(
         {
@@ -2728,7 +3781,7 @@ export default function App({
       );
       setUsers(res.users);
       applyMutationMeta(res);
-      await autoPushToSheets(['users']);
+      void autoPushToSheets(['users']);
       pushUndoToast({
         message: t(
           `เปลี่ยนสถานะ ${targetUser.username} เป็น ${nextStatus} แล้ว`,
@@ -2749,7 +3802,7 @@ export default function App({
           );
           setUsers(revertRes.users);
           applyMutationMeta(revertRes);
-          await autoPushToSheets(['users']);
+          void autoPushToSheets(['users']);
         },
       });
     } catch (err) {
@@ -2767,6 +3820,53 @@ export default function App({
       t('ลบบัญชีผู้ใช้งาน', 'Delete User Account'),
       t(`ต้องการลบบัญชี "${targetUser.username}" ใช่หรือไม่?`, `Delete account "${targetUser.username}"?`),
       async () => {
+        if (shouldUseOptimisticBackgroundSave()) {
+          const prevUsersSnapshot = usersRef.current;
+          if (targetUser.username.toLowerCase() === user.username.toLowerCase()) {
+            showAlert(t('ข้อผิดพลาด', 'Error'), t('ไม่สามารถลบบัญชีที่กำลังใช้งานอยู่ได้', 'Cannot delete your active account'), 'error');
+            return;
+          }
+          const remaining = prevUsersSnapshot.filter((u) => u.id !== targetUser.id);
+          if (!remaining.some((u) => u.role === 'Super Admin' && u.status === 'Active')) {
+            showAlert(
+              t('ข้อผิดพลาด', 'Error'),
+              t('ต้องมี Super Admin ที่ใช้งานได้เหลืออย่างน้อย 1 บัญชี', 'At least one active Super Admin account is required'),
+              'error'
+            );
+            return;
+          }
+          setUsers(remaining);
+          knownHashesRef.current = { ...knownHashesRef.current, users: undefined };
+          emitInstantAlert({
+            category: 'user',
+            actionType: 'delete',
+            targetId: targetUser.username,
+            title: 'ลบผู้ใช้งาน',
+            message: [targetUser.name, targetUser.username].filter(Boolean).join(' - '),
+          });
+          showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบบัญชีผู้ใช้งานเรียบร้อยแล้ว', 'User account deleted'), 'success');
+
+          void clientMutationQueue.enqueue({
+            label: `delete-user:${targetUser.id}`,
+            execute: () => deleteUserRequest(targetUser.id, user.username),
+            onSuccess: (res) => {
+              setUsers(res.users);
+              applyMutationMeta(res);
+              void autoPushToSheets(['users']);
+            },
+            onError: (err) => {
+              setUsers(prevUsersSnapshot);
+              knownHashesRef.current = { ...knownHashesRef.current, users: undefined };
+              showAlert(
+                t('ลบบัญชีไม่สำเร็จ', 'Delete User Failed'),
+                err instanceof Error ? err.message : t('ไม่สามารถลบบัญชีผู้ใช้งานได้ ระบบได้คืนค่ารายการแล้ว', 'Failed to delete user; restored.'),
+                'error'
+              );
+            },
+          });
+          return;
+        }
+
         try {
           const res = await deleteUserRequest(targetUser.id, user.username);
           setUsers(res.users);
@@ -2778,7 +3878,7 @@ export default function App({
             title: 'ลบผู้ใช้งาน',
             message: [targetUser.name, targetUser.username].filter(Boolean).join(' - '),
           });
-          await autoPushToSheets(['users']);
+          void autoPushToSheets(['users']);
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบบัญชีผู้ใช้งานเรียบร้อยแล้ว', 'User account deleted'), 'success');
         } catch (err) {
           showAlert(
