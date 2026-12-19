@@ -234,9 +234,14 @@ export interface SyncSnapshotResponse {
 export async function fetchSyncSnapshot(
   username: string,
   fresh = false,
-  knownHashes?: SyncEntityHashes
+  knownHashes?: SyncEntityHashes,
+  waitSheets = false
 ) {
-  const path = fresh ? '/api/sync?fresh=1' : '/api/sync';
+  const params = new URLSearchParams();
+  if (fresh) params.set('fresh', '1');
+  if (waitSheets) params.set('waitSheets', '1');
+  const qs = params.toString();
+  const path = qs ? `/api/sync?${qs}` : '/api/sync';
   const body =
     isGasBackendActive() && knownHashes
       ? JSON.stringify({ fresh, knownHashes })

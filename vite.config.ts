@@ -26,7 +26,7 @@ export default defineConfig(() => {
         },
       },
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',
@@ -71,7 +71,13 @@ export default defineConfig(() => {
           importScripts: ['sw-notifications.js'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/*.png', '**/assets/aistudio/*.html'],
+          globIgnores: [
+            '**/assets/aistudio/*.png',
+            '**/assets/aistudio/*.html',
+            '**/assets/aistudio/Screenshot_*',
+            '**/assets/aistudio/image_*',
+            '**/assets/aistudio/Price_list*',
+          ],
           navigateFallback: `${basePath}index.html`,
           navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
           runtimeCaching: [

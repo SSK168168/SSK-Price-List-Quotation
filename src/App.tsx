@@ -99,7 +99,8 @@ import {
   buildCachedSnapshot,
   clearCachedSnapshot,
   loadCachedSnapshot,
-  saveCachedSnapshot,
+  loadCachedSnapshotAsync,
+  saveCachedSnapshotAsync,
 } from './services/snapshotCache';
 import {
   broadcastRealtimeAlert,
@@ -220,9 +221,21 @@ function createBlankBackorderDraft(prefill?: {
   };
 }
 
-export default function App() {
+export interface AppProps {
+  initialUser?: UserAccount | null;
+  isDarkExternal?: boolean;
+  onToggleThemeExternal?: () => void;
+  onSessionCleared?: () => void;
+}
+
+export default function App({
+  initialUser,
+  isDarkExternal,
+  onToggleThemeExternal,
+  onSessionCleared,
+}: AppProps = {}) {
   const { lang, t } = useLanguage();
-  const [isDark, setIsDark] = useState<boolean>(() => {
+  const [internalIsDark, setInternalIsDark] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('sskTheme');
       if (saved === 'dark') return true;
@@ -232,8 +245,17 @@ export default function App() {
       return false;
     }
   });
+  const isDark = typeof isDarkExternal === 'boolean' ? isDarkExternal : internalIsDark;
+  const toggleTheme = useCallback(() => {
+    if (onToggleThemeExternal) {
+      onToggleThemeExternal();
+    } else {
+      setInternalIsDark((d) => !d);
+    }
+  }, [onToggleThemeExternal]);
 
   const [user, setUser] = useState<UserAccount | null>(() => {
+    if (initialUser !== undefined) return initialUser;
     try {
       const saved = localStorage.getItem('sskUser');
       return saved ? (JSON.parse(saved) as UserAccount) : null;
@@ -241,6 +263,10 @@ export default function App() {
       return null;
     }
   });
+  const userRef = useRef<UserAccount | null>(user);
+  userRef.current = user;
+  const userUsername = user?.username || '';
+  const userRole = user?.role;
 
   const initialCache = useMemo(
     () => (user ? loadCachedSnapshot(user.username, user.role) : null),
@@ -365,8 +391,9 @@ export default function App() {
     };
   }, []);
 
-  // Apply .dark class to <html>
+  // Apply .dark class to <html> when App owns theme state
   useEffect(() => {
+    if (typeof isDarkExternal === 'boolean') return;
     const root = document.documentElement;
     if (isDark) {
       root.classList.add('dark');
@@ -378,7 +405,33 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-  }, [isDark]);
+  }, [isDark, isDarkExternal]);
+
+  // Hydrate full snapshot from IndexedDB on mount when localStorage didn't hold it
+  useEffect(() => {
+    if (!userUsername || !userRole || initialCache) return;
+    let cancelled = false;
+    void loadCachedSnapshotAsync(userUsername, userRole).then((cached) => {
+      if (cancelled || !cached) return;
+      setProducts((prev) => (prev.length > 0 ? prev : cached.products));
+      setCustomers((prev) => (prev.length > 0 ? prev : cached.customers));
+      setQuotations((prev) => (prev.length > 0 ? prev : cached.quotations));
+      setCategoryRules((prev) => (prev.length > 0 ? prev : cached.categoryRules));
+      if (canViewBackorderRecords(userRole) && Array.isArray(cached.backorders)) {
+        setBackorders((prev) => (prev.length > 0 ? prev : cached.backorders!));
+      }
+      if (Array.isArray(cached.notifications)) {
+        setNotifications((prev) => (prev.length > 0 ? prev : cached.notifications));
+      }
+      if (cached.hashes) {
+        knownHashesRef.current = { ...cached.hashes, ...knownHashesRef.current };
+      }
+      setInitialDataLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userUsername, userRole, initialCache]);
 
   const showAlert = useCallback(
     (
@@ -546,6 +599,7 @@ export default function App() {
       setNotifDrawerOpen(false);
       void syncAppBadgeSafe(0);
       setUser(null);
+      onSessionCleared?.();
       setBackorders([]);
       setIsEditingQuotation(false);
       setDraft(createBlankDraft('', lang, ''));
@@ -554,7 +608,7 @@ export default function App() {
       setActivePage('products');
       showAlert(title, message, 'warning');
     },
-    [showAlert, lang]
+    [showAlert, lang, onSessionCleared]
   );
 
   const applyLatestSnapshot = useCallback(
@@ -659,14 +713,15 @@ export default function App() {
         });
       }
 
-      if (snap.currentUser && user) {
+      const currentUser = userRef.current;
+      if (snap.currentUser && currentUser) {
         if (
-          snap.currentUser.role !== user.role ||
-          snap.currentUser.name !== user.name ||
-          (snap.currentUser.phone || '') !== (user.phone || '') ||
-          snap.currentUser.status !== user.status
+          snap.currentUser.role !== currentUser.role ||
+          snap.currentUser.name !== currentUser.name ||
+          (snap.currentUser.phone || '') !== (currentUser.phone || '') ||
+          snap.currentUser.status !== currentUser.status
         ) {
-          const updatedUser: UserAccount = { ...user, ...snap.currentUser };
+          const updatedUser: UserAccount = { ...currentUser, ...snap.currentUser };
           setUser(updatedUser);
           if (!isEditingQuotationRef.current) {
             const nextContact = resolveSalesContactForUser(updatedUser);
@@ -685,7 +740,7 @@ export default function App() {
         }
       }
     },
-    [processIncomingNotifications, user]
+    [processIncomingNotifications]
   );
 
   const applyMutationMeta = useCallback(
@@ -716,19 +771,21 @@ export default function App() {
     [processIncomingNotifications]
   );
 
-  const syncData = useCallback(async () => {
-    if (!user || syncInFlightRef.current) return;
+  const syncData = useCallback(async (waitForSheets = false) => {
+    const currentUser = userRef.current;
+    if (!currentUser || syncInFlightRef.current) return;
     syncInFlightRef.current = true;
     setSyncing(true);
     try {
       const snap = await fetchSyncSnapshot(
-        user.username,
+        currentUser.username,
         true,
-        isGasBackendActive() ? knownHashesRef.current : undefined
+        isGasBackendActive() ? knownHashesRef.current : undefined,
+        waitForSheets
       );
       applyLatestSnapshot(snap);
 
-      const activeRole = snap.currentUser?.role || user.role;
+      const activeRole = snap.currentUser?.role || currentUser.role;
       if (!canViewBackorderRecords(activeRole)) {
         setActivePage((prev) =>
           prev === 'backorders' || prev === 'backorder-records' ? 'products' : prev
@@ -742,7 +799,7 @@ export default function App() {
           : quotationsRef.current;
 
       if (!isEditingQuotationRef.current && !snap.nextQuoteNumber) {
-        const nextNumRes = await fetchNextQuoteNumber(user.username);
+        const nextNumRes = await fetchNextQuoteNumber(currentUser.username);
         setDraft((prev) => {
           const collides = latestQuotations.some((q) => q.quoteNumber === prev.quoteNumber);
           if ((prev.items.length === 0 && !prev.customerName) || collides) {
@@ -753,7 +810,7 @@ export default function App() {
       }
 
       if (activeRole === 'Super Admin' && !snap.usersUnchanged && !Array.isArray(snap.users)) {
-        const usersRes = await fetchUsersRequest(user.username);
+        const usersRes = await fetchUsersRequest(currentUser.username);
         setUsers(usersRes.users);
       }
 
@@ -763,20 +820,27 @@ export default function App() {
         snap.sheetsConfig?.autoSyncEnabled &&
         (activeToken || snap.serviceAccount?.configured)
       ) {
-        try {
-          const pullRes = await pullFromGoogleSheetsRequest(
-            user.username,
-            activeToken,
-            false
-          );
-          setSheetsConfig(pullRes.sheetsConfig);
-          setLastSyncedAt(new Date().toISOString());
-          if (pullRes.changed) {
-            const refreshedSnap = await fetchSyncSnapshot(user.username);
-            applyLatestSnapshot(refreshedSnap);
+        const runBrowserOAuthPull = async () => {
+          try {
+            const pullRes = await pullFromGoogleSheetsRequest(
+              currentUser.username,
+              activeToken,
+              false
+            );
+            setSheetsConfig(pullRes.sheetsConfig);
+            setLastSyncedAt(new Date().toISOString());
+            if (pullRes.changed) {
+              const refreshedSnap = await fetchSyncSnapshot(currentUser.username);
+              applyLatestSnapshot(refreshedSnap);
+            }
+          } catch (sheetsErr) {
+            handleGoogleError(sheetsErr);
           }
-        } catch (sheetsErr) {
-          handleGoogleError(sheetsErr);
+        };
+        if (waitForSheets) {
+          await runBrowserOAuthPull();
+        } else {
+          void runBrowserOAuthPull();
         }
       }
       if (isGasBackendActive()) {
@@ -800,7 +864,7 @@ export default function App() {
       setSyncing(false);
       setInitialDataLoaded(true);
     }
-  }, [user, applyLatestSnapshot, resetToLoggedOutState, showAlert, handleGoogleError, t]);
+  }, [applyLatestSnapshot, resetToLoggedOutState, showAlert, handleGoogleError, t]);
 
   const refreshAfterMutationIfNoWs = useCallback(async () => {
     if (!user || isGasBackendActive()) return;
@@ -816,7 +880,8 @@ export default function App() {
 
   // Real-time WebSocket connection (or fast delta-hash polling inside Google Apps Script)
   useEffect(() => {
-    if (!user) {
+    const currentUser = userRef.current;
+    if (!currentUser || !userUsername || !userRole) {
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
@@ -827,7 +892,7 @@ export default function App() {
 
     if (isGasBackendActive()) {
       let cancelled = false;
-      void syncData();
+      void syncData(false);
 
       const pollGasOnce = async () => {
         if (
@@ -841,7 +906,7 @@ export default function App() {
         gasPollInFlightRef.current = true;
         try {
           const snap = await fetchSyncSnapshot(
-            user.username,
+            userUsername,
             false,
             knownHashesRef.current
           );
@@ -861,9 +926,9 @@ export default function App() {
                 : prev;
             });
           }
-          const activeRole = snap.currentUser?.role || user.role;
+          const activeRole = snap.currentUser?.role || userRole;
           if (activeRole === 'Super Admin' && !snap.usersUnchanged && !Array.isArray(snap.users)) {
-            const usersRes = await fetchUsersRequest(user.username);
+            const usersRes = await fetchUsersRequest(userUsername);
             if (!cancelled) setUsers(usersRes.users);
           }
         } catch (err) {
@@ -900,11 +965,14 @@ export default function App() {
 
     const connect = () => {
       if (cancelled) return;
+      const latestUser = userRef.current;
+      if (!latestUser) return;
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const params = new URLSearchParams({
-        username: user.username,
-        name: user.name,
-        role: user.role,
+        username: latestUser.username,
+        name: latestUser.name,
+        role: latestUser.role,
+        skipSnapshot: '1',
       });
       const wsUrl = `${protocol}//${window.location.host}/ws?${params.toString()}`;
       const ws = new WebSocket(wsUrl);
@@ -1062,7 +1130,7 @@ export default function App() {
       };
     };
 
-    syncData();
+    void syncData(false);
     connect();
 
     return () => {
@@ -1075,20 +1143,20 @@ export default function App() {
         wsRef.current = null;
       }
     };
-  }, [user, syncData, processIncomingNotifications, resetToLoggedOutState, t]);
+  }, [userUsername, userRole, syncData, processIncomingNotifications, resetToLoggedOutState, applyLatestSnapshot, t]);
 
-  // Persist stale-while-revalidate snapshot for instant next page load (excludes passwords)
+  // Persist stale-while-revalidate snapshot asynchronously in IndexedDB for instant next page load (excludes passwords)
   useEffect(() => {
-    if (!user || !initialDataLoaded) return;
+    if (!userUsername || !userRole || !initialDataLoaded) return;
     const timer = window.setTimeout(() => {
-      saveCachedSnapshot(
+      void saveCachedSnapshotAsync(
         buildCachedSnapshot({
-          username: user.username,
-          role: user.role,
+          username: userUsername,
+          role: userRole,
           products,
           customers,
           quotations,
-          backorders: canViewBackorderRecords(user.role) ? backorders : undefined,
+          backorders: canViewBackorderRecords(userRole) ? backorders : undefined,
           categoryRules,
           notifications,
           hashes: knownHashesRef.current,
@@ -1096,7 +1164,7 @@ export default function App() {
       );
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [user, initialDataLoaded, products, customers, quotations, backorders, categoryRules, notifications]);
+  }, [userUsername, userRole, initialDataLoaded, products, customers, quotations, backorders, categoryRules, notifications]);
 
   const [pushSubscriptionState, setPushSubscriptionState] = useState<
     'idle' | 'connecting' | 'subscribed' | 'unavailable' | 'unsupported'
@@ -1104,7 +1172,7 @@ export default function App() {
 
   // Keep Web Push subscription synced automatically with backoff retry when permission is granted
   useEffect(() => {
-    if (!user || typeof window === 'undefined' || !('Notification' in window)) {
+    if (!userUsername || typeof window === 'undefined' || !('Notification' in window)) {
       setPushSubscriptionState('idle');
       return;
     }
@@ -1118,7 +1186,7 @@ export default function App() {
         return;
       }
       setPushSubscriptionState((prev) => (prev === 'subscribed' ? 'subscribed' : 'connecting'));
-      void ensurePushSubscription(user.username).then((result) => {
+      void ensurePushSubscription(userUsername).then((result) => {
         if (cancelled) return;
         if (result === 'subscribed') {
           setPushSubscriptionState('subscribed');
@@ -1147,7 +1215,7 @@ export default function App() {
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [user]);
+  }, [userUsername]);
 
   // Supabase Realtime (< 1s Broadcast 'live-alerts' + Postgres Changes on public.products)
   useEffect(() => {
@@ -1278,7 +1346,7 @@ export default function App() {
       }
       unsubscribe();
     };
-  }, [user, syncData, processIncomingNotifications]);
+  }, [userUsername, user?.name, syncData, processIncomingNotifications]);
 
   // Real-Time Google Sheets -> App auto-polling (every 12 seconds when browser OAuth is used;
   // when server Service Account or GAS is used, backend performs this automatically)
@@ -1760,6 +1828,7 @@ export default function App() {
       void syncAppBadgeSafe(0);
       void clearServiceWorkerBadge();
       setUser(null);
+      onSessionCleared?.();
       setBackorders([]);
       setIsEditingQuotation(false);
       setDraft(createBlankDraft('', lang, ''));
@@ -2857,7 +2926,7 @@ export default function App() {
       <>
         <LoginView
           isDark={isDark}
-          onToggleTheme={() => setIsDark((d) => !d)}
+          onToggleTheme={toggleTheme}
           onLoginSuccess={handleLoginSuccess}
         />
         <OfflineIndicator />
@@ -2888,17 +2957,17 @@ export default function App() {
         }}
         isDark={isDark}
         onNavigate={handleNavigate}
-        onToggleTheme={() => setIsDark((d) => !d)}
+        onToggleTheme={toggleTheme}
         onOpenNotifications={() => handleOpenNotifications()}
         onOpenSheetsModal={() => setSheetsModalOpen(true)}
-        onManualSync={syncData}
+        onManualSync={() => void syncData(true)}
         onLogout={handleLogout}
       >
         {!initialDataLoaded && syncing && activePage !== 'guide' ? (
           <PageLoadingSkeleton activePage={activePage} />
         ) : (
           <Suspense fallback={<PageLoadingSkeleton activePage={activePage} />}>
-            <div className="animate-data-reveal flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden print:block print:overflow-visible">
+            <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden print:block print:overflow-visible">
               {activePage === 'home' && (
                 <HomePage
                   products={products}

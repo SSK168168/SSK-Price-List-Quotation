@@ -22,6 +22,10 @@ import {
   isValidPushSubscriptionInput,
   isValidPushUsername,
 } from './server/pushService.ts';
+import {
+  createStaticGzipMiddleware,
+  sendJsonWithOptionalGzip,
+} from './server/httpCompression.ts';
 import { startSupabaseRealtimeListener } from './server/supabaseRealtimeListener.ts';
 import { store } from './server/store.ts';
 import { canAccessBackorders, canViewBackorderRecords } from './src/shared/backorderUtils.ts';
@@ -52,7 +56,7 @@ async function startServer() {
   app.use(express.json({ limit: '25mb' }));
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: true });
   server.on('upgrade', (req, socket, head) => {
     const pathname = (req.url || '').split('?')[0];
     if (pathname === '/ws') {
@@ -232,16 +236,18 @@ async function startServer() {
     };
     clients.add(tracked);
 
-    const { backorders, ...restSnapshot } = store.getSnapshot();
-    const initMsg: ServerWsMessage = {
-      type: 'snapshot',
-      payload: {
-        ...restSnapshot,
-        ...(canViewBackorderRecords(role) ? { backorders } : {}),
-        onlineUsers: getOnlineUsers(),
-      },
-    };
-    ws.send(JSON.stringify(initMsg));
+    if (url.searchParams.get('skipSnapshot') !== '1') {
+      const { backorders, ...restSnapshot } = store.getSnapshot();
+      const initMsg: ServerWsMessage = {
+        type: 'snapshot',
+        payload: {
+          ...restSnapshot,
+          ...(canViewBackorderRecords(role) ? { backorders } : {}),
+          onlineUsers: getOnlineUsers(),
+        },
+      };
+      ws.send(JSON.stringify(initMsg));
+    }
 
     broadcast({ type: 'presence:updated', payload: getOnlineUsers() });
 
@@ -283,7 +289,7 @@ async function startServer() {
     res.json({ success: true, onlineUsers: getOnlineUsers() });
   });
 
-  // Initial sync / snapshot
+  // Initial sync / snapshot (fast in-memory + gzipped; Google Sheets pull runs asynchronously unless waitSheets=1)
   app.get('/api/sync', async (req, res) => {
     const actor = getActor(req);
     if (!actor) {
@@ -291,11 +297,14 @@ async function startServer() {
       return;
     }
     if (
-      req.query.fresh === '1' &&
       serviceAccountProvider.getPublicStatus().configured &&
       store.getSheetsConfig()?.autoSyncEnabled
     ) {
-      await runServerSheetsPullCycle(actor.username, false);
+      if (req.query.waitSheets === '1') {
+        await runServerSheetsPullCycle(actor.username, false);
+      } else if (req.query.fresh === '1') {
+        void runServerSheetsPullCycle(actor.username, false);
+      }
     }
     const { backorders, ...restSnap } = store.getSnapshot();
     const payload: Record<string, unknown> = {
@@ -311,7 +320,7 @@ async function startServer() {
     if (actor.role === 'Super Admin') {
       payload.users = store.getUsersForAdmin();
     }
-    res.json(payload);
+    await sendJsonWithOptionalGzip(req, res, payload);
   });
 
   // Products
@@ -1609,6 +1618,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(createStaticGzipMiddleware(distDir));
     app.use(express.static(distDir));
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api')) {

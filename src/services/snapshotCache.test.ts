@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildCachedSnapshot, parseCachedSnapshot } from './snapshotCache.ts';
+import {
+  buildCachedSnapshot,
+  normalizeCachedSnapshotObject,
+  parseCachedSnapshot,
+} from './snapshotCache.ts';
 
 test('buildCachedSnapshot never stores users/passwords and keeps notification cap', () => {
   const notifications = Array.from({ length: 80 }, (_, idx) => ({
@@ -28,7 +32,7 @@ test('buildCachedSnapshot never stores users/passwords and keeps notification ca
   assert.equal('users' in snap, false);
 });
 
-test('parseCachedSnapshot rejects mismatched username and corrupted JSON', () => {
+test('parseCachedSnapshot and normalizeCachedSnapshotObject reject mismatched username and preserve valid data', () => {
   const snap = buildCachedSnapshot({
     username: 'alice',
     role: 'Users',
@@ -43,4 +47,6 @@ test('parseCachedSnapshot rejects mismatched username and corrupted JSON', () =>
   assert.equal(parseCachedSnapshot(encoded, 'bob', 'Users'), null);
   assert.equal(parseCachedSnapshot('{bad-json', 'alice', 'Users'), null);
   assert.notEqual(parseCachedSnapshot(encoded, 'alice', 'Users'), null);
+  assert.equal(normalizeCachedSnapshotObject(snap, 'alice', 'Users')?.username, 'alice');
+  assert.equal(normalizeCachedSnapshotObject(snap, 'bob', 'Users'), null);
 });

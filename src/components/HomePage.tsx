@@ -114,7 +114,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const currentUserKey = String(currentUser?.username || '').trim().toLowerCase();
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden scroll-touch flex flex-col gap-3 pb-3 lg:pb-0 w-full max-w-full overflow-x-hidden animate-data-reveal">
+    <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden scroll-touch flex flex-col gap-3 pb-3 lg:pb-0 w-full max-w-full overflow-x-hidden">
       {/* Row 1: Compact Main Product Categories Grid (all 11 cards fit in 2 tight rows on desktop) */}
       <section className="shrink-0 space-y-2">
         <div className="flex items-center justify-between gap-2 px-0.5">
