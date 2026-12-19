@@ -17,9 +17,12 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { ensurePushSubscription, isWebPushSupported } from '../services/pushClient';
 import {
+  clampNotificationSwipeLeft,
   formatNotificationMessageWithActorName,
   resolveDevicePopupState,
   resolveNotificationActorName,
+  resolveNotificationSwipeAxis,
+  shouldTriggerNotificationSwipeDelete,
   type ActorNameSource,
 } from '../shared/notificationHelpers';
 import { formatNotificationTimestamp } from '../shared/syncDisplay';
@@ -123,8 +126,6 @@ interface SwipeableNotificationRowProps {
   onDeleteOne?: (id: string) => void;
 }
 
-const SWIPE_DELETE_THRESHOLD_PX = 88;
-
 const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
   id,
   title,
@@ -153,7 +154,7 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
   const triggerDelete = () => {
     if (!onDeleteOne || isDeleting) return;
     setIsDeleting(true);
-    setDragX(rowRef.current?.offsetWidth || 320);
+    setDragX(-(rowRef.current?.offsetWidth || 320));
     window.setTimeout(() => {
       onDeleteOne(id);
     }, 180);
@@ -192,8 +193,9 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
     const dy = touch.clientY - startYRef.current;
 
     if (lockingAxisRef.current === 'none') {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      if (dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      const nextAxis = resolveNotificationSwipeAxis(dx, dy);
+      if (nextAxis === 'none') return;
+      if (nextAxis === 'horizontal') {
         lockingAxisRef.current = 'horizontal';
       } else {
         lockingAxisRef.current = 'vertical';
@@ -205,15 +207,17 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
 
     if (lockingAxisRef.current !== 'horizontal') return;
     didSwipeRef.current = true;
-    const clamped = Math.max(0, Math.min(dx, (rowRef.current?.offsetWidth || 360) * 0.78));
+    const clamped = clampNotificationSwipeLeft(dx, rowRef.current?.offsetWidth || 360);
     setDragX(clamped);
   };
 
   const handleTouchEnd = () => {
     if (!canSwipeDelete || isDeleting) return;
     const width = rowRef.current?.offsetWidth || 320;
-    const threshold = Math.min(SWIPE_DELETE_THRESHOLD_PX, width * 0.3);
-    if (lockingAxisRef.current === 'horizontal' && dragX >= threshold) {
+    if (
+      lockingAxisRef.current === 'horizontal' &&
+      shouldTriggerNotificationSwipeDelete(dragX, width)
+    ) {
       triggerDelete();
       return;
     }
@@ -231,20 +235,21 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
   return (
     <div
       ref={rowRef}
+      data-notification-row-id={id}
       className={`relative overflow-hidden transition-[max-height,opacity] duration-200 ${
         isDeleting ? 'opacity-0 max-h-0' : 'opacity-100 max-h-60'
       }`}
     >
-      {/* Left reveal backdrop shown while swiping right */}
+      {/* Right reveal backdrop shown while swiping left */}
       {canSwipeDelete && (
         <div
           aria-hidden="true"
-          className={`absolute inset-0 bg-rose-500 text-white flex items-center pl-4 gap-2 transition-opacity ${
-            dragX > 6 ? 'opacity-100' : 'opacity-0'
+          className={`absolute inset-0 bg-rose-500 text-white flex items-center justify-end pr-4 gap-2 transition-opacity ${
+            dragX < -6 ? 'opacity-100' : 'opacity-0'
           }`}
         >
-          <Trash2 className="w-4 h-4 shrink-0" />
           <span className="text-xs font-bold">{deleteLabel}</span>
+          <Trash2 className="w-4 h-4 shrink-0" />
         </div>
       )}
 
@@ -254,7 +259,7 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
         onTouchEnd={handleTouchEnd}
         onTouchCancel={resetSwipe}
         style={{
-          transform: dragX > 0 ? `translateX(${dragX}px)` : undefined,
+          transform: dragX !== 0 ? `translateX(${dragX}px)` : undefined,
           touchAction: 'pan-y',
         }}
         className={`relative flex items-start gap-2 px-4 py-3.5 group ${
@@ -580,11 +585,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             <CheckCheck className="w-4 h-4" />
             <span>{t('ทำเครื่องหมายอ่านแล้วทั้งหมด', 'Mark all as read')}</span>
           </button>
-          {onDeleteOne && notifications.length > 0 && (
-            <span className="text-[11px] text-slate-400 dark:text-slate-500 lg:hidden">
-              {t('ปัดขวาเพื่อลบรายการ', 'Swipe right to delete')}
-            </span>
-          )}
           {canClear && notifications.length > 0 && (
             <button
               type="button"

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  clampNotificationSwipeLeft,
   computeUnreadCount,
   deleteNotificationOptimistic,
   extractNewUnreadNotifications,
@@ -11,7 +12,9 @@ import {
   markNotificationsReadOptimistic,
   resolveDevicePopupState,
   resolveNotificationActorName,
+  resolveNotificationSwipeAxis,
   shouldSkipDuplicatePgAlert,
+  shouldTriggerNotificationSwipeDelete,
   stripLeadingActorFromMessage,
   syncAppBadgeSafe,
 } from './notificationHelpers';
@@ -280,5 +283,28 @@ test('isSuperAdminNotificationActor matches Super Admin only and stripLeadingAct
     'ท่อ PVC · ราคาใหม่ 150.00 บาท'
   );
 });
+
+test('notification swipe-left helpers lock left swipes only, clamp offset, and detect delete threshold', () => {
+  // Small jitter remains unlocked
+  assert.equal(resolveNotificationSwipeAxis(-4, 2), 'none');
+  // Swipe right is ignored (treated as vertical / non-swipe-delete)
+  assert.equal(resolveNotificationSwipeAxis(60, 4), 'vertical');
+  // Vertical scroll locks vertical
+  assert.equal(resolveNotificationSwipeAxis(-15, 40), 'vertical');
+  // Clear swipe left locks horizontal
+  assert.equal(resolveNotificationSwipeAxis(-30, 5), 'horizontal');
+
+  // Clamping ignores positive (rightward) drag and limits leftward drag to 78% of row width
+  assert.equal(clampNotificationSwipeLeft(50, 360), 0);
+  assert.equal(clampNotificationSwipeLeft(-45, 360), -45);
+  assert.ok(Math.abs(clampNotificationSwipeLeft(-500, 360) - -(360 * 0.78)) < 0.001);
+
+  // Threshold checks (min(88, width * 0.3))
+  assert.equal(shouldTriggerNotificationSwipeDelete(-87, 360), false);
+  assert.equal(shouldTriggerNotificationSwipeDelete(-88, 360), true);
+  assert.equal(shouldTriggerNotificationSwipeDelete(-72, 240), true);
+  assert.equal(shouldTriggerNotificationSwipeDelete(100, 360), false);
+});
+
 
 

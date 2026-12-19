@@ -388,3 +388,33 @@ export function formatGasSheetChangeSummary(params: {
     targetId: first.id,
   };
 }
+
+export const NOTIFICATION_SWIPE_DELETE_THRESHOLD_PX = 88;
+
+export function resolveNotificationSwipeAxis(
+  dx: number,
+  dy: number
+): 'none' | 'horizontal' | 'vertical' {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return 'vertical';
+  if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return 'none';
+  if (dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+    return 'horizontal';
+  }
+  return 'vertical';
+}
+
+export function clampNotificationSwipeLeft(dx: number, rowWidth: number): number {
+  if (!Number.isFinite(dx) || !Number.isFinite(rowWidth) || rowWidth <= 0) return 0;
+  const maxLeftOffset = -(rowWidth * 0.78);
+  return Math.min(0, Math.max(dx, maxLeftOffset));
+}
+
+export function shouldTriggerNotificationSwipeDelete(
+  dragX: number,
+  rowWidth: number
+): boolean {
+  if (!Number.isFinite(dragX) || !Number.isFinite(rowWidth) || rowWidth <= 0) return false;
+  const threshold = Math.min(NOTIFICATION_SWIPE_DELETE_THRESHOLD_PX, rowWidth * 0.3);
+  return dragX <= -threshold;
+}
+
