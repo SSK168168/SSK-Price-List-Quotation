@@ -69,6 +69,16 @@ import {
   initGoogleAuth,
   invalidateGoogleAccessToken,
 } from './services/googleAuth';
+import {
+  broadcastProductAlert,
+  clearServiceWorkerBadge,
+  deleteProductRowFromSupabase,
+  notifyServiceWorkerAlert,
+  shouldSkipSelfActor,
+  subscribeSupabaseLiveAlerts,
+  syncProductRowToSupabase,
+  type SupabaseRealtimeStatus,
+} from './services/supabaseRealtime';
 import { useLanguage } from './contexts/LanguageContext';
 import {
   canAccessBackorders,
@@ -203,6 +213,7 @@ export default function App() {
   const [undoToasts, setUndoToasts] = useState<UndoToastItem[]>([]);
 
   const [wsConnected, setWsConnected] = useState(false);
+  const [supabaseStatus, setSupabaseStatus] = useState<SupabaseRealtimeStatus>('unconfigured');
   const [syncing, setSyncing] = useState(false);
   const [initialDataLoaded, setInitialDataLoaded] = useState(false);
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
@@ -256,6 +267,8 @@ export default function App() {
   quotationsRef.current = quotations;
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
   const notificationsInitializedRef = useRef(false);
+  const notificationsRef = useRef<RealtimeNotification[]>(notifications);
+  notificationsRef.current = notifications;
   const notifDrawerOpenRef = useRef(notifDrawerOpen);
   notifDrawerOpenRef.current = notifDrawerOpen;
   const baseDocumentTitleRef = useRef<string>(
@@ -341,43 +354,40 @@ export default function App() {
     }, 6000);
   }, []);
 
-  const showBrowserPopupNotification = useCallback((notif: RealtimeNotification) => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (window.Notification.permission !== 'granted') return;
-    const iconUrl = resolvePublicAssetUrl('/pwa-192x192.png', import.meta.env.BASE_URL);
-    try {
-      const n = new window.Notification(notif.title, {
-        body: notif.message,
-        tag: notif.id,
-        icon: iconUrl,
-      });
-      n.onclick = () => {
+  const showBrowserPopupNotification = useCallback(
+    (notif: RealtimeNotification) => {
+      if (typeof window === 'undefined' || !('Notification' in window)) return;
+      if (window.Notification.permission !== 'granted') return;
+      const iconUrl = resolvePublicAssetUrl('/pwa-192x192.png', import.meta.env.BASE_URL);
+      const badgeCount = Math.max(
+        1,
+        computeUnreadCount(notificationsRef.current, user?.username)
+      );
+
+      void notifyServiceWorkerAlert(notif, badgeCount, iconUrl).then((handledBySw) => {
+        if (handledBySw) return;
         try {
-          window.focus();
-          n.close();
+          const n = new window.Notification(notif.title, {
+            body: notif.message,
+            tag: 'ssk-live-alert',
+            icon: iconUrl,
+          });
+          n.onclick = () => {
+            try {
+              window.focus();
+              n.close();
+            } catch {
+              // ignore focus errors
+            }
+            openNotificationsRef.current(notif.id);
+          };
         } catch {
-          // ignore focus errors
+          // ignore unsupported browser Notification constructor
         }
-        openNotificationsRef.current(notif.id);
-      };
-    } catch {
-      // Fallback for mobile browsers (Android Chrome / iPadOS / iOS PWAs) that require ServiceWorkerRegistration.showNotification
-      if ('serviceWorker' in navigator) {
-        void navigator.serviceWorker
-          .getRegistration()
-          .then((reg) =>
-            reg?.showNotification(notif.title, {
-              body: notif.message,
-              tag: notif.id,
-              icon: iconUrl,
-              badge: iconUrl,
-              data: { notificationId: notif.id },
-            })
-          )
-          .catch(() => undefined);
-      }
-    }
-  }, []);
+      });
+    },
+    [user?.username]
+  );
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
@@ -977,6 +987,86 @@ export default function App() {
     };
   }, [user, syncData, processIncomingNotifications, resetToLoggedOutState, t]);
 
+  // Supabase Realtime (< 1s Broadcast 'live-alerts' + Postgres Changes on public.products)
+  useEffect(() => {
+    if (!user) {
+      setSupabaseStatus('unconfigured');
+      return;
+    }
+
+    let refreshTimer: number | null = null;
+    const scheduleBackgroundRefresh = () => {
+      if (refreshTimer !== null) return;
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = null;
+        if (document.visibilityState === 'visible') {
+          knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
+          void syncData();
+        }
+      }, 1200);
+    };
+
+    const unsubscribe = subscribeSupabaseLiveAlerts({
+      onStatusChange: (status) => {
+        setSupabaseStatus(status);
+      },
+      onBroadcastAlert: (notif) => {
+        if (shouldSkipSelfActor(notif.actor, user.name, user.username)) return;
+        setNotifications((prev) =>
+          prev.some((n) => n.id === notif.id)
+            ? prev
+            : [notif, ...prev].slice(0, 60)
+        );
+        processIncomingNotifications([notif]);
+        setLastSyncedAt(new Date().toISOString());
+        scheduleBackgroundRefresh();
+      },
+      onProductUpsert: (incomingProduct, notif) => {
+        setProducts((prev) => {
+          const idx = prev.findIndex(
+            (p) =>
+              p.id === incomingProduct.id ||
+              (incomingProduct.code && p.code === incomingProduct.code)
+          );
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = { ...next[idx], ...incomingProduct };
+            return next;
+          }
+          return [...prev, incomingProduct];
+        });
+        setLastSyncedAt(new Date().toISOString());
+        if (notif && !shouldSkipSelfActor(notif.actor, user.name, user.username)) {
+          setNotifications((prev) =>
+            prev.some((n) => n.id === notif.id)
+              ? prev
+              : [notif, ...prev].slice(0, 60)
+          );
+          processIncomingNotifications([notif]);
+        }
+      },
+      onProductDelete: (deletedId, notif) => {
+        setProducts((prev) => prev.filter((p) => p.id !== deletedId && p.code !== deletedId));
+        setLastSyncedAt(new Date().toISOString());
+        if (notif && !shouldSkipSelfActor(notif.actor, user.name, user.username)) {
+          setNotifications((prev) =>
+            prev.some((n) => n.id === notif.id)
+              ? prev
+              : [notif, ...prev].slice(0, 60)
+          );
+          processIncomingNotifications([notif]);
+        }
+      },
+    });
+
+    return () => {
+      if (refreshTimer !== null) {
+        window.clearTimeout(refreshTimer);
+      }
+      unsubscribe();
+    };
+  }, [user, syncData, processIncomingNotifications]);
+
   // Real-Time Google Sheets -> App auto-polling (every 12 seconds when browser OAuth is used;
   // when server Service Account or GAS is used, backend performs this automatically)
   useEffect(() => {
@@ -1524,6 +1614,16 @@ export default function App() {
       setProducts((prev) => [...prev, res.product]);
       knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
       applyMutationMeta(res);
+      void syncProductRowToSupabase(res.product, user.name || user.username);
+      void broadcastProductAlert({
+        actionType: 'create',
+        productId: res.product.id,
+        code: res.product.code,
+        name: res.product.name,
+        title: 'เพิ่มสินค้าใหม่',
+        body: [res.product.code, res.product.name].filter(Boolean).join(' - '),
+        sender: user.name || user.username,
+      });
       await autoPushToSheets(['products']);
       await refreshAfterMutationIfNoWs();
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('เพิ่มรายการสินค้าเรียบร้อยแล้ว', 'Product added successfully'), 'success');
@@ -1543,6 +1643,16 @@ export default function App() {
       setProducts((prev) => prev.map((p) => (p.id === id ? res.product : p)));
       knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
       applyMutationMeta(res);
+      void syncProductRowToSupabase(res.product, user.name || user.username);
+      void broadcastProductAlert({
+        actionType: 'update',
+        productId: res.product.id,
+        code: res.product.code,
+        name: res.product.name,
+        title: 'อัปเดตรายการสินค้า',
+        body: [res.product.code, res.product.name].filter(Boolean).join(' - '),
+        sender: user.name || user.username,
+      });
       await autoPushToSheets(['products']);
       await refreshAfterMutationIfNoWs();
       showAlert(t('บันทึกสำเร็จ', 'Saved'), t('แก้ไขรายการสินค้าเรียบร้อยแล้ว', 'Product updated successfully'), 'success');
@@ -1569,6 +1679,16 @@ export default function App() {
           setProducts((prev) => prev.filter((p) => p.id !== product.id));
           knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
           applyMutationMeta(res);
+          void deleteProductRowFromSupabase(product.id);
+          void broadcastProductAlert({
+            actionType: 'delete',
+            productId: product.id,
+            code: product.code,
+            name: product.name,
+            title: 'ลบรายการสินค้า',
+            body: [product.code, product.name].filter(Boolean).join(' - '),
+            sender: user.name || user.username,
+          });
           await autoPushToSheets(['products']);
           await refreshAfterMutationIfNoWs();
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบรายการสินค้าเรียบร้อยแล้ว', 'Product deleted successfully'), 'success');
@@ -1592,6 +1712,16 @@ export default function App() {
       setProducts((prev) => [...prev, res.product]);
       knownHashesRef.current = { ...knownHashesRef.current, products: undefined };
       applyMutationMeta(res);
+      void syncProductRowToSupabase(res.product, user.name || user.username);
+      void broadcastProductAlert({
+        actionType: 'create',
+        productId: res.product.id,
+        code: res.product.code,
+        name: res.product.name,
+        title: 'เพิ่มสินค้าใหม่',
+        body: [res.product.code, res.product.name].filter(Boolean).join(' - '),
+        sender: user.name || user.username,
+      });
       await autoPushToSheets(['products']);
       await refreshAfterMutationIfNoWs();
       return res.product;
@@ -2194,6 +2324,9 @@ export default function App() {
       document.title = formatDocumentTitleWithBadge(baseDocumentTitleRef.current, count);
     }
     void syncAppBadgeSafe(count);
+    if (count === 0) {
+      void clearServiceWorkerBadge();
+    }
   }, [unreadNotifications, user]);
 
   const handleMarkAllRead = useCallback(async () => {
@@ -2433,6 +2566,7 @@ export default function App() {
         currentUsername={user.username}
         currentRole={user.role}
         wsConnected={wsConnected}
+        supabaseLive={supabaseStatus === 'connected'}
         onMarkOneRead={handleMarkOneRead}
         onMarkAllRead={handleMarkAllRead}
         onClearAll={handleClearNotifications}

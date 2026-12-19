@@ -93,6 +93,7 @@ interface NotificationDrawerProps {
   currentUsername: string;
   currentRole: UserRole;
   wsConnected: boolean;
+  supabaseLive?: boolean;
   onMarkOneRead: (id: string) => void;
   onMarkAllRead: () => void;
   onClearAll: () => void;
@@ -106,6 +107,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   currentUsername,
   currentRole,
   wsConnected,
+  supabaseLive = false,
   onMarkOneRead,
   onMarkAllRead,
   onClearAll,
@@ -175,9 +177,11 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 {t('การแจ้งเตือนระบบ', 'System Notifications')}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {wsConnected
-                  ? t('เชื่อมต่อฐานข้อมูลปกติ', 'Connected')
-                  : t('กำลังเชื่อมต่อใหม่...', 'Reconnecting...')}{' '}
+                {supabaseLive
+                  ? t('เรียลไทม์ Supabase ทำงานอยู่ (< 1 วินาที)', 'Supabase Live (< 1s)')
+                  : wsConnected
+                    ? t('เชื่อมต่อฐานข้อมูลปกติ', 'Connected')
+                    : t('กำลังเชื่อมต่อใหม่...', 'Reconnecting...')}{' '}
                 · {t(`ออนไลน์ ${onlineUsers.length} คน`, `${onlineUsers.length} Online`)}
               </p>
             </div>

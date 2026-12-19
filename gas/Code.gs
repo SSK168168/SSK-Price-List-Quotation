@@ -86,6 +86,10 @@ var PROP_SHEETS_CONFIG = 'GAS_SHEETS_CONFIG';
 var PROP_NOTIFICATIONS = 'GAS_NOTIFICATIONS';
 var PROP_FAVICON_URL = 'SSK_FAVICON_URL';
 var PROP_FAVICON_FILE_ID = 'SSK_FAVICON_FILE_ID';
+var DEFAULT_SUPABASE_URL = 'https://trbocucwmaxlrgqzcslf.supabase.co';
+var PROP_SUPABASE_URL = 'SUPABASE_URL';
+var PROP_SUPABASE_SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY';
+var SUPABASE_BATCH_SIZE = 500;
 
 var CACHE_PRODUCTS_PREFIX = 'SSK_PRODUCTS_V3';
 var CACHE_ENTITY_PREFIX = 'SSK_ENTITY_V2';
@@ -444,6 +448,14 @@ function doPost(e) {
           : '{}';
     if (!raw) raw = '{}';
     var req = JSON.parse(raw);
+    if (
+      req &&
+      (req.action === 'upsertProduct' || req.action === 'deleteProduct' || req.action === 'ping')
+    ) {
+      var supaActionRes = handleSupabaseBackupAction_(req);
+      return ContentService.createTextOutput(JSON.stringify(supaActionRes))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
     var result = gasApiDispatch(req);
     return ContentService.createTextOutput(JSON.stringify(result))
       .setMimeType(ContentService.MimeType.JSON);
@@ -465,8 +477,11 @@ function onOpen() {
   try {
     var ui = SpreadsheetApp.getUi();
     ui.createMenu('SSK ระบบซิงค์')
-      .addItem('ติดตั้ง Trigger อัตโนมัติ (onEdit / onChange)', 'installSyncTriggers')
+      .addItem('ติดตั้ง Trigger อัตโนมัติ (onEdit / onChange / Keep-Alive)', 'installSyncTriggers')
       .addItem('ล้างแคชและซิงค์ข้อมูลล่าสุด', 'refreshAllSyncCaches')
+      .addSeparator()
+      .addItem('ตั้งค่า Supabase Realtime (URL & Service Key)', 'configureSupabaseRealtime')
+      .addItem('ซิงค์สินค้าทั้งหมดเข้า Supabase (ทีละ 500 แถว)', 'syncAllProductsToSupabaseInBatches')
       .addSeparator()
       .addItem('ติดตั้งโลโก้แอป (Google Drive)', 'installAppLogoOnDrive')
       .addItem('ตั้งค่าลิงก์โลโก้แอปเอง (HTTPS)', 'setCustomAppLogoUrl')
@@ -499,11 +514,17 @@ function handleSheetEditTrigger_(e) {
     // Structural changes (insert/remove row, rename sheet, format) invalidate all tabs safely
     if (!editedName || (changeType && changeType !== 'EDIT')) {
       invalidateAllCaches_(ss, mapping);
+      if (changeType === 'REMOVE_ROW') {
+        syncDeletedProductRowsToSupabase_(ss, mapping);
+      }
       return;
     }
 
     if (editedName === mapping.products) {
       invalidateProductsCache_(ss, mapping);
+      if (sheet && range) {
+        syncEditedProductRangeToSupabase_(sheet, range);
+      }
     } else if (editedName === mapping.customers) {
       invalidateEntityCache_(ss.getId(), 'customers', mapping.customers);
     } else if (editedName === mapping.quotations) {
@@ -555,12 +576,19 @@ function installSyncTriggers() {
     var existing = ScriptApp.getProjectTriggers();
     for (var i = 0; i < existing.length; i++) {
       var fn = existing[i].getHandlerFunction();
-      if (fn === 'onSheetEditTrigger' || fn === 'onSheetChangeTrigger') {
+      if (
+        fn === 'onSheetEditTrigger' ||
+        fn === 'onSheetChangeTrigger' ||
+        fn === 'keepSupabaseAlive'
+      ) {
         ScriptApp.deleteTrigger(existing[i]);
       }
     }
     ScriptApp.newTrigger('onSheetEditTrigger').forSpreadsheet(ss).onEdit().create();
     ScriptApp.newTrigger('onSheetChangeTrigger').forSpreadsheet(ss).onChange().create();
+    if (getSupabaseServerConfig_()) {
+      ScriptApp.newTrigger('keepSupabaseAlive').timeBased().everyDays(1).atHour(8).create();
+    }
     invalidateAllCaches_(ss);
     try {
       SpreadsheetApp.getUi().alert(
@@ -4434,4 +4462,363 @@ function filterAllowedTargets_(targets, role) {
   }
   return out;
 }
+
+/* ==================== Supabase Realtime & Delta Sync ==================== */
+
+function getSupabaseServerConfig_() {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var url = String(props.getProperty(PROP_SUPABASE_URL) || DEFAULT_SUPABASE_URL || '').trim();
+    var serviceKey = String(props.getProperty(PROP_SUPABASE_SERVICE_ROLE_KEY) || '').trim();
+    if (!url || !serviceKey || url.indexOf('https://') !== 0) {
+      return null;
+    }
+    return {
+      url: url.replace(/\/+$/, ''),
+      serviceKey: serviceKey
+    };
+  } catch (err) {
+    return null;
+  }
+}
+
+function configureSupabaseRealtime() {
+  var ui = SpreadsheetApp.getUi();
+  var props = PropertiesService.getScriptProperties();
+  var currentUrl = props.getProperty(PROP_SUPABASE_URL) || DEFAULT_SUPABASE_URL;
+
+  var urlPrompt = ui.prompt(
+    'ตั้งค่า Supabase URL',
+    'กรอก Project URL (ปัจจุบัน: ' + currentUrl + ')',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (urlPrompt.getSelectedButton() !== ui.Button.OK) return;
+  var nextUrl = String(urlPrompt.getResponseText() || currentUrl).trim().replace(/\/+$/, '');
+  if (!nextUrl || nextUrl.indexOf('https://') !== 0) {
+    ui.alert('Supabase URL ต้องขึ้นต้นด้วย https://');
+    return;
+  }
+
+  var keyPrompt = ui.prompt(
+    'ตั้งค่า Supabase Service Role Key',
+    'วาง service_role key จาก Supabase Dashboard > Project Settings > API (จะเก็บไว้อย่างปลอดภัยใน Script Properties)',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (keyPrompt.getSelectedButton() !== ui.Button.OK) return;
+  var nextKey = String(keyPrompt.getResponseText() || '').trim();
+  if (!nextKey || nextKey.length < 20) {
+    ui.alert('Service Role Key ไม่ถูกต้อง');
+    return;
+  }
+
+  props.setProperty(PROP_SUPABASE_URL, nextUrl);
+  props.setProperty(PROP_SUPABASE_SERVICE_ROLE_KEY, nextKey);
+  ui.alert('บันทึกการตั้งค่า Supabase Realtime เรียบร้อยแล้ว');
+}
+
+function supabaseRestRequest_(method, path, bodyObj, extraHeaders) {
+  var cfg = getSupabaseServerConfig_();
+  if (!cfg) return null;
+
+  var headers = {
+    apikey: cfg.serviceKey,
+    Authorization: 'Bearer ' + cfg.serviceKey,
+    'Content-Type': 'application/json'
+  };
+  if (extraHeaders) {
+    for (var k in extraHeaders) {
+      if (Object.prototype.hasOwnProperty.call(extraHeaders, k)) {
+        headers[k] = extraHeaders[k];
+      }
+    }
+  }
+
+  var options = {
+    method: method,
+    headers: headers,
+    muteHttpExceptions: true
+  };
+  if (bodyObj !== null && bodyObj !== undefined) {
+    options.payload = JSON.stringify(bodyObj);
+  }
+
+  var response = UrlFetchApp.fetch(cfg.url + path, options);
+  var status = response.getResponseCode();
+  var text = response.getContentText();
+  if (status < 200 || status >= 300) {
+    throw new Error('Supabase HTTP ' + status + ': ' + text);
+  }
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    return text;
+  }
+}
+
+function sendSupabaseRealtimeBroadcast_(title, body, productId, actionType, sender) {
+  if (!getSupabaseServerConfig_()) return;
+  try {
+    supabaseRestRequest_('POST', '/realtime/v1/api/broadcast', {
+      messages: [
+        {
+          topic: 'realtime:live-alerts',
+          event: 'product-alert',
+          payload: {
+            id: 'gas-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000),
+            actionType: actionType || 'update',
+            title: title || 'อัปเดตรายการสินค้า',
+            body: body || '',
+            productId: productId || '',
+            sender: sender || 'Google Sheets',
+            timestamp: new Date().toISOString()
+          }
+        }
+      ]
+    });
+  } catch (err) {
+    // Non-blocking: ignore broadcast errors so spreadsheet edits stay fast
+  }
+}
+
+function formatSupabasePercent_(val, fallback) {
+  if (val === undefined || val === null || val === '') return fallback;
+  if (typeof val === 'number') {
+    var pct = val > 0 && val <= 1 ? Math.round(val * 10000) / 100 : val;
+    return pct + '%';
+  }
+  return String(val).trim() || fallback;
+}
+
+function sheetRowToSupabaseProduct_(row) {
+  var code = String(row[0] !== undefined && row[0] !== null ? row[0] : '').trim();
+  var name = String(row[1] !== undefined && row[1] !== null ? row[1] : '').trim();
+  if (!code && !name) return null;
+
+  var id = code || name;
+  var rawPrice = String(row[4] !== undefined && row[4] !== null ? row[4] : '0').replace(/,/g, '').trim();
+  var parsedPrice = Number(rawPrice);
+  if (!isFinite(parsedPrice)) parsedPrice = 0;
+
+  return {
+    id: id,
+    code: code,
+    name: name || code,
+    pkg: String(row[2] || '-').trim() || '-',
+    unit: String(row[3] || 'ชิ้น').trim() || 'ชิ้น',
+    price: parsedPrice,
+    discount: formatSupabasePercent_(row[5], '0%'),
+    cash_percent: formatSupabasePercent_(row[6], '3%'),
+    note: String(row[7] || '-').trim() || '-',
+    category: String(row[8] || 'อื่นๆ').trim() || 'อื่นๆ',
+    updated_by: 'Google Sheets',
+    updated_at: new Date().toISOString()
+  };
+}
+
+function syncEditedProductRangeToSupabase_(sheet, range) {
+  if (!getSupabaseServerConfig_()) return;
+  var startRow = range.getRow();
+  var numRows = range.getNumRows();
+  var firstDataRow = Math.max(2, startRow);
+  var lastDataRow = startRow + numRows - 1;
+  if (lastDataRow < firstDataRow) return;
+
+  var values = sheet.getRange(firstDataRow, 1, lastDataRow - firstDataRow + 1, 9).getValues();
+  var records = [];
+  for (var i = 0; i < values.length; i++) {
+    var rec = sheetRowToSupabaseProduct_(values[i]);
+    if (rec) records.push(rec);
+  }
+  if (records.length === 0) return;
+
+  supabaseRestRequest_(
+    'POST',
+    '/rest/v1/products?on_conflict=id',
+    records,
+    { Prefer: 'resolution=merge-duplicates,return=minimal' }
+  );
+
+  var first = records[0];
+  var label = (first.code ? first.code + ' - ' : '') + first.name;
+  if (records.length > 1) {
+    label += ' (และอีก ' + (records.length - 1) + ' รายการ)';
+  }
+  sendSupabaseRealtimeBroadcast_(
+    'อัปเดตสินค้าใน Google Sheets',
+    label,
+    first.id,
+    'update',
+    'Google Sheets'
+  );
+}
+
+function syncDeletedProductRowsToSupabase_(ss, mapping) {
+  if (!getSupabaseServerConfig_()) return;
+  var sheet = ss.getSheetByName(mapping.products);
+  if (!sheet) return;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+
+  var idValues = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  var seen = {};
+  var activeIds = [];
+  for (var i = 0; i < idValues.length; i++) {
+    var id = String(idValues[i][0] !== undefined && idValues[i][0] !== null ? idValues[i][0] : '').trim();
+    if (id && !seen[id]) {
+      seen[id] = true;
+      activeIds.push(id);
+    }
+  }
+  if (activeIds.length === 0) return;
+
+  supabaseRestRequest_(
+    'POST',
+    '/rest/v1/rpc/cleanup_deleted_products',
+    { active_ids: activeIds }
+  );
+  sendSupabaseRealtimeBroadcast_(
+    'ลบรายการสินค้าที่ไม่มีในชีตแล้ว',
+    'ซิงก์รายการสินค้าที่คงเหลือ ' + activeIds.length + ' รายการ',
+    '',
+    'delete',
+    'Google Sheets'
+  );
+}
+
+function onEditSyncSingleRow(e) {
+  handleSheetEditTrigger_(e);
+}
+
+function syncDeletedRowsOnly(e) {
+  handleSheetEditTrigger_(e || { changeType: 'REMOVE_ROW' });
+}
+
+function keepSupabaseAlive() {
+  if (!getSupabaseServerConfig_()) return null;
+  return supabaseRestRequest_('GET', '/rest/v1/products?select=id&limit=1', null);
+}
+
+function syncAllProductsToSupabaseInBatches() {
+  if (!getSupabaseServerConfig_()) {
+    throw new Error('กรุณาตั้งค่า Supabase URL และ Service Role Key ผ่านเมนู "SSK ระบบซิงค์ > ตั้งค่า Supabase Realtime" ก่อน');
+  }
+  var ss = getTargetSpreadsheet_();
+  var mapping = getResolvedMapping_(ss);
+  var sheet = ss.getSheetByName(mapping.products);
+  if (!sheet) throw new Error('ไม่พบชีต: ' + mapping.products);
+
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 0;
+
+  var values = sheet.getRange(2, 1, lastRow - 1, 9).getValues();
+  var allRecords = [];
+  var activeIds = [];
+  var seen = {};
+
+  for (var i = 0; i < values.length; i++) {
+    var rec = sheetRowToSupabaseProduct_(values[i]);
+    if (rec && !seen[rec.id]) {
+      seen[rec.id] = true;
+      allRecords.push(rec);
+      activeIds.push(rec.id);
+    }
+  }
+
+  for (var offset = 0; offset < allRecords.length; offset += SUPABASE_BATCH_SIZE) {
+    var chunk = allRecords.slice(offset, offset + SUPABASE_BATCH_SIZE);
+    supabaseRestRequest_(
+      'POST',
+      '/rest/v1/products?on_conflict=id',
+      chunk,
+      { Prefer: 'resolution=merge-duplicates,return=minimal' }
+    );
+  }
+
+  if (activeIds.length > 0) {
+    supabaseRestRequest_(
+      'POST',
+      '/rest/v1/rpc/cleanup_deleted_products',
+      { active_ids: activeIds }
+    );
+  }
+
+  sendSupabaseRealtimeBroadcast_(
+    'ซิงก์สินค้าทั้งหมดสำเร็จ',
+    'อัปเดตสินค้าเข้า Supabase จำนวน ' + allRecords.length + ' รายการ',
+    '',
+    'sync',
+    'Google Sheets'
+  );
+  return allRecords.length;
+}
+
+function handleSupabaseBackupAction_(payload) {
+  var action = String(payload.action || '');
+  if (action === 'ping') {
+    return { success: true, ok: true, pong: new Date().toISOString() };
+  }
+
+  var ss = getTargetSpreadsheet_();
+  var mapping = getResolvedMapping_(ss);
+  var sheet = ss.getSheetByName(mapping.products);
+  if (!sheet) {
+    return { success: false, ok: false, error: 'ไม่พบชีต: ' + mapping.products };
+  }
+
+  if (action === 'upsertProduct' && payload.product) {
+    var prod = payload.product;
+    var id = String(prod.id || prod.code || '').trim();
+    var code = String(prod.code || '').trim();
+    var rowValues = [
+      code,
+      String(prod.name || '').trim(),
+      String(prod.pkg || '-').trim() || '-',
+      String(prod.unit || 'ชิ้น').trim() || 'ชิ้น',
+      Number(prod.price || 0),
+      String(prod.discount || '0%').trim() || '0%',
+      String(prod.cash_percent || prod.cashPercent || '3%').trim() || '3%',
+      String(prod.note || '-').trim() || '-',
+      String(prod.category || 'อื่นๆ').trim() || 'อื่นๆ'
+    ];
+    var lastRow = sheet.getLastRow();
+    var targetRow = -1;
+    if (lastRow >= 2 && (code || id)) {
+      var codes = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (var i = 0; i < codes.length; i++) {
+        var cellId = String(codes[i][0] || '').trim();
+        if (cellId && (cellId === code || cellId === id)) {
+          targetRow = i + 2;
+          break;
+        }
+      }
+    }
+    if (targetRow > 0) {
+      sheet.getRange(targetRow, 1, 1, 9).setValues([rowValues]);
+    } else {
+      sheet.getRange(Math.max(2, lastRow + 1), 1, 1, 9).setValues([rowValues]);
+    }
+    invalidateProductsCache_(ss, mapping);
+    return { success: true, ok: true, action: action, row: targetRow > 0 ? targetRow : Math.max(2, lastRow + 1) };
+  }
+
+  if (action === 'deleteProduct' && payload.id) {
+    var delId = String(payload.id).trim();
+    var totalRows = sheet.getLastRow();
+    if (totalRows >= 2) {
+      var allCodes = sheet.getRange(2, 1, totalRows - 1, 1).getValues();
+      for (var j = allCodes.length - 1; j >= 0; j--) {
+        if (String(allCodes[j][0] || '').trim() === delId) {
+          sheet.deleteRow(j + 2);
+          invalidateProductsCache_(ss, mapping);
+          return { success: true, ok: true, deleted: true, row: j + 2 };
+        }
+      }
+    }
+    return { success: true, ok: true, deleted: false };
+  }
+
+  return { success: false, ok: false, error: 'Unsupported action: ' + action };
+}
+
 
