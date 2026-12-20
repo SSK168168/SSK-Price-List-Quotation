@@ -258,10 +258,23 @@ function ensureDataDir() {
   }
 }
 
+const DEFAULT_VAPID_SUBJECT = 'mailto:srisongsakul.ssk@gmail.com';
+const DISPATCH_DEDUPE_TTL_MS = 120_000;
+
+export function normalizeVapidSubject(raw: unknown): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'mailto:admin@example.com') {
+    return DEFAULT_VAPID_SUBJECT;
+  }
+  if (/^(mailto:|https:\/\/)/i.test(trimmed)) return trimmed;
+  if (trimmed.includes('@')) return `mailto:${trimmed}`;
+  return DEFAULT_VAPID_SUBJECT;
+}
+
 function loadOrCreateVapidKeys(): VapidKeyPair {
   const envPublic = String(process.env.VAPID_PUBLIC_KEY || '').trim();
   const envPrivate = String(process.env.VAPID_PRIVATE_KEY || '').trim();
-  const envSubject = String(process.env.VAPID_SUBJECT || 'mailto:admin@example.com').trim();
+  const envSubject = normalizeVapidSubject(process.env.VAPID_SUBJECT);
 
   if (envPublic && envPrivate) {
     return { publicKey: envPublic, privateKey: envPrivate, subject: envSubject };
@@ -274,7 +287,7 @@ function loadOrCreateVapidKeys(): VapidKeyPair {
         return {
           publicKey: parsed.publicKey,
           privateKey: parsed.privateKey,
-          subject: parsed.subject || envSubject,
+          subject: normalizeVapidSubject(parsed.subject || envSubject),
         };
       }
     }
@@ -371,6 +384,7 @@ export class PushNotificationService {
   private readonly keys: VapidKeyPair;
   private subscriptions: StoredPushSubscription[];
   private state: PushStateData;
+  private recentDispatchedIds = new Map<string, number>();
 
   constructor() {
     this.keys = loadOrCreateVapidKeys();
@@ -385,6 +399,34 @@ export class PushNotificationService {
 
   getSubscriptionCount(): number {
     return this.subscriptions.length;
+  }
+
+  hasSubscription(endpoint: string, username?: string): boolean {
+    const cleanEndpoint = String(endpoint || '').trim();
+    if (!cleanEndpoint) return false;
+    const userKey = String(username ?? '').trim().toLowerCase();
+    return this.subscriptions.some((sub) => {
+      if (sub.endpoint !== cleanEndpoint) return false;
+      if (!userKey) return true;
+      return sub.username.trim().toLowerCase() === userKey;
+    });
+  }
+
+  hasRecentlyDispatched(notificationId: string, nowMs = Date.now()): boolean {
+    const cleanId = String(notificationId || '').trim();
+    if (!cleanId) return false;
+    this.pruneRecentDispatches(nowMs);
+    const ts = this.recentDispatchedIds.get(cleanId);
+    return typeof ts === 'number' && nowMs - ts <= DISPATCH_DEDUPE_TTL_MS;
+  }
+
+  private pruneRecentDispatches(nowMs = Date.now()): void {
+    if (this.recentDispatchedIds.size < 200) return;
+    for (const [id, ts] of this.recentDispatchedIds.entries()) {
+      if (nowMs - ts > DISPATCH_DEDUPE_TTL_MS) {
+        this.recentDispatchedIds.delete(id);
+      }
+    }
   }
 
   subscribe(username: string, input: BrowserPushSubscriptionInput): void {
@@ -490,6 +532,16 @@ export class PushNotificationService {
       getUnreadCount?: (username: string) => number;
     }
   ): Promise<PushDispatchResult> {
+    const notifId = String(notification.id || '').trim();
+    if (notifId) {
+      const nowMs = Date.now();
+      this.pruneRecentDispatches(nowMs);
+      if (this.hasRecentlyDispatched(notifId, nowMs)) {
+        return { recipients: 0, sent: 0, failed: 0, removedExpired: 0 };
+      }
+      this.recentDispatchedIds.set(notifId, nowMs);
+    }
+
     if (options.record !== false) {
       this.recordNotification(notification, {
         actorUsername: options.excludeUsername ?? notification.actor,
@@ -539,8 +591,14 @@ export class PushNotificationService {
             typeof err === 'object' && err !== null && 'statusCode' in err
               ? Number((err as { statusCode?: unknown }).statusCode)
               : 0;
+          const bodySnippet =
+            typeof err === 'object' && err !== null && 'body' in err
+              ? String((err as { body?: unknown }).body || '').slice(0, 120)
+              : err instanceof Error
+                ? err.message
+                : '';
           console.warn(
-            `[push] Delivery failed (${statusCode || 'ERR'}) to ${getEndpointHost(sub.endpoint)}`
+            `[push] Delivery failed (${statusCode || 'ERR'}) to ${getEndpointHost(sub.endpoint)}${bodySnippet ? `: ${bodySnippet}` : ''}`
           );
           if (statusCode === 404 || statusCode === 410) {
             expiredEndpoints.push(sub.endpoint);

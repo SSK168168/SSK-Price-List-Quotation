@@ -252,8 +252,17 @@ async function startServer() {
     }
 
     const allNotifications = store.getSnapshot().notifications;
+    const rawActorKey = String(raw.actor || '').trim().toLowerCase();
+    const matchedActorUser = store
+      .getUsersForAdmin()
+      .find(
+        (u) =>
+          u.username.trim().toLowerCase() === rawActorKey ||
+          u.name.trim().toLowerCase() === rawActorKey
+      );
+    const excludeUsername = matchedActorUser?.username || raw.actor;
     const pushResult = await pushService.sendNotification(savedNotif, {
-      excludeUsername: raw.actor,
+      excludeUsername,
       backorderOnly: raw.category === 'backorder',
       getUserRole: (username) =>
         store.getUserRole(username) || (isValidPushUsername(username) ? 'Users' : null),
@@ -303,8 +312,16 @@ async function startServer() {
       broadcast({ type: 'notification:new', payload: notification });
     }
     const allNotifications = store.getSnapshot().notifications;
+    const rawActor = String(options?.excludeUsername ?? notification.actor ?? '').trim().toLowerCase();
+    const matchedActorUser = store
+      .getUsersForAdmin()
+      .find(
+        (u) =>
+          u.username.trim().toLowerCase() === rawActor ||
+          u.name.trim().toLowerCase() === rawActor
+      );
     void pushService.sendNotification(notification, {
-      excludeUsername: options?.excludeUsername ?? notification.actor,
+      excludeUsername: matchedActorUser?.username || options?.excludeUsername || notification.actor,
       backorderOnly: options?.backorderOnly,
       getUserRole: (username) => store.getUserRole(username) || (isValidPushUsername(username) ? 'Users' : null),
       getUnreadCount: (username) => computeUnreadCount(allNotifications, username),
@@ -866,6 +883,24 @@ async function startServer() {
     });
   });
 
+  app.get('/api/push/status', (req, res) => {
+    const actor = resolvePushActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, subscribed: false });
+      return;
+    }
+    const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint : '';
+    const subscribed = endpoint
+      ? pushService.hasSubscription(endpoint, actor.username)
+      : false;
+    res.json({
+      success: true,
+      subscribed,
+      publicKey: pushService.getPublicKey(),
+      totalSubscriptions: pushService.getSubscriptionCount(),
+    });
+  });
+
   app.post('/api/push/subscribe', (req, res) => {
     const actor = resolvePushActor(req);
     if (!actor) {
@@ -945,7 +980,7 @@ async function startServer() {
       return;
     }
     const allowedCategories = new Set(['product', 'quotation', 'customer', 'backorder', 'user', 'system']);
-    const allowedActions = new Set(['created', 'updated', 'deleted', 'synced']);
+    const allowedActions = new Set(['created', 'updated', 'deleted', 'status', 'info', 'synced']);
     const category = allowedCategories.has(String(raw.category)) ? raw.category : 'system';
     const action = allowedActions.has(String(raw.action)) ? raw.action : 'updated';
     const title = String(raw.title || 'SSK Price List').trim().slice(0, 120);

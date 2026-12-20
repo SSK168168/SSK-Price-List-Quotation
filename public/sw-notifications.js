@@ -1,6 +1,15 @@
 const SSK_ALERT_TAG = 'ssk-live-alert';
 const SSK_BADGE_CACHE = 'ssk-badge-state-v1';
 const SSK_BADGE_URL = '/__ssk_badge_count__';
+const SSK_PUSH_META_URL = '/__ssk_push_meta__';
+
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
 
 function resolveAssetUrl(rawUrl, fallbackFile) {
   const scopeBase =
@@ -60,6 +69,47 @@ async function saveBadgeCount(count) {
   }
 }
 
+async function readSavedPushMeta() {
+  if (typeof self.caches === 'undefined') return null;
+  try {
+    const cache = await self.caches.open(SSK_BADGE_CACHE);
+    const res = await cache.match(SSK_PUSH_META_URL);
+    if (!res) return null;
+    const data = await res.json();
+    if (!data || typeof data !== 'object') return null;
+    return {
+      username: typeof data.username === 'string' ? data.username.trim() : '',
+      apiBase: typeof data.apiBase === 'string' ? data.apiBase.trim().replace(/\/+$/, '') : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function savePushMeta(meta) {
+  if (typeof self.caches === 'undefined') return;
+  try {
+    const cache = await self.caches.open(SSK_BADGE_CACHE);
+    if (!meta || !meta.username) {
+      await cache.delete(SSK_PUSH_META_URL);
+      return;
+    }
+    await cache.put(
+      SSK_PUSH_META_URL,
+      new Response(
+        JSON.stringify({
+          username: String(meta.username || '').trim(),
+          apiBase: String(meta.apiBase || '').trim().replace(/\/+$/, ''),
+          updatedAt: Date.now(),
+        }),
+        { headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
 async function updateBadgeSafe(count) {
   const normalized = normalizeBadgeCount(count);
   await saveBadgeCount(normalized);
@@ -74,6 +124,25 @@ async function updateBadgeSafe(count) {
     }
   } catch {
     // ignore unsupported contexts
+  }
+}
+
+async function showNotificationSafe(title, options) {
+  try {
+    await self.registration.showNotification(title, options);
+  } catch {
+    // Retry with minimal cross-platform options (older iOS/Android PWAs reject vibrate/renotify)
+    try {
+      await self.registration.showNotification(title, {
+        body: options.body || '',
+        icon: options.icon,
+        badge: options.badge,
+        tag: options.tag,
+        data: options.data,
+      });
+    } catch {
+      // ignore unrecoverable notification errors
+    }
   }
 }
 
@@ -104,7 +173,7 @@ self.addEventListener('message', (event) => {
 
     event.waitUntil(
       Promise.all([
-        self.registration.showNotification(title, {
+        showNotificationSafe(title, {
           body,
           icon,
           badge,
@@ -120,6 +189,10 @@ self.addEventListener('message', (event) => {
     event.waitUntil(updateBadgeSafe(data.badgeCount));
   } else if (data.type === 'SSK_CLEAR_BADGE') {
     event.waitUntil(updateBadgeSafe(0));
+  } else if (data.type === 'SSK_SET_PUSH_META') {
+    event.waitUntil(savePushMeta({ username: data.username, apiBase: data.apiBase }));
+  } else if (data.type === 'SSK_CLEAR_PUSH_META') {
+    event.waitUntil(savePushMeta(null));
   }
 });
 
@@ -149,7 +222,7 @@ self.addEventListener('push', (event) => {
         : (await readSavedBadgeCount()) + 1;
 
       await Promise.all([
-        self.registration.showNotification(title, {
+        showNotificationSafe(title, {
           body,
           icon,
           badge,
@@ -169,16 +242,22 @@ self.addEventListener('pushsubscriptionchange', (event) => {
   event.waitUntil(
     (async () => {
       try {
+        const meta = await readSavedPushMeta();
+        const scopeBase =
+          (self.registration && self.registration.scope) ||
+          (self.location ? `${self.location.origin}/` : '');
+        const apiUrl = (path) =>
+          meta && meta.apiBase
+            ? `${meta.apiBase}${path}`
+            : new URL(path.replace(/^\//, ''), scopeBase).href;
+
         let appServerKey =
           event.oldSubscription &&
           event.oldSubscription.options &&
           event.oldSubscription.options.applicationServerKey;
 
         if (!appServerKey) {
-          const scopeBase =
-            (self.registration && self.registration.scope) ||
-            (self.location ? `${self.location.origin}/` : '');
-          const keyRes = await fetch(new URL('api/push/public-key', scopeBase).href, {
+          const keyRes = await fetch(apiUrl('/api/push/public-key'), {
             cache: 'no-store',
           });
           if (keyRes.ok) {
@@ -195,6 +274,19 @@ self.addEventListener('pushsubscriptionchange', (event) => {
           userVisibleOnly: true,
           applicationServerKey: appServerKey,
         });
+        const nextSubJson = nextSub.toJSON();
+
+        // Directly re-register with server even when all app windows are completely closed
+        if (meta && meta.username) {
+          await fetch(apiUrl('/api/push/subscribe'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-username': meta.username,
+            },
+            body: JSON.stringify({ subscription: nextSubJson }),
+          }).catch(() => undefined);
+        }
 
         const clients = await self.clients.matchAll({
           type: 'window',
@@ -203,7 +295,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
         for (const client of clients) {
           client.postMessage({
             type: 'SSK_PUSH_SUBSCRIPTION_CHANGED',
-            subscription: nextSub.toJSON(),
+            subscription: nextSubJson,
           });
         }
       } catch {
@@ -232,10 +324,14 @@ self.addEventListener('notificationclick', (event) => {
           }
         }
         if (self.clients.openWindow) {
-          const targetUrl = notificationId
-            ? `./?notif=${encodeURIComponent(notificationId)}`
-            : './';
-          return self.clients.openWindow(targetUrl);
+          const scopeBase =
+            (self.registration && self.registration.scope) ||
+            (self.location ? `${self.location.origin}/` : '/');
+          const relTarget = notificationId
+            ? `?notif=${encodeURIComponent(notificationId)}`
+            : '';
+          const absoluteTarget = new URL(relTarget, scopeBase).href;
+          return self.clients.openWindow(absoluteTarget);
         }
         return undefined;
       })

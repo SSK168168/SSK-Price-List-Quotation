@@ -96,6 +96,7 @@ import {
   dispatchPushNotification,
   ensurePushSubscription,
   persistPushSubscriptionJson,
+  registerAppServiceWorker,
   removePushSubscription,
   syncPushBadgeState,
 } from './services/pushClient';
@@ -1221,8 +1222,9 @@ export default function App({
     'idle' | 'connecting' | 'subscribed' | 'unavailable' | 'unsupported'
   >('idle');
 
-  // Keep Web Push subscription synced automatically with backoff retry when permission is granted
+  // Keep Service Worker registered eagerly and Web Push synced automatically when permission is granted
   useEffect(() => {
+    void registerAppServiceWorker();
     if (!userUsername || typeof window === 'undefined' || !('Notification' in window)) {
       setPushSubscriptionState('idle');
       return;
@@ -1244,8 +1246,8 @@ export default function App({
         } else if (result === 'unsupported') {
           setPushSubscriptionState('unsupported');
         } else {
-          setPushSubscriptionState('connecting');
-          const delay = Math.min(30000, 2000 * Math.pow(1.6, attempt));
+          setPushSubscriptionState('unavailable');
+          const delay = Math.min(30000, 2500 * Math.pow(1.6, attempt));
           retryTimer = window.setTimeout(() => syncPush(attempt + 1), delay);
         }
       });
@@ -4183,11 +4185,13 @@ export default function App({
       if (typeof document !== 'undefined') {
         document.title = formatDocumentTitleWithBadge(baseDocumentTitleRef.current, count);
       }
-      void syncAppBadgeSafe(count);
-      void syncServiceWorkerBadge(count);
+      if (initialDataLoaded || !user) {
+        void syncAppBadgeSafe(count);
+        void syncServiceWorkerBadge(count);
+      }
     };
     applyBadge();
-    if (user?.username) {
+    if (user?.username && initialDataLoaded) {
       const timer = window.setTimeout(() => {
         void syncPushBadgeState(user.username, { unreadCount: count });
       }, 300);
@@ -4203,7 +4207,7 @@ export default function App({
       };
     }
     return undefined;
-  }, [unreadNotifications, user]);
+  }, [unreadNotifications, user, initialDataLoaded]);
 
   const handleMarkAllRead = useCallback(async () => {
     if (!user) return;
@@ -4254,12 +4258,12 @@ export default function App({
         setToasts([]);
       }
       if (!user) return;
-      const hasUnread = computeUnreadCount(notifications, user.username) > 0;
+      const hasUnread = computeUnreadCount(notificationsRef.current, user.username) > 0;
       if (hasUnread || targetNotificationId) {
         void handleMarkAllRead();
       }
     },
-    [handleMarkAllRead, notifications, user]
+    [handleMarkAllRead, user]
   );
   openNotificationsRef.current = handleOpenNotifications;
 
@@ -4291,6 +4295,9 @@ export default function App({
 
   const handleClearNotifications = async () => {
     if (!user) return;
+    const prevSnapshot = notificationsRef.current;
+    setNotifications([]);
+    setToasts([]);
     void syncAppBadgeSafe(0);
     void clearServiceWorkerBadge();
     void syncPushBadgeState(user.username, { cleared: true, unreadCount: 0 });
@@ -4298,7 +4305,7 @@ export default function App({
       const res = await clearNotificationsRequest(user.username);
       setNotifications(res.notifications);
     } catch {
-      // ignore
+      setNotifications(prevSnapshot);
     }
   };
 

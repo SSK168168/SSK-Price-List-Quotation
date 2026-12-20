@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  PushNotificationService,
   buildPushPayload,
   computeTrackedUnreadCount,
   filterRecipientSubscriptions,
   isValidPushEndpoint,
   isValidPushSubscriptionInput,
   isValidPushUsername,
+  normalizeVapidSubject,
   removePushSubscriptionRecord,
   upsertPushSubscriptionRecord,
   upsertTrackedNotification,
@@ -166,3 +168,35 @@ test('buildPushPayload preserves exact unread badge count including 0 and sets p
   const parsedZero = JSON.parse(buildPushPayload(notif, 0));
   assert.equal(parsedZero.badgeCount, 0);
 });
+
+test('normalizeVapidSubject replaces placeholder @example.com subjects for APNs compatibility', () => {
+  assert.equal(normalizeVapidSubject(''), 'mailto:srisongsakul.ssk@gmail.com');
+  assert.equal(normalizeVapidSubject('mailto:admin@example.com'), 'mailto:srisongsakul.ssk@gmail.com');
+  assert.equal(normalizeVapidSubject('ops@company.co.th'), 'mailto:ops@company.co.th');
+  assert.equal(normalizeVapidSubject('https://example.co.th/contact'), 'https://example.co.th/contact');
+});
+
+test('PushNotificationService suppresses duplicate dispatches and tracks active subscriptions', async () => {
+  const svc = new PushNotificationService();
+  const res1 = await svc.sendNotification(
+    {
+      id: 'dedupe-test-1',
+      category: 'product',
+      action: 'updated',
+      title: 'Test',
+      message: 'Body',
+      actor: 'admin1',
+      createdAt: new Date().toISOString(),
+      readBy: [],
+    },
+    {
+      excludeUsername: 'admin1',
+      record: false,
+      getUserRole: () => 'Users',
+    }
+  );
+  assert.equal(res1.recipients, 0);
+  assert.equal(svc.hasRecentlyDispatched('dedupe-test-1'), true);
+  assert.equal(svc.hasSubscription('https://fcm.googleapis.com/fcm/send/non-existent'), false);
+});
+

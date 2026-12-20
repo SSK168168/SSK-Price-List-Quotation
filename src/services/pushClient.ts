@@ -102,6 +102,52 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
+export async function registerAppServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return null;
+  if (isGasRuntime() || !('serviceWorker' in navigator)) return null;
+  try {
+    let reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) {
+      const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> })?.env;
+      const basePath =
+        typeof metaEnv?.BASE_URL === 'string' && metaEnv.BASE_URL ? metaEnv.BASE_URL : '/';
+      const swUrl = metaEnv?.DEV ? `${basePath}dev-sw.js?dev-sw` : `${basePath}sw.js`;
+      reg = await navigator.serviceWorker.register(swUrl, {
+        scope: basePath,
+        type: 'classic',
+      });
+    }
+    return reg;
+  } catch {
+    return null;
+  }
+}
+
+function sendPushMetaToServiceWorker(
+  registration: ServiceWorkerRegistration | null | undefined,
+  username: string | null
+): void {
+  const target =
+    registration?.active ||
+    registration?.waiting ||
+    registration?.installing ||
+    (typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : null);
+  if (!target) return;
+  try {
+    if (!username) {
+      target.postMessage({ type: 'SSK_CLEAR_PUSH_META' });
+      return;
+    }
+    target.postMessage({
+      type: 'SSK_SET_PUSH_META',
+      username: username.trim(),
+      apiBase: getPushApiBaseUrl(),
+    });
+  } catch {
+    // ignore postMessage errors
+  }
+}
+
 async function getReadyServiceWorkerRegistration(
   timeoutMs = 10000
 ): Promise<ServiceWorkerRegistration | null> {
@@ -111,17 +157,7 @@ async function getReadyServiceWorkerRegistration(
 
   let reg = await navigator.serviceWorker.getRegistration();
   if (!reg) {
-    try {
-      const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> })?.env;
-      const basePath = typeof metaEnv?.BASE_URL === 'string' && metaEnv.BASE_URL ? metaEnv.BASE_URL : '/';
-      const swUrl = metaEnv?.DEV ? `${basePath}dev-sw.js?dev-sw` : `${basePath}sw.js`;
-      reg = await navigator.serviceWorker.register(swUrl, {
-        scope: basePath,
-        type: 'classic',
-      });
-    } catch {
-      // fall through to serviceWorker.ready wait below
-    }
+    reg = (await registerAppServiceWorker()) ?? undefined;
   }
 
   if (reg?.active && reg.active.state === 'activated') {
@@ -175,7 +211,11 @@ async function attemptPushSubscriptionOnce(
   }
 
   const subJson = subscription.toJSON();
-  return await persistPushSubscriptionJson(cleanUser, subJson);
+  const result = await persistPushSubscriptionJson(cleanUser, subJson);
+  if (result === 'subscribed') {
+    sendPushMetaToServiceWorker(registration, cleanUser);
+  }
+  return result;
 }
 
 export async function ensurePushSubscription(
@@ -242,6 +282,7 @@ export async function removePushSubscription(username: string): Promise<void> {
   if (!cleanUser || !isWebPushSupported()) return;
   try {
     const registration = await navigator.serviceWorker.getRegistration();
+    sendPushMetaToServiceWorker(registration, null);
     const subscription = await registration?.pushManager?.getSubscription();
     if (!subscription) return;
     await fetch(buildPushApiUrl('/api/push/unsubscribe'), {

@@ -361,17 +361,23 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       : 'unsupported'
   );
   const [localPushStatus, setLocalPushStatus] = useState<
-    'idle' | 'connecting' | 'subscribed' | 'unsupported'
+    'idle' | 'connecting' | 'subscribed' | 'unavailable' | 'unsupported'
   >('idle');
 
   const effectivePushStatus =
-    pushSubscriptionState === 'subscribed' || localPushStatus === 'subscribed'
+    localPushStatus === 'subscribed'
       ? 'subscribed'
-      : pushSubscriptionState === 'unsupported' || localPushStatus === 'unsupported'
+      : localPushStatus === 'unsupported' || pushSubscriptionState === 'unsupported'
         ? 'unsupported'
-        : browserPerm === 'granted'
-          ? 'connecting'
-          : 'idle';
+        : localPushStatus === 'unavailable'
+          ? 'unavailable'
+          : pushSubscriptionState === 'subscribed'
+            ? 'subscribed'
+            : pushSubscriptionState === 'unavailable'
+              ? 'unavailable'
+              : browserPerm === 'granted'
+                ? 'connecting'
+                : 'idle';
 
   useEffect(() => {
     if (!open) return;
@@ -395,8 +401,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         } else if (res === 'unsupported') {
           setLocalPushStatus('unsupported');
         } else {
-          setLocalPushStatus('connecting');
-          const delay = Math.min(15000, 2000 * Math.pow(1.5, attempt));
+          setLocalPushStatus('unavailable');
+          const delay = Math.min(15000, 2500 * Math.pow(1.5, attempt));
           retryTimer = window.setTimeout(() => connectPushAuto(attempt + 1), delay);
         }
       });
@@ -404,7 +410,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 
     if (typeof window !== 'undefined' && 'Notification' in window) {
       setBrowserPerm(window.Notification.permission);
-      if (window.Notification.permission === 'granted' && pushSubscriptionState !== 'subscribed') {
+      if (window.Notification.permission === 'granted') {
         connectPushAuto(0);
       }
     } else {
@@ -441,7 +447,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             ? 'subscribed'
             : subResult === 'unsupported'
               ? 'unsupported'
-              : 'connecting'
+              : 'unavailable'
         );
       }
     } catch {
@@ -467,7 +473,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       className="fixed inset-0 z-[85] flex justify-end bg-slate-950/50 backdrop-blur-xs print:hidden"
       role="dialog"
       aria-modal="true"
-      aria-label={t('ศูนย์การแจ้งเตือนระบบ', 'System notification center')}
+      aria-label={t('ศูนย์การแจ้งเตือน', 'Notification center')}
     >
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
       <aside className="relative z-10 w-full sm:max-w-md bg-white dark:bg-[#111A29] border-l border-slate-200 dark:border-slate-800 h-full max-h-dvh flex flex-col overflow-hidden shadow-2xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
@@ -476,7 +482,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             <Bell className="w-5 h-5 text-[#16325C] dark:text-sky-400 shrink-0" />
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                {t('การแจ้งเตือนระบบ', 'System Notifications')}
+                {t('การแจ้งเตือน', 'Notifications')}
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 {supabaseLive || wsConnected
@@ -524,6 +530,36 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 'Background push alerts active even when the app is closed'
               )}
             </span>
+          </div>
+        )}
+
+        {devicePopupState === 'granted' && effectivePushStatus === 'unavailable' && (
+          <div className="px-4 py-2.5 bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900 flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+            <span className="leading-snug">
+              {t(
+                'เชื่อมต่อการแจ้งเตือนนอกแอปไม่สำเร็จ กดลองใหม่เพื่อเปิดใช้งานขณะปิดแอป',
+                'Could not connect background push alerts. Tap Retry to enable closed-app alerts.'
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (!currentUsername) return;
+                setLocalPushStatus('connecting');
+                void ensurePushSubscription(currentUsername).then((res) => {
+                  setLocalPushStatus(
+                    res === 'subscribed'
+                      ? 'subscribed'
+                      : res === 'unsupported'
+                        ? 'unsupported'
+                        : 'unavailable'
+                  );
+                });
+              }}
+              className="shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
+            >
+              {t('ลองใหม่', 'Retry')}
+            </button>
           </div>
         )}
 
