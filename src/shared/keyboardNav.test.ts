@@ -92,3 +92,53 @@ test('shouldAllowHorizontalCellJump allows full selection and edge carets while 
     });
   }
 });
+
+test('shouldHandleGlobalSearchShortcut matches plain f/F outside text inputs only', async () => {
+  const { shouldHandleGlobalSearchShortcut } = await import('./keyboardNav.ts');
+  const prevHtmlElement = globalThis.HTMLElement;
+  const prevHtmlInput = globalThis.HTMLInputElement;
+  const prevHtmlTextArea = globalThis.HTMLTextAreaElement;
+  const prevHtmlSelect = globalThis.HTMLSelectElement;
+
+  class MockHTMLElement extends EventTarget {
+    isContentEditable = false;
+  }
+  class MockHTMLInputElement extends MockHTMLElement {
+    type = 'text';
+  }
+  class MockHTMLTextAreaElement extends MockHTMLElement {}
+  class MockHTMLSelectElement extends MockHTMLElement {}
+
+  Object.assign(globalThis, {
+    HTMLElement: MockHTMLElement,
+    HTMLInputElement: MockHTMLInputElement,
+    HTMLTextAreaElement: MockHTMLTextAreaElement,
+    HTMLSelectElement: MockHTMLSelectElement,
+  });
+
+  try {
+    const body = new MockHTMLElement();
+    const input = new MockHTMLInputElement();
+    const textarea = new MockHTMLTextAreaElement();
+    const select = new MockHTMLSelectElement();
+
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', target: body }), true);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'F', target: body }), true);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', ctrlKey: true, target: body }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', metaKey: true, target: body }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', altKey: true, target: body }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', isComposing: true, target: body }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', target: input }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', target: textarea }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', target: select }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'k', target: body }), false);
+  } finally {
+    Object.assign(globalThis, {
+      HTMLElement: prevHtmlElement,
+      HTMLInputElement: prevHtmlInput,
+      HTMLTextAreaElement: prevHtmlTextArea,
+      HTMLSelectElement: prevHtmlSelect,
+    });
+  }
+});
+

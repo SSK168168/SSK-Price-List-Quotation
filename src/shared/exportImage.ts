@@ -122,6 +122,35 @@ export function printWithQuotationTitle(
   }
 }
 
+export function parseImageExportDataUrl(dataUrl: string): {
+  mimeType: 'image/jpeg' | 'image/png';
+  base64: string;
+} | null {
+  if (typeof dataUrl !== 'string') return null;
+  const match = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl.trim());
+  if (!match) return null;
+  const mimeType = match[1].toLowerCase() === 'image/png' ? 'image/png' : 'image/jpeg';
+  const base64 = match[2].replace(/\s+/g, '');
+  if (!base64) return null;
+  return { mimeType, base64 };
+}
+
+export function buildSafeContentDisposition(filename: string, fallback = 'quotation.jpg'): string {
+  const cleaned = String(filename || '')
+    .replace(/[\r\n"\\]+/g, '_')
+    .trim() || fallback;
+  const asciiFallback =
+    cleaned
+      .replace(/[^\x20-\x7E]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '') || fallback;
+  const encodedUtf8 = encodeURIComponent(cleaned).replace(
+    /['()*!]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedUtf8}`;
+}
+
 export function dataUrlToBlob(dataUrl: string): Blob {
   const commaIdx = dataUrl.indexOf(',');
   if (commaIdx === -1) {
@@ -307,7 +336,7 @@ export async function saveImageWithPrompt(params: {
   getBlob: () => Promise<Blob>;
   showDirectoryPicker?: ShowDirectoryPickerFn;
   showSaveFilePicker?: ShowSaveFilePickerFn;
-  triggerDownload: (blob: Blob, filename: string) => void;
+  triggerDownload: (blob: Blob, filename: string) => void | Promise<void>;
   handleStore?: ExportHandleStore;
 }): Promise<SaveImageResult> {
   const {
@@ -325,7 +354,7 @@ export async function saveImageWithPrompt(params: {
 
   if (mode === 'download') {
     const blob = await getBlob();
-    triggerDownload(blob, filename);
+    await triggerDownload(blob, filename);
     return {
       status: 'saved',
       method: 'download',
@@ -466,7 +495,7 @@ export async function saveBlobWithFilePickerOrDownload(params: {
   getBlob: () => Promise<Blob>;
   showDirectoryPicker?: ShowDirectoryPickerFn;
   showSaveFilePicker?: ShowSaveFilePickerFn;
-  triggerDownload: (blob: Blob, filename: string) => void;
+  triggerDownload: (blob: Blob, filename: string) => void | Promise<void>;
 }): Promise<SaveImageResult> {
   try {
     const res = await saveImageWithPrompt({
@@ -482,7 +511,7 @@ export async function saveBlobWithFilePickerOrDownload(params: {
 
   // Fallback direct download
   const blob = await params.getBlob();
-  params.triggerDownload(blob, params.filename);
+  await params.triggerDownload(blob, params.filename);
   return {
     status: 'saved',
     method: 'download',

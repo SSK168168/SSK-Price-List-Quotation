@@ -36,6 +36,9 @@ const BackorderRecordsPage = lazy(() =>
 const UsersPage = lazy(() =>
   import('./components/UsersPage').then((m) => ({ default: m.UsersPage }))
 );
+const AuditLogPage = lazy(() =>
+  import('./components/AuditLogPage').then((m) => ({ default: m.AuditLogPage }))
+);
 const GuidePage = lazy(() =>
   import('./components/GuidePage').then((m) => ({ default: m.GuidePage }))
 );
@@ -55,6 +58,7 @@ import {
   deleteQuotationRequest,
   deleteUserRequest,
   disconnectGoogleSheetRequest,
+  fetchAuditLogsRequest,
   fetchNextQuoteNumber,
   fetchSyncSnapshot,
   fetchUsersRequest,
@@ -127,6 +131,7 @@ import {
   getTodayIsoDate,
   toIsoDateInputValue,
 } from './shared/backorderUtils';
+import { canViewAuditLogs } from './shared/auditLog';
 import { resolvePublicAssetUrl } from './shared/gasRemoteHelpers';
 import { getLocale, type Language } from './shared/i18n';
 import {
@@ -176,6 +181,7 @@ import {
 import { useBackHandler } from './hooks/useBackHandler';
 import type {
   ActiveUserPresence,
+  AuditLogEntry,
   BackorderRecord,
   CategoryRuleItem,
   Customer,
@@ -311,6 +317,9 @@ export default function App({
   const [categoryRules, setCategoryRules] = useState<CategoryRuleItem[]>(() => initialCache?.categoryRules ?? []);
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [notifications, setNotifications] = useState<RealtimeNotification[]>(() => initialCache?.notifications ?? []);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
+    user && canViewAuditLogs(user.role) && initialCache?.auditLogs ? initialCache.auditLogs : []
+  );
   const [onlineUsers, setOnlineUsers] = useState<ActiveUserPresence[]>([]);
   const [toasts, setToasts] = useState<RealtimeNotification[]>([]);
   const [undoToasts, setUndoToasts] = useState<UndoToastItem[]>([]);
@@ -458,6 +467,9 @@ export default function App({
       }
       if (Array.isArray(cached.notifications)) {
         setNotifications((prev) => (prev.length > 0 ? prev : cached.notifications));
+      }
+      if (canViewAuditLogs(userRole) && Array.isArray(cached.auditLogs)) {
+        setAuditLogs((prev) => (prev.length > 0 ? prev : cached.auditLogs!));
       }
       if (cached.hashes) {
         knownHashesRef.current = { ...cached.hashes, ...knownHashesRef.current };
@@ -719,6 +731,11 @@ export default function App({
           snap.currentUser?.username ?? user?.username
         );
       }
+      if (!canViewAuditLogs(effectiveRole)) {
+        setAuditLogs([]);
+      } else if (!snap.auditLogsUnchanged && Array.isArray(snap.auditLogs)) {
+        setAuditLogs(snap.auditLogs);
+      }
       if (Array.isArray(snap.onlineUsers)) {
         setOnlineUsers(snap.onlineUsers);
       }
@@ -783,6 +800,7 @@ export default function App({
   const applyMutationMeta = useCallback(
     (res: {
       notifications?: RealtimeNotification[];
+      auditLogs?: AuditLogEntry[];
       sheetsConfig?: SheetsSyncConfig | null;
       onlineUsers?: ActiveUserPresence[];
       hashes?: SyncEntityHashes;
@@ -790,6 +808,9 @@ export default function App({
       if (Array.isArray(res.notifications)) {
         setNotifications(res.notifications);
         processIncomingNotifications(res.notifications);
+      }
+      if (Array.isArray(res.auditLogs) && canViewAuditLogs(userRef.current?.role)) {
+        setAuditLogs(res.auditLogs);
       }
       if (res.sheetsConfig !== undefined) {
         setSheetsConfig(res.sheetsConfig ?? null);
@@ -831,6 +852,9 @@ export default function App({
         );
       } else if (!canAccessBackorders(activeRole)) {
         setActivePage((prev) => (prev === 'backorders' ? 'backorder-records' : prev));
+      }
+      if (!canViewAuditLogs(activeRole)) {
+        setActivePage((prev) => (prev === 'audit-log' ? 'products' : prev));
       }
       const latestQuotations =
         !snap.quotationsUnchanged && Array.isArray(snap.quotations)
@@ -1048,6 +1072,9 @@ export default function App({
             }
             setNotifications(msg.payload.notifications);
             processIncomingNotifications(msg.payload.notifications);
+            if (canViewAuditLogs(user.role) && Array.isArray(msg.payload.auditLogs)) {
+              setAuditLogs(msg.payload.auditLogs);
+            }
             setOnlineUsers(msg.payload.onlineUsers);
             setSheetsConfig(msg.payload.sheetsConfig ?? null);
             setLastSyncedAt(new Date().toISOString());
@@ -1152,6 +1179,10 @@ export default function App({
             processIncomingNotifications([msg.payload]);
           } else if (msg.type === 'notifications:updated') {
             setNotifications(msg.payload);
+          } else if (msg.type === 'auditLogs:updated') {
+            if (canViewAuditLogs(user.role)) {
+              setAuditLogs(msg.payload);
+            }
           } else if (msg.type === 'presence:updated') {
             setOnlineUsers(msg.payload);
           } else if (msg.type === 'sheets:status') {
@@ -1211,12 +1242,13 @@ export default function App({
           backorders: canViewBackorderRecords(userRole) ? backorders : undefined,
           categoryRules,
           notifications,
+          auditLogs: canViewAuditLogs(userRole) ? auditLogs : undefined,
           hashes: knownHashesRef.current,
         })
       );
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [userUsername, userRole, initialDataLoaded, products, customers, quotations, backorders, categoryRules, notifications]);
+  }, [userUsername, userRole, initialDataLoaded, products, customers, quotations, backorders, categoryRules, notifications, auditLogs]);
 
   const [pushSubscriptionState, setPushSubscriptionState] = useState<
     'idle' | 'connecting' | 'subscribed' | 'unavailable' | 'unsupported'
@@ -1877,6 +1909,7 @@ export default function App({
       undoTimersRef.current = {};
       setOnlineUsers([]);
       setNotifications([]);
+      setAuditLogs([]);
       setToasts([]);
       setUndoToasts([]);
       setInitialDataLoaded(false);
@@ -3708,6 +3741,9 @@ export default function App({
       if (resolvedPage === 'users' && role !== 'Super Admin') {
         return;
       }
+      if (resolvedPage === 'audit-log' && !canViewAuditLogs(role)) {
+        return;
+      }
       if (resolvedPage !== currentPage) {
         const nextStack = pushPageToStack(pageStackRef.current, resolvedPage);
         pageStackRef.current = nextStack;
@@ -4474,6 +4510,17 @@ export default function App({
                   onSaveUser={handleSaveUser}
                   onToggleUserStatus={handleToggleUserStatus}
                   onDeleteUser={handleDeleteUser}
+                />
+              )}
+
+              {activePage === 'audit-log' && canViewAuditLogs(user.role) && (
+                <AuditLogPage
+                  auditLogs={auditLogs}
+                  onRefresh={async () => {
+                    if (!user) return;
+                    const res = await fetchAuditLogsRequest(user.username);
+                    setAuditLogs(res.auditLogs || []);
+                  }}
                 />
               )}
 

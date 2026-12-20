@@ -1,6 +1,7 @@
 import { DEFAULT_GAS_WEB_APP_URL } from '../src/shared/defaultGasConfig.ts';
 import { normalizeGasExecUrl } from '../src/shared/pwaHelpers.ts';
 import type {
+  AuditLogEntry,
   BackorderRecord,
   CategoryRuleItem,
   Customer,
@@ -23,6 +24,7 @@ export interface MirrorStoreAdapter {
     categoryRules?: CategoryRuleItem[];
     users?: UserAccount[];
     notifications?: RealtimeNotification[];
+    auditLogs?: AuditLogEntry[];
     sheetsConfig?: SheetsSyncConfig | null;
   }) => {
     changed: boolean;
@@ -33,6 +35,7 @@ export interface MirrorStoreAdapter {
     categoryRulesUpdated: boolean;
     usersUpdated: boolean;
     notificationsUpdated: boolean;
+    auditLogsUpdated: boolean;
     sheetsConfigUpdated: boolean;
   };
 }
@@ -66,6 +69,8 @@ interface GasSyncResponsePayload {
   usersUnchanged?: boolean;
   notifications?: RealtimeNotification[];
   notificationsUnchanged?: boolean;
+  auditLogs?: AuditLogEntry[];
+  auditLogsUnchanged?: boolean;
   sheetsConfig?: SheetsSyncConfig | null;
   hashes?: SyncEntityHashes;
 }
@@ -304,6 +309,10 @@ export class GasMirrorService {
         notifications:
           !response.notificationsUnchanged && Array.isArray(response.notifications)
             ? response.notifications
+            : undefined,
+        auditLogs:
+          !response.auditLogsUnchanged && Array.isArray(response.auditLogs)
+            ? response.auditLogs
             : undefined,
         sheetsConfig:
           response.sheetsConfig !== undefined ? response.sheetsConfig : undefined,

@@ -9,6 +9,7 @@ export const VALID_PAGE_IDS: readonly PageId[] = [
   'backorders',
   'backorder-records',
   'users',
+  'audit-log',
   'guide',
 ] as const;
 

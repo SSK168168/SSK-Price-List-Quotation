@@ -176,6 +176,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                 setSearchQuery('');
               }
             }}
+            data-search-input="true"
             placeholder={t('ค้นหาหัวข้อในคู่มือ...', 'Search guide topics...')}
             aria-label={t('ค้นหาคู่มือการใช้งาน', 'Search user guide')}
             className="w-full min-h-[40px] pl-9 pr-9 py-1.5 rounded-lg bg-white dark:bg-[#111A29] border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#16325C]/30 dark:focus:ring-sky-500/30"

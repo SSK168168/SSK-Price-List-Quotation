@@ -112,10 +112,18 @@ export async function registerAppServiceWorker(): Promise<ServiceWorkerRegistrat
       const basePath =
         typeof metaEnv?.BASE_URL === 'string' && metaEnv.BASE_URL ? metaEnv.BASE_URL : '/';
       const swUrl = metaEnv?.DEV ? `${basePath}dev-sw.js?dev-sw` : `${basePath}sw.js`;
-      reg = await navigator.serviceWorker.register(swUrl, {
-        scope: basePath,
-        type: 'classic',
-      });
+      try {
+        reg = await navigator.serviceWorker.register(swUrl, {
+          scope: basePath,
+          type: 'classic',
+        });
+      } catch {
+        // Fallback directly to standalone push worker if dev-sw.js / sw.js fails to register
+        reg = await navigator.serviceWorker.register(`${basePath}sw-notifications.js`, {
+          scope: basePath,
+          type: 'classic',
+        });
+      }
     }
     return reg;
   } catch {
@@ -204,10 +212,23 @@ async function attemptPushSubscriptionOnce(
   }
 
   if (!subscription) {
-    subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
-    });
+    try {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+      });
+    } catch {
+      // Stale SW state or mismatched prior subscription: refresh SW and retry once cleanly
+      const stale = await registration.pushManager.getSubscription().catch(() => null);
+      if (stale) {
+        await stale.unsubscribe().catch(() => undefined);
+      }
+      await registration.update().catch(() => undefined);
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+      });
+    }
   }
 
   const subJson = subscription.toJSON();

@@ -179,6 +179,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
           <input
             ref={searchInputRef}
             type="text"
+            data-search-input="true"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => {

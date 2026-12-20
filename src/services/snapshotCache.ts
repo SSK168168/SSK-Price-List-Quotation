@@ -1,5 +1,7 @@
 import { canViewBackorderRecords } from '../shared/backorderUtils.ts';
+import { canViewAuditLogs } from '../shared/auditLog.ts';
 import type {
+  AuditLogEntry,
   BackorderRecord,
   CategoryRuleItem,
   Customer,
@@ -13,6 +15,7 @@ import type {
 export const SNAPSHOT_CACHE_KEY = 'sskSnapshotCacheV1';
 const SNAPSHOT_CACHE_VERSION = 1;
 const MAX_CACHED_NOTIFICATIONS = 60;
+const MAX_CACHED_AUDIT_LOGS = 200;
 const MAX_CACHE_BYTES = 4_500_000;
 const IDB_NAME = 'sskSnapshotDB';
 const IDB_STORE = 'snapshots';
@@ -29,6 +32,7 @@ export interface CachedAppSnapshot {
   backorders?: BackorderRecord[];
   categoryRules: CategoryRuleItem[];
   notifications: RealtimeNotification[];
+  auditLogs?: AuditLogEntry[];
   hashes?: SyncEntityHashes;
 }
 
@@ -41,6 +45,7 @@ export function buildCachedSnapshot(params: {
   backorders?: BackorderRecord[];
   categoryRules: CategoryRuleItem[];
   notifications: RealtimeNotification[];
+  auditLogs?: AuditLogEntry[];
   hashes?: SyncEntityHashes;
   nowIso?: string;
 }): CachedAppSnapshot {
@@ -58,6 +63,9 @@ export function buildCachedSnapshot(params: {
   };
   if (canViewBackorderRecords(params.role) && Array.isArray(params.backorders)) {
     snapshot.backorders = params.backorders;
+  }
+  if (canViewAuditLogs(params.role) && Array.isArray(params.auditLogs)) {
+    snapshot.auditLogs = params.auditLogs.slice(0, MAX_CACHED_AUDIT_LOGS);
   }
   return snapshot;
 }
@@ -89,6 +97,10 @@ export function normalizeCachedSnapshotObject(
         : undefined,
     categoryRules: Array.isArray(parsed.categoryRules) ? parsed.categoryRules : [],
     notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+    auditLogs:
+      canViewAuditLogs(role) && Array.isArray(parsed.auditLogs)
+        ? parsed.auditLogs
+        : undefined,
     hashes: parsed.hashes && typeof parsed.hashes === 'object' ? parsed.hashes : undefined,
   };
 }

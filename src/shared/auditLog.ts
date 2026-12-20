@@ -1,0 +1,307 @@
+import { calculateQuotationLine, normalizePaymentTermValue } from './quotationMath.ts';
+import type {
+  AuditLogCategory,
+  AuditLogEntry,
+  AuditLogItemSummary,
+  BackorderItem,
+  BackorderRecord,
+  Customer,
+  Product,
+  QuotationItem,
+  QuotationRecord,
+  UserRole,
+} from './types.ts';
+
+export const MAX_AUDIT_LOG_ENTRIES = 500;
+
+export function canViewAuditLogs(role?: UserRole | string | null): boolean {
+  return role === 'Super Admin' || role === 'Admin';
+}
+
+export interface AuditActorInfo {
+  username: string;
+  name?: string;
+  role?: UserRole;
+}
+
+function buildAuditId(prefix: string): string {
+  return `audit-${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function sanitizeAuditItemSummary(
+  items: readonly (QuotationItem | BackorderItem)[] | undefined,
+  limit = 30
+): AuditLogItemSummary[] {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  return items.slice(0, limit).map((it) => {
+    const calc = calculateQuotationLine(it);
+    return {
+      code: String(it.code || '-').trim() || '-',
+      name: String(it.name || '-').trim() || '-',
+      qty: Number(it.qty) || 0,
+      unit: String(it.unit || 'ชิ้น').trim() || 'ชิ้น',
+      price: Number(it.customPrice) || 0,
+      discount: String(it.customDiscount || '0%'),
+      statusMode: it.statusMode || 'normal',
+      lineTotal: Math.round(calc.lineTotal * 100) / 100,
+    };
+  });
+}
+
+export function formatPaymentTermDisplay(term: string | undefined | null): string {
+  const normalized = normalizePaymentTermValue(term);
+  if (normalized === 'เงินสด') return 'เงินสด';
+  if (/^\d+$/.test(normalized)) return `${normalized} วัน`;
+  return normalized || '30 วัน';
+}
+
+export function buildProductPriceAuditEntry(params: {
+  before: Product;
+  after: Product;
+  actor: AuditActorInfo;
+  createdAt?: string;
+}): AuditLogEntry | null {
+  const { before, after, actor } = params;
+  const priceChanged = Math.abs((before.price || 0) - (after.price || 0)) > 0.001;
+  const discountChanged = (before.discount || '') !== (after.discount || '');
+  const cashChanged = (before.cashPercent || '') !== (after.cashPercent || '');
+  if (!priceChanged && !discountChanged && !cashChanged) {
+    return null;
+  }
+
+  const parts: string[] = [];
+  if (priceChanged) {
+    parts.push(`ราคา ${before.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} → ${after.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ฿`);
+  }
+  if (discountChanged) {
+    parts.push(`ส่วนลด ${before.discount} → ${after.discount}`);
+  }
+  if (cashChanged) {
+    parts.push(`เงินสด ${before.cashPercent} → ${after.cashPercent}`);
+  }
+
+  return {
+    id: buildAuditId('prod'),
+    category: 'product_price',
+    action: 'updated',
+    targetType: 'product',
+    targetId: after.code || after.id,
+    targetLabel: `[${after.code}] ${after.name}`,
+    summary: `แก้ไข${parts.join(' · ')}`,
+    actorUsername: actor.username,
+    actorName: actor.name?.trim() || actor.username,
+    actorRole: actor.role || 'Admin',
+    before: {
+      code: before.code,
+      name: before.name,
+      unit: before.unit,
+      price: before.price,
+      discount: before.discount,
+      cashPercent: before.cashPercent,
+    },
+    after: {
+      code: after.code,
+      name: after.name,
+      unit: after.unit,
+      price: after.price,
+      discount: after.discount,
+      cashPercent: after.cashPercent,
+    },
+    createdAt: params.createdAt || new Date().toISOString(),
+  };
+}
+
+export function buildPaymentTermAuditEntry(params: {
+  targetType: 'quotation' | 'customer';
+  targetId: string;
+  targetLabel: string;
+  beforeTerm: string | undefined | null;
+  afterTerm: string | undefined | null;
+  customerName?: string;
+  quoteNumber?: string;
+  actor: AuditActorInfo;
+  createdAt?: string;
+}): AuditLogEntry | null {
+  const beforeNorm = normalizePaymentTermValue(params.beforeTerm);
+  const afterNorm = normalizePaymentTermValue(params.afterTerm);
+  if (beforeNorm === afterNorm) return null;
+
+  const beforeLabel = formatPaymentTermDisplay(beforeNorm);
+  const afterLabel = formatPaymentTermDisplay(afterNorm);
+  const extraContext =
+    params.targetType === 'customer' && params.quoteNumber
+      ? ` (จากการบันทึก ${params.quoteNumber})`
+      : '';
+
+  return {
+    id: buildAuditId('term'),
+    category: 'payment_term',
+    action: 'updated',
+    targetType: params.targetType,
+    targetId: params.targetId,
+    targetLabel: params.targetLabel,
+    summary: `เปลี่ยนเงื่อนไขชำระ ${beforeLabel} → ${afterLabel}${extraContext}`,
+    actorUsername: params.actor.username,
+    actorName: params.actor.name?.trim() || params.actor.username,
+    actorRole: params.actor.role || 'Users',
+    before: {
+      paymentTerm: beforeNorm,
+      paymentTermLabel: beforeLabel,
+      ...(params.customerName ? { customerName: params.customerName } : {}),
+    },
+    after: {
+      paymentTerm: afterNorm,
+      paymentTermLabel: afterLabel,
+      ...(params.customerName ? { customerName: params.customerName } : {}),
+      ...(params.quoteNumber ? { quoteNumber: params.quoteNumber } : {}),
+    },
+    createdAt: params.createdAt || new Date().toISOString(),
+  };
+}
+
+export function buildQuotationDeleteAuditEntry(params: {
+  quotation: QuotationRecord;
+  actor: AuditActorInfo;
+  createdAt?: string;
+}): AuditLogEntry {
+  const q = params.quotation;
+  const itemsPreview = sanitizeAuditItemSummary(q.items);
+  return {
+    id: buildAuditId('qdel'),
+    category: 'quotation_delete',
+    action: 'deleted',
+    targetType: 'quotation',
+    targetId: q.quoteNumber,
+    targetLabel: `${q.quoteNumber} · ${q.customerName}`,
+    summary: `ลบใบเสนอราคา ${q.quoteNumber} (${q.customerName}) มูลค่า ${q.grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ฿`,
+    actorUsername: params.actor.username,
+    actorName: params.actor.name?.trim() || params.actor.username,
+    actorRole: params.actor.role || 'Admin',
+    before: {
+      quoteNumber: q.quoteNumber,
+      date: q.date,
+      customerId: q.customerId,
+      customerName: q.customerName,
+      customerContact: q.customerContact,
+      validDays: q.validDays,
+      paymentTerm: q.paymentTerm,
+      paymentTermLabel: formatPaymentTermDisplay(q.paymentTerm),
+      includeVat: q.includeVat,
+      grandTotal: q.grandTotal,
+      itemsCount: Array.isArray(q.items) ? q.items.length : 0,
+      note: q.note || '',
+      salesContact: q.salesContact || '',
+      updatedBy: q.updatedBy || '',
+      updatedAt: q.updatedAt,
+    },
+    itemsPreview,
+    createdAt: params.createdAt || new Date().toISOString(),
+  };
+}
+
+export function buildBackorderDeleteAuditEntry(params: {
+  backorder: BackorderRecord;
+  actor: AuditActorInfo;
+  createdAt?: string;
+}): AuditLogEntry {
+  const b = params.backorder;
+  const itemsPreview = sanitizeAuditItemSummary(b.items);
+  const poPart = b.poNumber ? ` (PO: ${b.poNumber})` : '';
+  return {
+    id: buildAuditId('bdel'),
+    category: 'backorder_delete',
+    action: 'deleted',
+    targetType: 'backorder',
+    targetId: b.id,
+    targetLabel: `${b.customerName}${poPart}`,
+    summary: `ลบรายการค้างส่ง ${b.customerName}${poPart} มูลค่า ${b.grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ฿`,
+    actorUsername: params.actor.username,
+    actorName: params.actor.name?.trim() || params.actor.username,
+    actorRole: params.actor.role || 'Admin',
+    before: {
+      id: b.id,
+      date: b.date,
+      poNumber: b.poNumber,
+      customerId: b.customerId,
+      customerName: b.customerName,
+      customerShipping: b.customerShipping,
+      grandTotal: b.grandTotal,
+      itemsCount: Array.isArray(b.items) ? b.items.length : 0,
+      status: b.status || 'ค้างส่ง',
+      note: b.note || '',
+      imagesCount: Array.isArray(b.images) ? b.images.length : 0,
+      updatedBy: b.updatedBy || '',
+      updatedAt: b.updatedAt,
+    },
+    itemsPreview,
+    createdAt: params.createdAt || new Date().toISOString(),
+  };
+}
+
+export function mergeAuditLogs(
+  existing: readonly AuditLogEntry[] | undefined,
+  incoming: readonly AuditLogEntry[] | undefined,
+  limit = MAX_AUDIT_LOG_ENTRIES
+): AuditLogEntry[] {
+  const byId = new Map<string, AuditLogEntry>();
+  for (const item of existing || []) {
+    if (item && item.id) byId.set(item.id, item);
+  }
+  for (const item of incoming || []) {
+    if (item && item.id && !byId.has(item.id)) {
+      byId.set(item.id, item);
+    }
+  }
+  return Array.from(byId.values())
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(0, limit);
+}
+
+export function filterAuditLogs(
+  logs: readonly AuditLogEntry[],
+  options: {
+    category?: 'all' | AuditLogCategory;
+    query?: string;
+  }
+): AuditLogEntry[] {
+  const cat = options.category || 'all';
+  const kw = String(options.query || '').trim().toLowerCase();
+  return logs.filter((entry) => {
+    if (cat !== 'all' && entry.category !== cat) return false;
+    if (!kw) return true;
+    const haystack = [
+      entry.targetId,
+      entry.targetLabel,
+      entry.summary,
+      entry.actorUsername,
+      entry.actorName,
+      entry.actorRole,
+      entry.before ? JSON.stringify(entry.before) : '',
+      entry.after ? JSON.stringify(entry.after) : '',
+      ...(entry.itemsPreview || []).map((i) => `${i.code} ${i.name}`),
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(kw);
+  });
+}
+
+export function buildCustomerPaymentTermAuditEntry(params: {
+  beforeCustomer: Customer;
+  afterCustomer: Customer;
+  quoteNumber?: string;
+  actor: AuditActorInfo;
+  createdAt?: string;
+}): AuditLogEntry | null {
+  return buildPaymentTermAuditEntry({
+    targetType: 'customer',
+    targetId: params.afterCustomer.code || params.afterCustomer.id,
+    targetLabel: `[${params.afterCustomer.code}] ${params.afterCustomer.name}`,
+    beforeTerm: params.beforeCustomer.paymentTerm,
+    afterTerm: params.afterCustomer.paymentTerm,
+    customerName: params.afterCustomer.name,
+    quoteNumber: params.quoteNumber,
+    actor: params.actor,
+    createdAt: params.createdAt,
+  });
+}

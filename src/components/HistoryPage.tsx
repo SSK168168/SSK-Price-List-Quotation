@@ -161,6 +161,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           <input
             ref={searchInputRef}
             type="text"
+            data-search-input="true"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => {

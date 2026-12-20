@@ -12,6 +12,7 @@ export type PageId =
   | 'backorders'
   | 'backorder-records'
   | 'users'
+  | 'audit-log'
   | 'guide';
 
 export interface UserAccount {
@@ -178,6 +179,40 @@ export interface CategoryRuleItem {
   sortOrder?: number;
 }
 
+export type AuditLogCategory =
+  | 'product_price'
+  | 'payment_term'
+  | 'quotation_delete'
+  | 'backorder_delete';
+
+export interface AuditLogItemSummary {
+  code: string;
+  name: string;
+  qty: number;
+  unit: string;
+  price: number;
+  discount?: string;
+  statusMode?: QuotationStatusMode;
+  lineTotal?: number;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  category: AuditLogCategory;
+  action: 'updated' | 'deleted';
+  targetType: 'product' | 'customer' | 'quotation' | 'backorder';
+  targetId: string;
+  targetLabel: string;
+  summary: string;
+  actorUsername: string;
+  actorName: string;
+  actorRole: UserRole;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  itemsPreview?: AuditLogItemSummary[];
+  createdAt: string;
+}
+
 export interface DatabaseState {
   schemaVersion?: number;
   products: Product[];
@@ -187,6 +222,7 @@ export interface DatabaseState {
   categoryRules?: CategoryRuleItem[];
   users: UserAccount[];
   notifications: RealtimeNotification[];
+  auditLogs?: AuditLogEntry[];
   sheetsConfig?: SheetsSyncConfig | null;
 }
 
@@ -200,6 +236,7 @@ export type ServerWsMessage =
         backorders?: BackorderRecord[];
         categoryRules?: CategoryRuleItem[];
         notifications: RealtimeNotification[];
+        auditLogs?: AuditLogEntry[];
         onlineUsers: ActiveUserPresence[];
         sheetsConfig: SheetsSyncConfig | null;
       };
@@ -212,6 +249,7 @@ export type ServerWsMessage =
   | { type: 'users:updated'; payload: UserAccount[] }
   | { type: 'notification:new'; payload: RealtimeNotification }
   | { type: 'notifications:updated'; payload: RealtimeNotification[] }
+  | { type: 'auditLogs:updated'; payload: AuditLogEntry[] }
   | { type: 'presence:updated'; payload: ActiveUserPresence[] }
   | { type: 'sheets:status'; payload: SheetsSyncConfig | null };
 
@@ -223,6 +261,5 @@ export interface SyncEntityHashes {
   categoryRules?: string;
   users?: string;
   notifications?: string;
+  auditLogs?: string;
 }
-
-

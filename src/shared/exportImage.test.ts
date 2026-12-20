@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   buildExportFilename,
   buildQuotationExportTitle,
+  buildSafeContentDisposition,
   dataUrlToBlob,
   detectSavePickerCapabilities,
   getExportMimeType,
+  parseImageExportDataUrl,
   sanitizeExportFilename,
   saveBlobWithFilePickerOrDownload,
   saveImageWithPrompt,
@@ -44,6 +46,24 @@ test('dataUrlToBlob decodes base64 payload with expected mime type', async () =>
   const blob = dataUrlToBlob(sample);
   assert.equal(blob.type, 'image/jpeg');
   assert.equal(await blob.text(), 'hello-ssk');
+});
+
+test('parseImageExportDataUrl validates jpeg/png base64 URLs cleanly', () => {
+  const okJpg = parseImageExportDataUrl('data:image/jpeg;base64,AQID');
+  assert.deepEqual(okJpg, { mimeType: 'image/jpeg', base64: 'AQID' });
+
+  const okPng = parseImageExportDataUrl('data:image/png;base64,AQID');
+  assert.deepEqual(okPng, { mimeType: 'image/png', base64: 'AQID' });
+
+  assert.equal(parseImageExportDataUrl('data:text/html;base64,PGI+'), null);
+  assert.equal(parseImageExportDataUrl('javascript:alert(1)'), null);
+});
+
+test('buildSafeContentDisposition formats ASCII fallback and UTF-8 Thai filename safely', () => {
+  const header = buildSafeContentDisposition('QT6912018 "เพิ่มพูน"\r\n.jpg');
+  assert.ok(header.startsWith('attachment; filename="QT6912018'));
+  assert.ok(!header.includes('\r') && !header.includes('\n'));
+  assert.ok(header.includes("filename*=UTF-8''QT6912018"));
 });
 
 test('saveImageWithPrompt mode=folder opens showDirectoryPicker fresh EVERY time and remembers last folder', async () => {

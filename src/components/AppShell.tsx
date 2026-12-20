@@ -13,6 +13,7 @@ import {
   Moon,
   Package,
   RefreshCw,
+  ShieldCheck,
   Sun,
   Truck,
   UserCog,
@@ -24,8 +25,13 @@ import {
   canAccessBackorders,
   canViewBackorderRecords,
 } from '../shared/backorderUtils';
+import { canViewAuditLogs } from '../shared/auditLog';
 import { resolvePublicAssetUrl } from '../shared/gasRemoteHelpers';
 import { buildSyncStatusDisplay } from '../shared/syncDisplay';
+import {
+  focusActiveSearchInput,
+  shouldHandleGlobalSearchShortcut,
+} from '../shared/keyboardNav';
 import type { PageId, SheetsSyncConfig, UserAccount } from '../shared/types';
 import { LanguageToggle } from './LanguageToggle';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -116,6 +122,18 @@ export const AppShell: React.FC<AppShellProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [syncInfoOpen, mobileMoreOpen]);
 
+  useEffect(() => {
+    const onGlobalSearchKey = (e: KeyboardEvent) => {
+      if (!shouldHandleGlobalSearchShortcut(e)) return;
+      const focused = focusActiveSearchInput(document);
+      if (focused) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', onGlobalSearchKey);
+    return () => window.removeEventListener('keydown', onGlobalSearchKey);
+  }, []);
+
   const handleSidebarKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'ArrowRight') return;
     const buttons = Array.from(
@@ -205,12 +223,19 @@ export const AppShell: React.FC<AppShellProps> = ({
       icon: <UserCog className="w-5 h-5" />,
       superAdminOnly: true,
     },
+    {
+      id: 'audit-log',
+      label: t('ประวัติการแก้ไข', 'Audit Log'),
+      shortLabel: t('ประวัติแก้ไข', 'Audit Log'),
+      icon: <ShieldCheck className="w-5 h-5" />,
+      adminOrSuperAdminOnly: true,
+    },
   ];
 
   const visibleNavItems = navItems.filter(
     (item) =>
       (!item.superAdminOnly || user.role === 'Super Admin') &&
-      (!item.adminOrSuperAdminOnly || canAccessBackorders(user.role)) &&
+      (!item.adminOrSuperAdminOnly || canAccessBackorders(user.role) || (item.id === 'audit-log' && canViewAuditLogs(user.role))) &&
       (!item.backorderViewOnly || canViewBackorderRecords(user.role))
   );
 
@@ -700,7 +725,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           type="button"
           onClick={() => setMobileMoreOpen(true)}
           className={`min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-            ['customers', 'backorders', 'backorder-records', 'users', 'guide'].includes(activePage)
+            ['customers', 'backorders', 'backorder-records', 'users', 'audit-log', 'guide'].includes(activePage)
               ? 'text-[#16325C] dark:text-sky-400 font-semibold'
               : 'text-slate-500 dark:text-slate-400'
           }`}
@@ -792,6 +817,17 @@ export const AppShell: React.FC<AppShellProps> = ({
                 >
                   <UserCog className="w-5 h-5 text-[#16325C] dark:text-sky-400" />
                   <span>{t('จัดการผู้ใช้งาน', 'User Management')}</span>
+                </button>
+              )}
+
+              {canViewAuditLogs(user.role) && (
+                <button
+                  type="button"
+                  onClick={() => handleMobileNavClick('audit-log')}
+                  className="min-h-[46px] flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-100"
+                >
+                  <ShieldCheck className="w-5 h-5 text-[#16325C] dark:text-sky-400" />
+                  <span>{t('ประวัติการแก้ไข (Audit Log)', 'Audit Log')}</span>
                 </button>
               )}
 

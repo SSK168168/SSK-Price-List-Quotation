@@ -17,7 +17,17 @@ import {
   getTodayIsoDate,
   toIsoDateInputValue,
 } from '../src/shared/backorderUtils.ts';
+import {
+  buildBackorderDeleteAuditEntry,
+  buildCustomerPaymentTermAuditEntry,
+  buildPaymentTermAuditEntry,
+  buildProductPriceAuditEntry,
+  buildQuotationDeleteAuditEntry,
+  MAX_AUDIT_LOG_ENTRIES,
+  mergeAuditLogs,
+} from '../src/shared/auditLog.ts';
 import type {
+  AuditLogEntry,
   BackorderItem,
   BackorderRecord,
   CategoryRuleItem,
@@ -283,6 +293,7 @@ function createSeedDatabase(): DatabaseState {
     categoryRules: [],
     users,
     notifications,
+    auditLogs: [],
     sheetsConfig: null,
   };
 }
@@ -370,6 +381,9 @@ export class DataStore {
         notifications: Array.isArray(parsed.notifications)
           ? parsed.notifications
           : seed.notifications,
+        auditLogs: Array.isArray(parsed.auditLogs)
+          ? parsed.auditLogs.slice(0, MAX_AUDIT_LOG_ENTRIES)
+          : [],
         sheetsConfig: parsed.sheetsConfig ?? null,
       };
       if (
@@ -578,6 +592,7 @@ export class DataStore {
     categoryRules?: CategoryRuleItem[];
     users?: UserAccount[];
     notifications?: RealtimeNotification[];
+    auditLogs?: AuditLogEntry[];
     sheetsConfig?: SheetsSyncConfig | null;
   }): {
     changed: boolean;
@@ -588,6 +603,7 @@ export class DataStore {
     categoryRulesUpdated: boolean;
     usersUpdated: boolean;
     notificationsUpdated: boolean;
+    auditLogsUpdated: boolean;
     sheetsConfigUpdated: boolean;
   } {
     let productsUpdated = false;
@@ -597,6 +613,7 @@ export class DataStore {
     let categoryRulesUpdated = false;
     let usersUpdated = false;
     let notificationsUpdated = false;
+    let auditLogsUpdated = false;
     let sheetsConfigUpdated = false;
 
     if (Array.isArray(params.products) && params.products.length > 0) {
@@ -639,6 +656,13 @@ export class DataStore {
       this.state.notifications = params.notifications.slice(0, 60);
       notificationsUpdated = true;
     }
+    if (Array.isArray(params.auditLogs) && params.auditLogs.length > 0) {
+      const merged = mergeAuditLogs(this.state.auditLogs, params.auditLogs, MAX_AUDIT_LOG_ENTRIES);
+      if (JSON.stringify(merged) !== JSON.stringify(this.state.auditLogs || [])) {
+        this.state.auditLogs = merged;
+        auditLogsUpdated = true;
+      }
+    }
     if (params.sheetsConfig !== undefined) {
       this.state.sheetsConfig = params.sheetsConfig ?? null;
       sheetsConfigUpdated = true;
@@ -652,6 +676,7 @@ export class DataStore {
       categoryRulesUpdated ||
       usersUpdated ||
       notificationsUpdated ||
+      auditLogsUpdated ||
       sheetsConfigUpdated;
 
     if (changed) {
@@ -667,8 +692,44 @@ export class DataStore {
       categoryRulesUpdated,
       usersUpdated,
       notificationsUpdated,
+      auditLogsUpdated,
       sheetsConfigUpdated,
     };
+  }
+
+  private resolveAuditActor(actorUsername: string) {
+    const clean = String(actorUsername || '').trim();
+    const safeUser = clean ? this.getSafeUserByUsername(clean) : null;
+    if (safeUser) {
+      return {
+        username: safeUser.username,
+        name: safeUser.name,
+        role: safeUser.role,
+      };
+    }
+    const rawUser = clean
+      ? this.state.users.find((u) => u.username.trim().toLowerCase() === clean.toLowerCase())
+      : undefined;
+    return {
+      username: rawUser?.username || clean || 'system',
+      name: rawUser?.name || clean || 'system',
+      role: rawUser ? normalizeRoleName(rawUser.role) : ('Admin' as UserRole),
+    };
+  }
+
+  public addAuditLog(entry: AuditLogEntry | null | undefined): AuditLogEntry | null {
+    if (!entry || !entry.id) return null;
+    const current = this.state.auditLogs || [];
+    if (current.some((item) => item.id === entry.id)) {
+      return null;
+    }
+    this.state.auditLogs = [entry, ...current].slice(0, MAX_AUDIT_LOG_ENTRIES);
+    this.persist();
+    return entry;
+  }
+
+  public getAuditLogs(): AuditLogEntry[] {
+    return [...(this.state.auditLogs || [])];
   }
 
   public getSnapshot() {
@@ -679,6 +740,7 @@ export class DataStore {
       backorders: [...(this.state.backorders || [])],
       categoryRules: [...(this.state.categoryRules || [])],
       notifications: [...this.state.notifications],
+      auditLogs: [...(this.state.auditLogs || [])],
       sheetsConfig: this.state.sheetsConfig ?? null,
     };
   }
@@ -864,6 +926,14 @@ export class DataStore {
     };
 
     this.state.products[idx] = updated;
+    const priceAudit = buildProductPriceAuditEntry({
+      before: existing,
+      after: updated,
+      actor: this.resolveAuditActor(actorUsername),
+    });
+    if (priceAudit) {
+      this.addAuditLog(priceAudit);
+    }
     this.persist();
     this.addNotification({
       category: 'product',
@@ -946,6 +1016,17 @@ export class DataStore {
       this.state.customers[existingIdx] = record;
     } else {
       this.state.customers.unshift(record);
+    }
+
+    if (!silentNotification && base) {
+      const termAudit = buildCustomerPaymentTermAuditEntry({
+        beforeCustomer: base,
+        afterCustomer: record,
+        actor: this.resolveAuditActor(actorUsername),
+      });
+      if (termAudit) {
+        this.addAuditLog(termAudit);
+      }
     }
 
     this.persist();
@@ -1083,6 +1164,44 @@ export class DataStore {
       updatedAt: new Date().toISOString(),
     };
 
+    const existingCustomerBefore = this.state.customers.find((c) => {
+      const cid = record.customerId.toLowerCase();
+      const cname = record.customerName.toLowerCase();
+      if (cid && c.code.toLowerCase() === cid) return true;
+      if (cname && c.name.toLowerCase() === cname) return true;
+      return false;
+    });
+
+    const auditActor = this.resolveAuditActor(actorUsername);
+    const quoteTermAudit =
+      isUpdate && existingQuote
+        ? buildPaymentTermAuditEntry({
+            targetType: 'quotation',
+            targetId: record.quoteNumber,
+            targetLabel: `${record.quoteNumber} · ${record.customerName}`,
+            beforeTerm: existingQuote.paymentTerm,
+            afterTerm: record.paymentTerm,
+            customerName: record.customerName,
+            actor: auditActor,
+          })
+        : null;
+    if (quoteTermAudit) {
+      this.addAuditLog(quoteTermAudit);
+    } else if (existingCustomerBefore) {
+      const custTermAudit = buildCustomerPaymentTermAuditEntry({
+        beforeCustomer: existingCustomerBefore,
+        afterCustomer: {
+          ...existingCustomerBefore,
+          paymentTerm: record.paymentTerm,
+        },
+        quoteNumber: record.quoteNumber,
+        actor: auditActor,
+      });
+      if (custTermAudit) {
+        this.addAuditLog(custTermAudit);
+      }
+    }
+
     if (isUpdate) {
       this.state.quotations[existingIdx] = record;
     } else {
@@ -1125,6 +1244,12 @@ export class DataStore {
     if (!target) {
       return { success: false, message: `ไม่พบใบเสนอราคาเลขที่ ${quoteNumber}` };
     }
+    this.addAuditLog(
+      buildQuotationDeleteAuditEntry({
+        quotation: target,
+        actor: this.resolveAuditActor(actorUsername),
+      })
+    );
     this.state.quotations = this.state.quotations.filter(
       (q) => q.quoteNumber !== quoteNumber
     );
@@ -1250,6 +1375,12 @@ export class DataStore {
     if (!target) {
       return { success: false, message: `ไม่พบรายการค้างส่งรหัส ${id}` };
     }
+    this.addAuditLog(
+      buildBackorderDeleteAuditEntry({
+        backorder: target,
+        actor: this.resolveAuditActor(actorUsername),
+      })
+    );
     this.state.backorders = list.filter((b) => b.id !== id);
     this.persist();
     this.addNotification({

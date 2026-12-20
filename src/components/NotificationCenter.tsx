@@ -533,36 +533,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           </div>
         )}
 
-        {devicePopupState === 'granted' && effectivePushStatus === 'unavailable' && (
-          <div className="px-4 py-2.5 bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900 flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
-            <span className="leading-snug">
-              {t(
-                'เชื่อมต่อการแจ้งเตือนนอกแอปไม่สำเร็จ กดลองใหม่เพื่อเปิดใช้งานขณะปิดแอป',
-                'Could not connect background push alerts. Tap Retry to enable closed-app alerts.'
-              )}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                if (!currentUsername) return;
-                setLocalPushStatus('connecting');
-                void ensurePushSubscription(currentUsername).then((res) => {
-                  setLocalPushStatus(
-                    res === 'subscribed'
-                      ? 'subscribed'
-                      : res === 'unsupported'
-                        ? 'unsupported'
-                        : 'unavailable'
-                  );
-                });
-              }}
-              className="shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
-            >
-              {t('ลองใหม่', 'Retry')}
-            </button>
-          </div>
-        )}
-
         {devicePopupState === 'ios-install-required' && (
           <div className="px-4 py-2.5 bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
             {t(

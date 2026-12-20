@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
@@ -31,10 +32,17 @@ import { GasMirrorService } from './server/gasMirror.ts';
 import { startSupabaseRealtimeListener } from './server/supabaseRealtimeListener.ts';
 import { store } from './server/store.ts';
 import { canAccessBackorders, canViewBackorderRecords } from './src/shared/backorderUtils.ts';
+import { canViewAuditLogs } from './src/shared/auditLog.ts';
+import {
+  buildExportFilename,
+  buildSafeContentDisposition,
+  parseImageExportDataUrl,
+} from './src/shared/exportImage.ts';
 import { computeUnreadCount } from './src/shared/notificationHelpers.ts';
 import { resolveTabMapping } from './src/shared/sheetsSchema.ts';
 import type {
   ActiveUserPresence,
+  AuditLogEntry,
   RealtimeNotification,
   ServerWsMessage,
   SheetsSyncConfig,
@@ -106,13 +114,22 @@ async function startServer() {
     }
   }
 
+  function broadcastToAuditRoles(auditLogs: AuditLogEntry[]) {
+    const encoded = JSON.stringify({ type: 'auditLogs:updated', payload: auditLogs } satisfies ServerWsMessage);
+    for (const client of clients) {
+      if (client.ws.readyState === WebSocket.OPEN && canViewAuditLogs(client.role)) {
+        client.ws.send(encoded);
+      }
+    }
+  }
+
   function buildSyncPayloadForActor(actor: { username: string; role: UserRole }) {
     const onlineUsers = getOnlineUsers();
     const onlineKey = onlineUsers
       .map((u) => u.username.trim().toLowerCase())
       .sort()
       .join(',');
-    const { backorders, ...restSnap } = store.getSnapshot();
+    const { backorders, auditLogs, ...restSnap } = store.getSnapshot();
     const payload: Record<string, unknown> = {
       success: true,
       ...restSnap,
@@ -122,6 +139,9 @@ async function startServer() {
     };
     if (canViewBackorderRecords(actor.role)) {
       payload.backorders = backorders;
+    }
+    if (canViewAuditLogs(actor.role)) {
+      payload.auditLogs = auditLogs;
     }
     if (actor.role === 'Super Admin') {
       payload.users = store.getUsersForAdmin();
@@ -184,6 +204,9 @@ async function startServer() {
       }
       if (applied.notificationsUpdated) {
         broadcast({ type: 'notifications:updated', payload: nextSnap.notifications });
+      }
+      if (applied.auditLogsUpdated) {
+        broadcastToAuditRoles(nextSnap.auditLogs);
       }
       if (applied.sheetsConfigUpdated) {
         broadcast({ type: 'sheets:status', payload: nextSnap.sheetsConfig });
@@ -345,12 +368,13 @@ async function startServer() {
     clients.add(tracked);
 
     if (url.searchParams.get('skipSnapshot') !== '1') {
-      const { backorders, ...restSnapshot } = store.getSnapshot();
+      const { backorders, auditLogs, ...restSnapshot } = store.getSnapshot();
       const initMsg: ServerWsMessage = {
         type: 'snapshot',
         payload: {
           ...restSnapshot,
           ...(canViewBackorderRecords(role) ? { backorders } : {}),
+          ...(canViewAuditLogs(role) ? { auditLogs } : {}),
           onlineUsers: getOnlineUsers(),
         },
       };
@@ -462,12 +486,110 @@ async function startServer() {
     res.json(result);
   });
 
+  app.get('/api/audit-logs', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor || !canViewAuditLogs(actor.role)) {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Super Admin และ Admin เท่านั้นที่ดูประวัติการแก้ไขได้',
+      });
+      return;
+    }
+    await sendJsonWithOptionalGzip(req, res, {
+      success: true,
+      auditLogs: store.getAuditLogs(),
+    });
+  });
+
+  // Short-lived in-memory export file relay for reliable cross-browser / mobile / iframe downloads
+  const pendingExportFiles = new Map<
+    string,
+    {
+      buffer: Buffer;
+      mimeType: 'image/jpeg' | 'image/png';
+      filename: string;
+      expiresAt: number;
+    }
+  >();
+
+  const pruneExpiredExportFiles = () => {
+    const now = Date.now();
+    for (const [key, item] of pendingExportFiles.entries()) {
+      if (item.expiresAt <= now) {
+        pendingExportFiles.delete(key);
+      }
+    }
+    while (pendingExportFiles.size > 40) {
+      const oldestKey = pendingExportFiles.keys().next().value;
+      if (!oldestKey) break;
+      pendingExportFiles.delete(oldestKey);
+    }
+  };
+
+  app.post('/api/export-file', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบก่อนส่งออกไฟล์' });
+      return;
+    }
+    const rawDataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
+    const rawFilename = typeof req.body?.filename === 'string' ? req.body.filename : 'QT';
+    const parsed = parseImageExportDataUrl(rawDataUrl);
+    if (!parsed) {
+      res.status(400).json({ success: false, message: 'ข้อมูลรูปภาพไม่ถูกต้อง' });
+      return;
+    }
+    const buffer = Buffer.from(parsed.base64, 'base64');
+    if (buffer.length === 0 || buffer.length > 15 * 1024 * 1024) {
+      res.status(400).json({ success: false, message: 'ขนาดไฟล์รูปภาพเกินกำหนด' });
+      return;
+    }
+    const format = parsed.mimeType === 'image/png' ? 'png' : 'jpeg';
+    const safeName = buildExportFilename(rawFilename, format, 'QT');
+    pruneExpiredExportFiles();
+    const token = crypto.randomBytes(16).toString('hex');
+    pendingExportFiles.set(token, {
+      buffer,
+      mimeType: parsed.mimeType,
+      filename: safeName,
+      expiresAt: Date.now() + 120_000,
+    });
+    res.json({
+      success: true,
+      token,
+      filename: safeName,
+      downloadUrl: `/api/export-file/${token}`,
+    });
+  });
+
+  app.get('/api/export-file/:token', (req, res) => {
+    pruneExpiredExportFiles();
+    const token = String(req.params.token || '').trim();
+    if (!/^[a-f0-9]{16,64}$/.test(token)) {
+      res.status(404).send('File not found or expired');
+      return;
+    }
+    const entry = pendingExportFiles.get(token);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      pendingExportFiles.delete(token);
+      res.status(404).send('File not found or expired');
+      return;
+    }
+    res.setHeader('Content-Type', entry.mimeType);
+    res.setHeader('Content-Disposition', buildSafeContentDisposition(entry.filename, 'QT.jpg'));
+    res.setHeader('Content-Length', String(entry.buffer.length));
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(entry.buffer);
+  });
+
   app.put('/api/products/:id', (req, res) => {
     const actor = getActor(req);
     if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
       res.status(403).json({ success: false, message: 'ไม่มีสิทธิ์แก้ไขรายการสินค้า' });
       return;
     }
+    const prevTopAuditId = store.getAuditLogs()[0]?.id;
     const result = store.updateProduct(req.params.id, req.body || {}, actor.username);
     if (!result.success) {
       res.status(400).json(result);
@@ -475,6 +597,9 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'products:updated', payload: snap.products });
+    if (snap.auditLogs[0]?.id && snap.auditLogs[0].id !== prevTopAuditId) {
+      broadcastToAuditRoles(snap.auditLogs);
+    }
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['products'], actor.role);
     gasMirror.enqueueMutation({
@@ -484,7 +609,10 @@ async function startServer() {
       username: actor.username,
       label: `updateProduct:${result.product.code}`,
     });
-    res.json(result);
+    res.json({
+      ...result,
+      ...(canViewAuditLogs(actor.role) ? { auditLogs: snap.auditLogs } : {}),
+    });
   });
 
   app.delete('/api/products/:id', (req, res) => {
@@ -519,6 +647,7 @@ async function startServer() {
       res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
       return;
     }
+    const prevTopAuditId = store.getAuditLogs()[0]?.id;
     const result = store.upsertCustomer(req.body || {}, actor.username, false);
     if (!result.success) {
       res.status(400).json(result);
@@ -526,6 +655,9 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'customers:updated', payload: snap.customers });
+    if (snap.auditLogs[0]?.id && snap.auditLogs[0].id !== prevTopAuditId) {
+      broadcastToAuditRoles(snap.auditLogs);
+    }
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['customers'], actor.role);
     gasMirror.enqueueMutation({
@@ -535,7 +667,10 @@ async function startServer() {
       username: actor.username,
       label: `upsertCustomer:${result.customer.code}`,
     });
-    await sendJsonWithOptionalGzip(req, res, result);
+    await sendJsonWithOptionalGzip(req, res, {
+      ...result,
+      ...(canViewAuditLogs(actor.role) ? { auditLogs: snap.auditLogs } : {}),
+    });
   });
 
   app.delete('/api/customers/:id', async (req, res) => {
@@ -581,6 +716,7 @@ async function startServer() {
       return;
     }
     const { expectNew, ...quotePayload } = req.body || {};
+    const prevTopAuditId = store.getAuditLogs()[0]?.id;
     const result = store.saveQuotation(quotePayload, actor.username, {
       expectNew: Boolean(expectNew),
     });
@@ -591,6 +727,9 @@ async function startServer() {
     const snap = store.getSnapshot();
     broadcast({ type: 'quotations:updated', payload: snap.quotations });
     broadcast({ type: 'customers:updated', payload: snap.customers });
+    if (snap.auditLogs[0]?.id && snap.auditLogs[0].id !== prevTopAuditId) {
+      broadcastToAuditRoles(snap.auditLogs);
+    }
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['quotations', 'customers'], actor.role);
     gasMirror.enqueueMutation({
@@ -605,6 +744,7 @@ async function startServer() {
       quotation: result.quotation,
       quotations: snap.quotations,
       customers: snap.customers,
+      ...(canViewAuditLogs(actor.role) ? { auditLogs: snap.auditLogs } : {}),
     });
   });
 
@@ -623,6 +763,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'quotations:updated', payload: snap.quotations });
+    broadcastToAuditRoles(snap.auditLogs);
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['quotations'], actor.role);
     gasMirror.enqueueMutation({
@@ -632,7 +773,10 @@ async function startServer() {
       username: actor.username,
       label: `deleteQuotation:${req.params.quoteNumber}`,
     });
-    await sendJsonWithOptionalGzip(req, res, result);
+    await sendJsonWithOptionalGzip(req, res, {
+      ...result,
+      auditLogs: snap.auditLogs,
+    });
   });
 
   // Backorders (Super Admin & Admin only)
@@ -687,6 +831,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcastToBackorderRoles({ type: 'backorders:updated', payload: snap.backorders });
+    broadcastToAuditRoles(snap.auditLogs);
     emitRealtimeNotification(snap.notifications[0], {
       excludeUsername: actor.username,
       backorderOnly: true,
@@ -699,7 +844,11 @@ async function startServer() {
       username: actor.username,
       label: `deleteBackorder:${req.params.id}`,
     });
-    await sendJsonWithOptionalGzip(req, res, { success: true, backorders: snap.backorders });
+    await sendJsonWithOptionalGzip(req, res, {
+      success: true,
+      backorders: snap.backorders,
+      auditLogs: snap.auditLogs,
+    });
   });
 
   // Users (Super Admin only)

@@ -19,6 +19,7 @@ import {
 } from './backorderLocalFallback';
 import type {
   ActiveUserPresence,
+  AuditLogEntry,
   BackorderRecord,
   CategoryRuleItem,
   Customer,
@@ -253,12 +254,22 @@ export interface SyncSnapshotResponse {
   usersUnchanged?: boolean;
   notifications?: RealtimeNotification[];
   notificationsUnchanged?: boolean;
+  auditLogs?: AuditLogEntry[];
+  auditLogsUnchanged?: boolean;
   hashes?: SyncEntityHashes;
   nextQuoteNumber?: string;
   sheetsConfig: SheetsSyncConfig | null;
   serviceAccount?: ServiceAccountPublicStatus;
   currentUser?: UserAccount | null;
   onlineUsers?: ActiveUserPresence[];
+}
+
+export async function fetchAuditLogsRequest(username: string) {
+  return apiFetch<{ success: boolean; auditLogs: AuditLogEntry[] }>(
+    '/api/audit-logs',
+    {},
+    username
+  );
 }
 
 export async function fetchSyncSnapshot(
@@ -310,6 +321,7 @@ export async function updateProductRequest(
     success: boolean;
     product: Product;
     notifications?: RealtimeNotification[];
+    auditLogs?: AuditLogEntry[];
     sheetsConfig?: SheetsSyncConfig | null;
     onlineUsers?: ActiveUserPresence[];
     hashes?: SyncEntityHashes;
@@ -362,6 +374,7 @@ export async function upsertCustomerRequest(
     customer: Customer;
     customers?: Customer[];
     notifications?: RealtimeNotification[];
+    auditLogs?: AuditLogEntry[];
     sheetsConfig?: SheetsSyncConfig | null;
     onlineUsers?: ActiveUserPresence[];
     hashes?: SyncEntityHashes;
@@ -410,6 +423,7 @@ export async function saveQuotationRequest(
     nextQuoteNumber?: string;
     customers?: Customer[];
     notifications?: RealtimeNotification[];
+    auditLogs?: AuditLogEntry[];
     sheetsConfig?: SheetsSyncConfig | null;
     onlineUsers?: ActiveUserPresence[];
     hashes?: SyncEntityHashes;
@@ -435,6 +449,7 @@ export async function deleteQuotationRequest(
     success: boolean;
     quotations?: QuotationRecord[];
     notifications?: RealtimeNotification[];
+    auditLogs?: AuditLogEntry[];
     sheetsConfig?: SheetsSyncConfig | null;
     onlineUsers?: ActiveUserPresence[];
     hashes?: SyncEntityHashes;
@@ -536,6 +551,7 @@ export async function deleteBackorderRequest(id: string, username: string) {
       success: boolean;
       backorders?: BackorderRecord[];
       notifications?: RealtimeNotification[];
+      auditLogs?: AuditLogEntry[];
       sheetsConfig?: SheetsSyncConfig | null;
       onlineUsers?: ActiveUserPresence[];
       hashes?: SyncEntityHashes;
@@ -761,4 +777,54 @@ export async function pushToGoogleSheetsRequest(
     username,
     googleAccessToken
   );
+}
+
+export async function createServerExportDownloadUrl(
+  dataUrl: string,
+  filename: string,
+  explicitUsername?: string
+): Promise<string | null> {
+  if (typeof window === 'undefined' || isGasRuntime()) return null;
+  if (!isExpressApiActive()) {
+    await waitForExpressBackendProbe().catch(() => {});
+    if (!isExpressApiActive()) return null;
+  }
+
+  let username = explicitUsername || '';
+  if (!username) {
+    try {
+      const raw = localStorage.getItem('sskUser');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { username?: string };
+        username = String(parsed?.username || '');
+      }
+    } catch {
+      username = '';
+    }
+  }
+  if (!username) return null;
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), 3500) : null;
+  try {
+    const res = await fetch('/api/export-file', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-client-id': getClientSessionId(),
+        'x-username': username,
+      },
+      body: JSON.stringify({ dataUrl, filename }),
+      signal: controller?.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { success?: boolean; downloadUrl?: string };
+    return data?.success && typeof data.downloadUrl === 'string' ? data.downloadUrl : null;
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null) {
+      window.clearTimeout(timer);
+    }
+  }
 }

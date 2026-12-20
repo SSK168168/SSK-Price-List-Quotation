@@ -55,6 +55,10 @@ import {
   normalizeItemCodeKey,
   type CustomerItemPriceHistoryEntry,
 } from '../shared/quotationHistoryHelpers';
+import {
+  canUseSmartPriceSearch,
+  rankSmartProductMatches,
+} from '../shared/smartSearch';
 import type {
   Customer,
   Product,
@@ -207,7 +211,10 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   const [quickAddIdx, setQuickAddIdx] = useState(-1);
   const [customerHistoryModalOpen, setCustomerHistoryModalOpen] = useState(false);
 
+  const canUseSmartSearch = canUseSmartPriceSearch(userRole);
+
   const pastQuotationsForCustomer = useMemo(() => {
+    if (!canUseSmartSearch) return [];
     if (!draft.customerId && !draft.customerName) return [];
     const id = draft.customerId.toLowerCase().trim();
     const name = draft.customerName.toLowerCase().trim();
@@ -216,7 +223,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
         (id && q.customerId.toLowerCase().trim() === id) ||
         (name && q.customerName.toLowerCase().includes(name))
     );
-  }, [quotations, draft.customerId, draft.customerName]);
+  }, [canUseSmartSearch, quotations, draft.customerId, draft.customerName]);
 
   const [priceHistoryTarget, setPriceHistoryTarget] = useState<{
     itemId: string;
@@ -226,6 +233,9 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   } | null>(null);
 
   const pastItemHistoryMap = useMemo(() => {
+    if (!canUseSmartSearch) {
+      return new Map<string, CustomerItemPriceHistoryEntry[]>();
+    }
     return findCustomerPriceHistoryByCode(
       quotations || [],
       draft.customerId,
@@ -235,7 +245,14 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
         maxEntriesPerItem: 5,
       }
     );
-  }, [quotations, draft.customerId, draft.customerName, isEditingMode, draft.quoteNumber]);
+  }, [canUseSmartSearch, quotations, draft.customerId, draft.customerName, isEditingMode, draft.quoteNumber]);
+
+  useEffect(() => {
+    if (!canUseSmartSearch) {
+      setCustomerHistoryModalOpen(false);
+      setPriceHistoryTarget(null);
+    }
+  }, [canUseSmartSearch]);
 
   const [allPickerOpen, setAllPickerOpen] = useState(false);
   const [allPickerQuery, setAllPickerQuery] = useState('');
@@ -317,28 +334,30 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   const productSearchMatches = useMemo(() => {
     const kw = deferredProductQuery.toLowerCase().trim();
     if (!kw) return [];
-    return products
+    const filtered = products
       .filter(
         (p) =>
           p.code.toLowerCase().includes(kw) ||
           p.name.toLowerCase().includes(kw) ||
           p.note.toLowerCase().includes(kw)
       )
-      .slice(0, 50);
-  }, [products, deferredProductQuery]);
+      .slice(0, 60);
+    return rankSmartProductMatches(filtered, pastItemHistoryMap, kw).slice(0, 50);
+  }, [products, deferredProductQuery, pastItemHistoryMap]);
 
   const pickerMatches = useMemo(() => {
     const kw = deferredPickerQuery.toLowerCase().trim();
     if (!kw) return products.slice(0, 100);
-    return products
+    const filtered = products
       .filter(
         (p) =>
           p.code.toLowerCase().includes(kw) ||
           p.name.toLowerCase().includes(kw) ||
           p.note.toLowerCase().includes(kw)
       )
-      .slice(0, 100);
-  }, [products, deferredPickerQuery]);
+      .slice(0, 120);
+    return rankSmartProductMatches(filtered, pastItemHistoryMap, kw).slice(0, 100);
+  }, [products, deferredPickerQuery, pastItemHistoryMap]);
 
   useEffect(() => {
     if (!allPickerOpen && !customModalOpen && !a4PreviewOpen && !exportModalOpen) return;
@@ -816,7 +835,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400">
               {t('ข้อมูลลูกค้า', 'Customer Information')}
             </h3>
-            {pastQuotationsForCustomer.length > 0 && (
+            {canUseSmartSearch && pastQuotationsForCustomer.length > 0 && (
               <button
                 type="button"
                 onClick={() => setCustomerHistoryModalOpen(true)}
@@ -1283,6 +1302,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
+            data-search-input="true"
             value={productSearchQuery}
             onFocus={() => setProductSearchOpen(true)}
             onBlur={() => setTimeout(() => setProductSearchOpen(false), 180)}
@@ -1357,31 +1377,45 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                   {t('ไม่พบสินค้าที่ตรงกับคำค้นหา', 'No matching products found')}
                 </div>
               ) : (
-                productSearchMatches.map((p, idx) => (
-                  <button
-                    key={p.id}
-                    ref={(el) => {
-                      quickAddItemRefs.current[idx] = el;
-                    }}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      handleAddProduct(p);
-                    }}
-                    onClick={() => handleAddProduct(p)}
-                    className={`w-full min-h-[44px] text-left px-3.5 py-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 border-b border-slate-100 dark:border-slate-800 last:border-b-0 ${
-                      quickAddIdx === idx ? 'bg-sky-50 dark:bg-sky-950/50' : ''
-                    }`}
-                  >
-                    <div className="text-xs font-bold text-[#16325C] dark:text-sky-400">
-                      [{p.code}] {p.name}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                      {t('ราคา:', 'Price:')} {formatPrice(p.price)} ฿ / {p.unit} · {t('ส่วนลด:', 'Disc:')}{' '}
-                      {p.discount} · {t('เงินสด:', 'Cash:')} {p.cashPercent}
-                    </div>
-                  </button>
-                ))
+                productSearchMatches.map((p, idx) => {
+                  const pastEntry = pastItemHistoryMap.get(normalizeItemCodeKey(p.code))?.[0] ?? null;
+                  return (
+                    <button
+                      key={p.id}
+                      ref={(el) => {
+                        quickAddItemRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleAddProduct(p);
+                      }}
+                      onClick={() => handleAddProduct(p)}
+                      className={`w-full min-h-[44px] text-left px-3.5 py-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 border-b border-slate-100 dark:border-slate-800 last:border-b-0 ${
+                        quickAddIdx === idx ? 'bg-sky-50 dark:bg-sky-950/50' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-[#16325C] dark:text-sky-400 truncate">
+                          [{p.code}] {p.name}
+                        </div>
+                        {pastEntry && (
+                          <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 text-[10px] font-semibold tabular-nums">
+                            <Clock className="w-3 h-3" />
+                            {t(`เดิม ${formatPrice(pastEntry.customPrice)} ฿`, `Last ${formatPrice(pastEntry.customPrice)} ฿`)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        {t('ราคา:', 'Price:')} {formatPrice(p.price)} ฿ / {p.unit} · {t('ส่วนลด:', 'Disc:')}{' '}
+                        {p.discount} · {t('เงินสด:', 'Cash:')} {p.cashPercent}
+                        {pastEntry && pastEntry.customDiscount && pastEntry.customDiscount !== '0%' && (
+                          <> · {t(`ลดเดิม ${pastEntry.customDiscount}`, `Last disc ${pastEntry.customDiscount}`)}</>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
               )}
             </div>
           )}
@@ -2157,6 +2191,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                 <input
                   type="text"
                   autoFocus
+                  data-search-input="true"
                   value={allPickerQuery}
                   onChange={(e) => {
                     setAllPickerQuery(e.target.value);
@@ -2491,7 +2526,8 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
           document.body
         )}
 
-      {customerHistoryModalOpen &&
+      {canUseSmartSearch &&
+        customerHistoryModalOpen &&
         createPortal(
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
@@ -2638,7 +2674,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
         )}
 
       <ItemPriceHistoryModal
-        open={Boolean(priceHistoryTarget)}
+        open={canUseSmartSearch && Boolean(priceHistoryTarget)}
         customerName={draft.customerName}
         itemCode={priceHistoryTarget?.code || ''}
         itemName={priceHistoryTarget?.name || ''}

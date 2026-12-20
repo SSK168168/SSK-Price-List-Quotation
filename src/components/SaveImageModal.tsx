@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toJpeg, toPng } from 'html-to-image';
 import {
@@ -7,13 +7,16 @@ import {
   ExternalLink,
   FolderOpen,
   Save,
+  Share2,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { createServerExportDownloadUrl } from '../services/api';
 import {
   buildExportFilename,
   dataUrlToBlob,
   detectSavePickerCapabilities,
+  getExportMimeType,
   saveImageWithPrompt,
   type ImageExportFormat,
   type SaveExportMode,
@@ -33,6 +36,87 @@ interface SaveImageModalProps {
   ) => void;
 }
 
+const EXPORT_STYLE_PROPERTIES = [
+  'display',
+  'box-sizing',
+  'position',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'z-index',
+  'overflow',
+  'overflow-x',
+  'overflow-y',
+  'visibility',
+  'opacity',
+  'width',
+  'min-width',
+  'max-width',
+  'height',
+  'min-height',
+  'max-height',
+  'margin-top',
+  'margin-right',
+  'margin-bottom',
+  'margin-left',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+  'flex-direction',
+  'flex-wrap',
+  'flex-grow',
+  'flex-shrink',
+  'flex-basis',
+  'justify-content',
+  'align-items',
+  'align-self',
+  'gap',
+  'row-gap',
+  'column-gap',
+  'grid-template-columns',
+  'grid-template-rows',
+  'table-layout',
+  'border-collapse',
+  'border-spacing',
+  'vertical-align',
+  'border-top-width',
+  'border-right-width',
+  'border-bottom-width',
+  'border-left-width',
+  'border-top-style',
+  'border-right-style',
+  'border-bottom-style',
+  'border-left-style',
+  'border-top-color',
+  'border-right-color',
+  'border-bottom-color',
+  'border-left-color',
+  'border-top-left-radius',
+  'border-top-right-radius',
+  'border-bottom-right-radius',
+  'border-bottom-left-radius',
+  'background-color',
+  'color',
+  'font-family',
+  'font-size',
+  'font-weight',
+  'font-style',
+  'font-variant-numeric',
+  'line-height',
+  'letter-spacing',
+  'text-align',
+  'text-decoration-line',
+  'white-space',
+  'word-break',
+  'overflow-wrap',
+  'object-fit',
+  'transform',
+  'fill',
+  'stroke',
+];
+
 export const SaveImageModal: React.FC<SaveImageModalProps> = ({
   open,
   defaultFilename,
@@ -47,21 +131,39 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
   const [blockedReason, setBlockedReason] = useState<
     'iframe-restricted' | 'unsupported' | null
   >(null);
+  const [previewFallbackUrl, setPreviewFallbackUrl] = useState<string | null>(null);
+
+  const cachedRenderRef = useRef<{
+    format: ImageExportFormat;
+    dataUrl: string;
+    blob: Blob;
+  } | null>(null);
+  const inFlightRenderRef = useRef<{
+    format: ImageExportFormat;
+    promise: Promise<{ dataUrl: string; blob: Blob }>;
+  } | null>(null);
 
   const capabilities = useMemo(() => detectSavePickerCapabilities(), [open]);
 
   const canOfferNewTabPopout = useMemo(() => {
     if (typeof window === 'undefined' || !capabilities.isInIframe) return false;
     const host = window.location.hostname || '';
-    // Google Apps Script sandbox URLs cannot be opened directly outside the script.google.com wrapper
     if (host.includes('googleusercontent.com')) return false;
     return /^https?:$/.test(window.location.protocol);
   }, [capabilities.isInIframe]);
+
+  const supportsFileShare = useMemo(() => {
+    if (typeof navigator === 'undefined') return false;
+    return typeof navigator.share === 'function' && typeof File !== 'undefined';
+  }, [open]);
 
   useEffect(() => {
     if (open) {
       setFilename(defaultFilename || 'QT');
       setBlockedReason(null);
+      setPreviewFallbackUrl(null);
+      cachedRenderRef.current = null;
+      inFlightRenderRef.current = null;
     }
   }, [open, defaultFilename]);
 
@@ -77,43 +179,186 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, exporting, onClose]);
 
+  const renderElementAssets = useCallback(
+    async (
+      targetFormat: ImageExportFormat
+    ): Promise<{ dataUrl: string; blob: Blob }> => {
+      if (
+        cachedRenderRef.current &&
+        cachedRenderRef.current.format === targetFormat &&
+        cachedRenderRef.current.blob.size > 0
+      ) {
+        return {
+          dataUrl: cachedRenderRef.current.dataUrl,
+          blob: cachedRenderRef.current.blob,
+        };
+      }
+
+      if (
+        inFlightRenderRef.current &&
+        inFlightRenderRef.current.format === targetFormat
+      ) {
+        return inFlightRenderRef.current.promise;
+      }
+
+      const target = exportElementRef.current;
+      if (!target) {
+        throw new Error(
+          t('ไม่พบต้นฉบับเอกสาร', 'Quotation preview element not found')
+        );
+      }
+
+      const baseOptions = {
+        quality: 0.94,
+        pixelRatio: 2,
+        backgroundColor: '#ffffff',
+        cacheBust: false,
+        skipFonts: true,
+        includeStyleProperties: EXPORT_STYLE_PROPERTIES,
+      };
+      const renderFn = targetFormat === 'png' ? toPng : toJpeg;
+
+      const task = (async () => {
+        const dataUrl = await renderFn(target, baseOptions);
+
+        const blob = dataUrlToBlob(dataUrl);
+        if (!blob || blob.size === 0) {
+          throw new Error(
+            t('ไฟล์รูปภาพว่างเปล่า', 'Generated image is empty')
+          );
+        }
+
+        cachedRenderRef.current = { format: targetFormat, dataUrl, blob };
+        return { dataUrl, blob };
+      })();
+
+      inFlightRenderRef.current = { format: targetFormat, promise: task };
+      try {
+        return await task;
+      } finally {
+        if (inFlightRenderRef.current?.promise === task) {
+          inFlightRenderRef.current = null;
+        }
+      }
+    },
+    [exportElementRef, t]
+  );
+
+  // Warm-render the image as soon as the modal opens or format switches so user clicks
+  // stay fast (<100ms) inside the browser's active user-gesture window.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      void renderElementAssets(format).catch(() => {});
+    }, 60);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, format, renderElementAssets]);
+
   if (!open) return null;
 
-  const triggerBrowserDownload = (blob: Blob, downloadName: string) => {
-    const blobUrl = URL.createObjectURL(blob);
+  const clickDownloadAnchor = (href: string, downloadName: string) => {
     const link = document.createElement('a');
     link.download = downloadName;
-    link.href = blobUrl;
+    link.href = href;
+    link.rel = 'noopener';
+    link.style.display = 'none';
     document.body.appendChild(link);
     link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    // Defer removal so WebKit/Safari & mobile Chromium finish reading the anchor target
+    window.setTimeout(() => {
+      link.remove();
+    }, 300);
   };
 
-  const renderElementBlob = async (): Promise<Blob> => {
-    const target = exportElementRef.current;
-    if (!target) {
-      throw new Error(t('ไม่พบต้นฉบับเอกสาร', 'Quotation preview element not found'));
+  const triggerBrowserDownload = async (
+    blob: Blob,
+    downloadName: string,
+    dataUrlHint?: string
+  ) => {
+    let dataUrl = dataUrlHint || '';
+    if (!dataUrl && cachedRenderRef.current?.blob === blob) {
+      dataUrl = cachedRenderRef.current.dataUrl;
     }
-    const options = {
-      quality: 0.94,
-      pixelRatio: 2,
-      backgroundColor: '#ffffff',
-    };
-    let dataUrl: string;
+
+    // 1. Prefer real HTTP attachment download from Express backend when active.
+    //    This avoids Chrome / Android DownloadManager / iOS Safari / iframe blob: failures.
+    if (dataUrl) {
+      const serverUrl = await createServerExportDownloadUrl(dataUrl, downloadName);
+      if (serverUrl) {
+        clickDownloadAnchor(serverUrl, downloadName);
+        return;
+      }
+    }
+
+    // 2. Fallback to Blob URL with generous 60s retention (never 1s, which breaks
+    //    "Ask where to save" prompts and slow mobile downloads -> "Failed to download file").
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      const blobUrl = URL.createObjectURL(blob);
+      clickDownloadAnchor(blobUrl, downloadName);
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+      return;
+    }
+
+    // 3. Last-resort direct data URL download for restricted WebViews
+    if (dataUrl) {
+      clickDownloadAnchor(dataUrl, downloadName);
+      return;
+    }
+
+    throw new Error(
+      t('เบราว์เซอร์ไม่รองรับการดาวน์โหลดอัตโนมัติ', 'Automatic download unsupported')
+    );
+  };
+
+  const handleNativeShare = async () => {
+    if (!exportElementRef.current || !supportsFileShare) return;
+    const finalFileName = buildExportFilename(
+      filename,
+      format,
+      defaultFilename || 'QT'
+    );
+    setExporting(true);
+    setBlockedReason(null);
     try {
-      dataUrl =
-        format === 'png'
-          ? await toPng(target, options)
-          : await toJpeg(target, options);
-    } catch {
-      const safeOptions = { ...options, skipFonts: true };
-      dataUrl =
-        format === 'png'
-          ? await toPng(target, safeOptions)
-          : await toJpeg(target, safeOptions);
+      const { dataUrl, blob } = await renderElementAssets(format);
+      const file = new File([blob], finalFileName, {
+        type: getExportMimeType(format),
+      });
+      if (typeof navigator.canShare === 'function' && !navigator.canShare({ files: [file] })) {
+        setPreviewFallbackUrl(dataUrl);
+        await triggerBrowserDownload(blob, finalFileName, dataUrl);
+        return;
+      }
+      await navigator.share({
+        files: [file],
+        title: finalFileName,
+      });
+      onClose();
+    } catch (err) {
+      const errName = err && typeof err === 'object' ? (err as { name?: string }).name : '';
+      if (errName === 'AbortError') return;
+      try {
+        const { dataUrl, blob } = await renderElementAssets(format);
+        setPreviewFallbackUrl(dataUrl);
+        await triggerBrowserDownload(blob, finalFileName, dataUrl);
+      } catch (dlErr) {
+        onAlert(
+          t('ข้อผิดพลาด', 'Error'),
+          t(
+            `ไม่สามารถแชร์หรือบันทึกรูปภาพได้: ${dlErr instanceof Error ? dlErr.message : String(dlErr)}`,
+            `Unable to share or save image: ${dlErr instanceof Error ? dlErr.message : String(dlErr)}`
+          ),
+          'error'
+        );
+      }
+    } finally {
+      setExporting(false);
     }
-    return dataUrlToBlob(dataUrl);
   };
 
   const handleSave = async (mode: SaveExportMode) => {
@@ -131,14 +376,16 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
     setExporting(true);
     setBlockedReason(null);
     try {
+      const assets = await renderElementAssets(format);
       const result = await saveImageWithPrompt({
         filename: finalFileName,
         format,
         mode,
         showDirectoryPicker: win.showDirectoryPicker,
         showSaveFilePicker: win.showSaveFilePicker,
-        getBlob: renderElementBlob,
-        triggerDownload: triggerBrowserDownload,
+        getBlob: async () => assets.blob,
+        triggerDownload: (blob, dlName) =>
+          triggerBrowserDownload(blob, dlName, assets.dataUrl),
       });
 
       if (result.status === 'cancelled') {
@@ -146,13 +393,14 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
       }
 
       if (result.status === 'blocked') {
-        // Fallback directly to browser download so user never hits a dead end
-        const blob = await renderElementBlob();
-        triggerBrowserDownload(blob, finalFileName);
+        await triggerBrowserDownload(assets.blob, finalFileName, assets.dataUrl);
         onClose();
         onAlert(
           t('ดาวน์โหลดสำเร็จ', 'Download Complete'),
-          t(`บันทึกรูปภาพ ${finalFileName} เรียบร้อยแล้ว`, `Saved ${finalFileName} successfully`),
+          t(
+            `บันทึกรูปภาพ ${finalFileName} เรียบร้อยแล้ว`,
+            `Saved ${finalFileName} successfully`
+          ),
           'success'
         );
         return;
@@ -187,17 +435,23 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
           'success'
         );
       }
-    } catch (err) {
+    } catch {
       try {
-        const blob = await renderElementBlob();
-        triggerBrowserDownload(blob, finalFileName);
+        const assets = await renderElementAssets(format);
+        await triggerBrowserDownload(assets.blob, finalFileName, assets.dataUrl);
         onClose();
         onAlert(
           t('ดาวน์โหลดสำเร็จ', 'Download Complete'),
-          t(`บันทึกรูปภาพ ${finalFileName} เรียบร้อยแล้ว`, `Saved ${finalFileName} successfully`),
+          t(
+            `บันทึกรูปภาพ ${finalFileName} เรียบร้อยแล้ว`,
+            `Saved ${finalFileName} successfully`
+          ),
           'success'
         );
       } catch (dlErr) {
+        if (cachedRenderRef.current?.dataUrl) {
+          setPreviewFallbackUrl(cachedRenderRef.current.dataUrl);
+        }
         onAlert(
           t('ข้อผิดพลาด', 'Error'),
           t(
@@ -252,132 +506,147 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
           className="flex flex-col flex-1 min-h-0 overflow-hidden"
         >
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-4 sm:p-5 space-y-4">
-          <div>
-            <label
-              htmlFor="qt-export-filename"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
-            >
-              {t('ชื่อไฟล์ (File Name)', 'File Name')}
-            </label>
-            <div className="flex items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B111B] overflow-hidden focus-within:border-[#16325C] dark:focus-within:border-sky-400">
-              <input
-                id="qt-export-filename"
-                type="text"
-                autoFocus
-                value={filename}
-                onChange={(e) => setFilename(e.target.value)}
-                placeholder={defaultFilename || 'QT'}
-                className="flex-1 min-w-0 min-h-[42px] bg-transparent px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100 focus:outline-none"
-              />
-              <span className="px-3 py-2 text-xs font-mono font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 border-l border-slate-200 dark:border-slate-700 shrink-0">
-                .{format === 'png' ? 'png' : 'jpg'}
-              </span>
-            </div>
-            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {t('ไฟล์ที่จะบันทึก:', 'Output file:')}{' '}
-              <strong className="text-slate-700 dark:text-slate-200">
-                {finalPreviewName}
-              </strong>
-            </p>
-          </div>
-
-          <div>
-            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              {t('รูปแบบไฟล์รูปภาพ (Format)', 'Image Format')}
-            </span>
-            <div className="grid grid-cols-2 gap-2">
-              {(
-                [
-                  {
-                    id: 'jpeg' as const,
-                    label: 'JPEG (.jpg)',
-                    desc: t('ขนาดกะทัดรัด คมชัด', 'Compact & sharp'),
-                  },
-                  {
-                    id: 'png' as const,
-                    label: 'PNG (.png)',
-                    desc: t('ความละเอียดสูงสุด', 'Lossless quality'),
-                  },
-                ] as const
-              ).map((opt) => {
-                const active = format === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setFormat(opt.id)}
-                    aria-pressed={active}
-                    className={`text-left px-3 py-2.5 rounded-lg border transition-colors ${
-                      active
-                        ? 'border-[#16325C] dark:border-sky-500 bg-[#16325C]/5 dark:bg-sky-950/40'
-                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:bg-slate-50 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <div
-                      className={`text-xs font-bold ${
-                        active
-                          ? 'text-[#16325C] dark:text-sky-300'
-                          : 'text-slate-800 dark:text-slate-200'
-                      }`}
-                    >
-                      {opt.label}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      {opt.desc}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {blockedReason && (
-            <div className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 p-3 space-y-2 text-[11px] text-amber-900 dark:text-amber-200">
-              <div className="flex items-start gap-2 font-semibold">
-                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                <span>
-                  {blockedReason === 'iframe-restricted'
-                    ? t(
-                        'หน้าต่างพรีวิว (Iframe) จำกัดการเปิดหน้าต่างเลือกโฟลเดอร์ของเบราว์เซอร์',
-                        'This embedded frame restricts the browser folder picker.'
-                      )
-                    : t(
-                        'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับหน้าต่างเลือกโฟลเดอร์โดยตรง',
-                        'This browser or device does not support the direct folder picker.'
-                      )}
+            <div>
+              <label
+                htmlFor="qt-export-filename"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                {t('ชื่อไฟล์ (File Name)', 'File Name')}
+              </label>
+              <div className="flex items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B111B] overflow-hidden focus-within:border-[#16325C] dark:focus-within:border-sky-400">
+                <input
+                  id="qt-export-filename"
+                  type="text"
+                  autoFocus
+                  value={filename}
+                  onChange={(e) => setFilename(e.target.value)}
+                  placeholder={defaultFilename || 'QT'}
+                  className="flex-1 min-w-0 min-h-[42px] bg-transparent px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100 focus:outline-none"
+                />
+                <span className="px-3 py-2 text-xs font-mono font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 border-l border-slate-200 dark:border-slate-700 shrink-0">
+                  .{format === 'png' ? 'png' : 'jpg'}
                 </span>
               </div>
-              <p className="leading-relaxed text-amber-800 dark:text-amber-300">
-                {t(
-                  'วิธีให้ถามเลือกโฟลเดอร์ทุกครั้ง: (1) เปิดหน้าเว็บในแท็บใหม่แบบเต็มหน้าจอ หรือ (2) เปิดการตั้งค่าเบราว์เซอร์ > Downloads > เปิด "ถามตำแหน่งที่ตั้งในการบันทึกไฟล์ทุกครั้ง" แล้วกดดาวน์โหลด',
-                  'To choose a folder on every save: open the app in a full browser tab, or enable "Ask where to save each file before downloading" in browser settings.'
-                )}
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {t('ไฟล์ที่จะบันทึก:', 'Output file:')}{' '}
+                <strong className="text-slate-700 dark:text-slate-200">
+                  {finalPreviewName}
+                </strong>
               </p>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {canOfferNewTabPopout && (
-                  <a
-                    href={window.location.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16325C] hover:bg-[#1E4278] text-white font-semibold transition-colors"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>{t('เปิดแท็บใหม่เพื่อเลือกโฟลเดอร์', 'Open in New Tab')}</span>
-                  </a>
-                )}
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={() => void handleSave('download')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-400 dark:border-amber-600 text-amber-900 dark:text-amber-200 font-semibold hover:bg-amber-100/70 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{t('ดาวน์โหลดไฟล์เลย', 'Download Now')}</span>
-                </button>
+            </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                {t('รูปแบบไฟล์รูปภาพ (Format)', 'Image Format')}
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    {
+                      id: 'jpeg' as const,
+                      label: 'JPEG (.jpg)',
+                      desc: t('ขนาดกะทัดรัด คมชัด', 'Compact & sharp'),
+                    },
+                    {
+                      id: 'png' as const,
+                      label: 'PNG (.png)',
+                      desc: t('ความละเอียดสูงสุด', 'Lossless quality'),
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active = format === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setFormat(opt.id)}
+                      aria-pressed={active}
+                      className={`text-left px-3 py-2.5 rounded-lg border transition-colors ${
+                        active
+                          ? 'border-[#16325C] dark:border-sky-500 bg-[#16325C]/5 dark:bg-sky-950/40'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <div
+                        className={`text-xs font-bold ${
+                          active
+                            ? 'text-[#16325C] dark:text-sky-300'
+                            : 'text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        {opt.label}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        {opt.desc}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          )}
 
+            {previewFallbackUrl && (
+              <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 p-3 space-y-2">
+                <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  {t(
+                    'แตะค้างที่รูปภาพด้านล่างแล้วเลือก "บันทึกรูปภาพ" หากอุปกรณ์จำกัดการดาวน์โหลดไฟล์:',
+                    'Press and hold the image below to save if your device restricts file downloads:'
+                  )}
+                </p>
+                <img
+                  src={previewFallbackUrl}
+                  alt={finalPreviewName}
+                  className="w-full max-h-60 object-contain rounded border border-slate-200 dark:border-slate-700 bg-white"
+                />
+              </div>
+            )}
+
+            {blockedReason && (
+              <div className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 p-3 space-y-2 text-[11px] text-amber-900 dark:text-amber-200">
+                <div className="flex items-start gap-2 font-semibold">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <span>
+                    {blockedReason === 'iframe-restricted'
+                      ? t(
+                          'หน้าต่างพรีวิว (Iframe) จำกัดการเปิดหน้าต่างเลือกโฟลเดอร์ของเบราว์เซอร์',
+                          'This embedded frame restricts the browser folder picker.'
+                        )
+                      : t(
+                          'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับหน้าต่างเลือกโฟลเดอร์โดยตรง',
+                          'This browser or device does not support the direct folder picker.'
+                        )}
+                  </span>
+                </div>
+                <p className="leading-relaxed text-amber-800 dark:text-amber-300">
+                  {t(
+                    'วิธีให้ถามเลือกโฟลเดอร์ทุกครั้ง: (1) เปิดหน้าเว็บในแท็บใหม่แบบเต็มหน้าจอ หรือ (2) เปิดการตั้งค่าเบราว์เซอร์ > Downloads > เปิด "ถามตำแหน่งที่ตั้งในการบันทึกไฟล์ทุกครั้ง" แล้วกดดาวน์โหลด',
+                    'To choose a folder on every save: open the app in a full browser tab, or enable "Ask where to save each file before downloading" in browser settings.'
+                  )}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {canOfferNewTabPopout && (
+                    <a
+                      href={window.location.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#16325C] hover:bg-[#1E4278] text-white font-semibold transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>{t('เปิดแท็บใหม่เพื่อเลือกโฟลเดอร์', 'Open in New Tab')}</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    onClick={() => void handleSave('download')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-400 dark:border-amber-600 text-amber-900 dark:text-amber-200 font-semibold hover:bg-amber-100/70 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{t('ดาวน์โหลดไฟล์เลย', 'Download Now')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800">
@@ -390,11 +659,22 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
               {t('ยกเลิก', 'Cancel')}
             </button>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 order-1 sm:order-2">
+              {supportsFileShare && (
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => void handleNativeShare()}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors order-3 sm:order-1 whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('แชร์ / บันทึกรูป', 'Share / Photos')}</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={exporting}
                 onClick={() => void handleSave('download')}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors order-2 sm:order-1 whitespace-nowrap"
+                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors order-2 sm:order-2 whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('ดาวน์โหลดเลย', 'Download')}</span>
@@ -402,13 +682,11 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
               <button
                 type="submit"
                 disabled={exporting}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 disabled:opacity-50 text-white transition-colors order-1 sm:order-2 whitespace-nowrap"
+                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 disabled:opacity-50 text-white transition-colors order-1 sm:order-3 whitespace-nowrap"
               >
                 <Save className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {exporting
-                    ? t('กำลังบันทึก...', 'Saving...')
-                    : 'Save'}
+                  {exporting ? t('กำลังบันทึก...', 'Saving...') : 'Save'}
                 </span>
               </button>
             </div>

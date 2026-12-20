@@ -32,8 +32,12 @@ test('getVisibleGuideChapters filters chapters and steps strictly by role', () =
     false
   );
   assert.equal(userBackorderRecords?.notes?.length, 1);
+  assert.equal(
+    userChapters.find((c) => c.id === 'quotation')?.steps.some((s) => s.id === 'quote-smart-price'),
+    false
+  );
 
-  // Admin MUST see Backorder Entry & image upload step, MUST NOT see User Management
+  // Admin MUST see Backorder Entry, image upload step, & smart customer price memory; MUST NOT see User Management
   assert.equal(
     adminChapters.some((c) => c.id === 'backorder-entry'),
     true
@@ -46,6 +50,12 @@ test('getVisibleGuideChapters filters chapters and steps strictly by role', () =
     adminChapters
       .find((c) => c.id === 'backorder-records')
       ?.steps.some((s) => s.id === 'bo-rec-images'),
+    true
+  );
+  assert.equal(
+    adminChapters
+      .find((c) => c.id === 'quotation')
+      ?.steps.some((s) => s.id === 'quote-smart-price'),
     true
   );
   assert.equal(

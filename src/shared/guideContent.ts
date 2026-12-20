@@ -84,6 +84,22 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
         superAdmin: { th: 'สร้าง / แก้ไข / ส่งออกเอกสาร', en: 'Build / Edit / Export' },
       },
       {
+        feature: {
+          th: 'ค้นหาอัจฉริยะ (จำราคาล่าสุดลูกค้า)',
+          en: 'Smart Search (Customer Last Price)',
+        },
+        users: { th: 'ไม่มีสิทธิ์เข้าถึง', en: 'No access' },
+        admin: {
+          th: 'จำราคาขายล่าสุดของลูกค้าแต่ละราย',
+          en: 'Remembers each customer’s last quoted price',
+        },
+        superAdmin: {
+          th: 'จำราคาขายล่าสุดของลูกค้าแต่ละราย',
+          en: 'Remembers each customer’s last quoted price',
+        },
+        allowedRoles: ADMIN_ROLES,
+      },
+      {
         feature: { th: 'ประวัติใบเสนอราคา', en: 'Quotation History' },
         users: { th: 'ดู / แก้ไข / ทำซ้ำ', en: 'View / Edit / Duplicate' },
         admin: { th: '+ แปลงเป็นค้างส่ง / ลบ', en: '+ Convert to backorder / Delete' },
@@ -113,6 +129,13 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
         users: { th: 'ดูสถานะการซิงค์ล่าสุด', en: 'View latest sync status' },
         admin: { th: 'เชื่อมต่อ / ดึง-ส่งข้อมูล (ยกเว้นผู้ใช้)', en: 'Connect / Pull-Push (no Users tab)' },
         superAdmin: { th: 'เชื่อมต่อ / ดึง-ส่งข้อมูลครบทุกแท็บ', en: 'Full sync including Users tab' },
+      },
+      {
+        feature: { th: 'ประวัติการแก้ไข (Audit Log)', en: 'Audit Log / Edit History' },
+        users: { th: 'ไม่มีสิทธิ์เข้าถึง (ระบบยังบันทึกการแก้ไขของท่าน)', en: 'No access (your edits are still logged)' },
+        admin: { th: 'ตรวจสอบราคา เงื่อนไขชำระ และการลบย้อนหลัง', en: 'Inspect prices, terms & deletions' },
+        superAdmin: { th: 'ตรวจสอบราคา เงื่อนไขชำระ และการลบย้อนหลัง', en: 'Inspect prices, terms & deletions' },
+        allowedRoles: ADMIN_ROLES,
       },
       {
         feature: { th: 'จัดการผู้ใช้งานระบบ', en: 'User Management' },
@@ -312,7 +335,7 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
         },
         description: {
           th: 'ค้นหาสินค้าจากแถบเพิ่มสินค้า (มีปุ่มกากบาทล้างคำค้น) หรือกดเพิ่มสินค้ากำหนดเองนอกตาราง',
-          en: 'Use the quick product search bar (with clear X button) or add a custom off-catalog item.',
+          en: 'Use the quick product search bar (with clear X button), or add a custom off-catalog item.',
         },
         details: [
           {
@@ -328,6 +351,28 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
             en: 'Reorder rows up/down, or delete a row and tap Undo to bring it right back.',
           },
         ],
+      },
+      {
+        id: 'quote-smart-price',
+        title: {
+          th: 'ค้นหาอัจฉริยะและจำราคาขายล่าสุดลูกค้า (Admin / Super Admin)',
+          en: 'Smart Search & Customer Last Price Memory (Admin / Super Admin)',
+        },
+        description: {
+          th: 'ระบบจะจำราคาขายล่าสุดของลูกค้าแต่ละรายที่เลือก มาเรียงอันดับและแสดงป้ายราคาเดิมให้อัตโนมัติ',
+          en: 'Automatically remembers each customer’s last quoted price, prioritizes past items, and enables one-click price reuse.',
+        },
+        details: [
+          {
+            th: 'เมื่อเลือกชื่อหรือรหัสลูกค้า ช่องค้นหาสินค้าจะจัดอันดับสินค้าที่ลูกค้ารายนั้นเคยซื้อขึ้นก่อน พร้อมป้าย "เดิม ... ฿"',
+            en: 'Once a customer is selected, product search ranks previously quoted items first and displays a "Last ... THB" badge.',
+          },
+          {
+            th: 'ในตารางสินค้า สามารถกด "ใช้ราคานี้" เพื่อดึงราคาและส่วนลดล่าสุดมาใช้ทันที หรือกด "ดูประวัติย้อนหลัง" เพื่อตรวจสอบเทียบหลายใบ',
+            en: 'Click "Use this price" on any item row to apply the customer’s last price, or click "View history" to compare past quotes.',
+          },
+        ],
+        allowedRoles: ADMIN_ROLES,
       },
       {
         id: 'quote-save-export',
@@ -639,6 +684,67 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
         },
         tone: 'info',
         allowedRoles: ['Users'],
+      },
+    ],
+  },
+  {
+    id: 'audit-log',
+    title: {
+      th: 'ประวัติการแก้ไข (Audit Log)',
+      en: 'Audit Log & Change History',
+    },
+    shortTitle: {
+      th: 'ประวัติการแก้ไข',
+      en: 'Audit Log',
+    },
+    summary: {
+      th: 'ตรวจสอบย้อนหลังว่าใครเป็นผู้แก้ไขราคาสินค้า เปลี่ยนเงื่อนไขชำระ หรือลบใบเสนอราคา/ค้างส่ง เมื่อไร พร้อมเทียบค่าเดิมและค่าใหม่',
+      en: 'Track who changed product prices, altered payment terms, or deleted quotations/backorders, when it happened, and inspect previous values',
+    },
+    allowedRoles: ADMIN_ROLES,
+    kind: 'steps',
+    steps: [
+      {
+        id: 'audit-overview',
+        title: {
+          th: 'รายการที่ระบบบันทึกย้อนหลังอัตโนมัติ',
+          en: 'Automatically Tracked Events',
+        },
+        description: {
+          th: 'ทุกการเปลี่ยนแปลงสำคัญจากผู้ใช้งานทุกระดับสิทธิ์จะถูกบันทึกชื่อผู้ใช้ บทบาท วัน-เวลา และค่าเดิมไว้ตรวจสอบทันที',
+          en: 'Key changes across all roles are recorded automatically with actor name, role, timestamp, and previous values.',
+        },
+        details: [
+          {
+            th: 'แก้ไขราคาสินค้า: แสดงราคาต่อหน่วย ส่วนลดหลัก และส่วนลดเงินสด ค่าเดิมเทียบค่าใหม่ชัดเจน',
+            en: 'Product price edits: compares previous vs. new unit price, main discount, and cash discount.',
+          },
+          {
+            th: 'เปลี่ยนเงื่อนไขชำระ: บันทึกทั้งการเปลี่ยนในใบเสนอราคาและฐานข้อมูลลูกค้า (เงินสด / 30 / 60 / 90 วัน)',
+            en: 'Payment term changes: captures updates made on quotations and customer defaults (Cash / 30 / 60 / 90 Days).',
+          },
+          {
+            th: 'ลบใบเสนอราคา / ค้างส่ง: เก็บข้อมูลหัวเอกสาร ยอดรวม และรายการสินค้าเดิมไว้ให้เปิดดูย้อนหลังได้แม้ลบออกแล้ว',
+            en: 'Deleted quotations & backorders: retains document metadata, totals, and item previews for retrospective inspection.',
+          },
+        ],
+      },
+      {
+        id: 'audit-filter-search',
+        title: {
+          th: 'การกรองหมวดหมู่และค้นหาประวัติย้อนหลัง',
+          en: 'Filtering & Searching Change Logs',
+        },
+        description: {
+          th: 'เลือกแท็บหมวดหมู่ด้านบนหรือกด F บนคีย์บอร์ดเพื่อค้นหาชื่อผู้ทำรายการ เลขเอกสาร รหัสสินค้า หรือชื่อร้านค้าได้ทันที',
+          en: 'Switch category tabs or press F on desktop to search by actor, document number, SKU, or customer name.',
+        },
+        details: [
+          {
+            th: 'คลิกปุ่มแสดงรายการสินค้าในบันทึกการลบ เพื่อดูรายละเอียดรายการที่ถูกลบออกทั้งหมด',
+            en: 'Expand the item preview button on deleted records to inspect the items that belonged to that document.',
+          },
+        ],
       },
     ],
   },

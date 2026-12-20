@@ -295,6 +295,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                         <a
                           href={logoSrc}
                           download="ssk-quote-logo.jpg"
+                          rel="noopener"
                           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[11px] font-semibold text-slate-800 dark:text-slate-100"
                         >
                           <Download className="w-3.5 h-3.5" />

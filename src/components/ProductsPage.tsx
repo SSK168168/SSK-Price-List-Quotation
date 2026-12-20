@@ -292,6 +292,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                 ref={searchInputRef}
                 id="product-search-input"
                 type="text"
+                data-search-input="true"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
