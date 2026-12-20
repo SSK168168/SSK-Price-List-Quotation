@@ -801,6 +801,10 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
             th: 'เมื่อย้อนกลับจนถึงหน้าหลักแล้ว การกดย้อนกลับอีกครั้งจะเป็นการออกจากเว็บหรือแอปตามปกติ',
             en: 'Once you are on the Home screen, pressing Back exits the web app normally.',
           },
+          {
+            th: 'เมื่ออยู่บนสุดของหน้าใดก็ได้ สามารถดึงหน้าจอลงแล้วปล่อยเพื่อรีเฟรชและซิงค์ข้อมูลล่าสุดได้ทันที',
+            en: 'From the top of any page, pull down and release to refresh and sync the latest data immediately.',
+          },
         ],
       },
       {

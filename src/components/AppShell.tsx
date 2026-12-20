@@ -29,6 +29,7 @@ import { buildSyncStatusDisplay } from '../shared/syncDisplay';
 import type { PageId, SheetsSyncConfig, UserAccount } from '../shared/types';
 import { LanguageToggle } from './LanguageToggle';
 import { PWAInstallButton } from './PWAInstallButton';
+import { PullToRefreshContainer } from './PullToRefreshContainer';
 import { useBackHandler } from '../hooks/useBackHandler';
 
 interface NavItem {
@@ -66,7 +67,7 @@ interface AppShellProps {
   onToggleTheme: () => void;
   onOpenNotifications: () => void;
   onOpenSheetsModal: () => void;
-  onManualSync: () => void;
+  onManualSync: () => void | Promise<unknown>;
   onLogout: () => void;
   children: React.ReactNode;
 }
@@ -590,38 +591,44 @@ export const AppShell: React.FC<AppShellProps> = ({
           )}
 
         {/* Page Content */}
-        <main className="flex-1 w-full max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-5 flex flex-col min-w-0 min-h-0 overflow-hidden print:block print:p-0 print:m-0 print:max-w-none print:h-auto print:overflow-visible">
-          {/* Mobile Compact Sync Readout */}
-          <div className="sm:hidden shrink-0 mb-2 flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800 text-xs print:hidden">
-            <button
-              type="button"
-              onClick={() => setSyncInfoOpen(true)}
-              aria-label={t('ข้อมูลการซิงค์และเวลาอัปเดตล่าสุด', 'Sync status and last updated time')}
-              className="text-left min-w-0 flex-1 min-h-[36px] flex flex-col justify-center text-slate-600 dark:text-slate-400"
-            >
-              <span className="tabular-nums truncate">
-                {t('อัปเดตล่าสุด : ', 'Last updated: ')}
-                <strong className="font-semibold text-slate-900 dark:text-slate-100">
-                  {syncDisplay.timeLabel}
-                </strong>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={onManualSync}
-              aria-label={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
-              className="shrink-0 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-            >
-              <RefreshCw className={`w-4 h-4 ${syncing || sheetsSyncing ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-
-          <div
-            key={activePage}
-            className="animate-page-enter flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden print:block print:overflow-visible"
+        <main className="flex-1 w-full max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-5 flex flex-col min-w-0 min-h-0 overflow-hidden overscroll-y-contain print:block print:p-0 print:m-0 print:max-w-none print:h-auto print:overflow-visible">
+          <PullToRefreshContainer
+            onRefresh={onManualSync}
+            isRefreshing={syncing || sheetsSyncing}
+            className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden print:block print:overflow-visible"
           >
-            {children}
-          </div>
+            {/* Mobile Compact Sync Readout */}
+            <div className="sm:hidden shrink-0 mb-2 flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800 text-xs print:hidden">
+              <button
+                type="button"
+                onClick={() => setSyncInfoOpen(true)}
+                aria-label={t('ข้อมูลการซิงค์และเวลาอัปเดตล่าสุด', 'Sync status and last updated time')}
+                className="text-left min-w-0 flex-1 min-h-[36px] flex flex-col justify-center text-slate-600 dark:text-slate-400"
+              >
+                <span className="tabular-nums truncate">
+                  {t('อัปเดตล่าสุด : ', 'Last updated: ')}
+                  <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                    {syncDisplay.timeLabel}
+                  </strong>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={onManualSync}
+                aria-label={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
+                className="shrink-0 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+              >
+                <RefreshCw className={`w-4 h-4 ${syncing || sheetsSyncing ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+
+            <div
+              key={activePage}
+              className="animate-page-enter flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden print:block print:overflow-visible"
+            >
+              {children}
+            </div>
+          </PullToRefreshContainer>
         </main>
       </div>
 

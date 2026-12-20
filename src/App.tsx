@@ -4341,7 +4341,7 @@ export default function App({
         onToggleTheme={toggleTheme}
         onOpenNotifications={() => handleOpenNotifications()}
         onOpenSheetsModal={() => setSheetsModalOpen(true)}
-        onManualSync={() => void syncData(true)}
+        onManualSync={() => syncData(true)}
         onLogout={handleLogout}
       >
         {!initialDataLoaded && syncing && activePage !== 'guide' ? (
