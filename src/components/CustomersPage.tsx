@@ -16,6 +16,7 @@ import { isImeComposingEvent } from '../shared/keyboardNav';
 import { normalizePaymentTermValue } from '../shared/quotationMath';
 import { sortCustomers, type CustomerSortMode } from '../shared/customerUtils';
 import type { Customer, UserRole } from '../shared/types';
+import { useBackHandler } from '../hooks/useBackHandler';
 
 interface CustomersPageProps {
   customers: Customer[];
@@ -45,6 +46,9 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   const [editing, setEditing] = useState<Customer | null>(null);
   const [detailCustomer, setDetailCustomer] = useState<Customer | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useBackHandler(Boolean(detailCustomer), () => setDetailCustomer(null));
+  useBackHandler(formOpen, () => setFormOpen(false));
 
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -601,24 +605,18 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                         {t('เงื่อนไขชำระ', 'Payment Terms')}
                       </label>
                       <select
-                        value={paymentTerm}
+                        value={
+                          ['เงินสด', '30', '60', '90'].includes(paymentTerm)
+                            ? paymentTerm
+                            : '30'
+                        }
                         onChange={(e) => setPaymentTerm(e.target.value)}
                         className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl pl-3 pr-8 py-1.5 text-base sm:text-sm"
                       >
-                        {paymentTerm && !['7', '15', '30', '45', '60', '90', 'เงินสด'].includes(paymentTerm) && (
-                          <option value={paymentTerm}>
-                            {/^\d+$/.test(paymentTerm)
-                              ? t(`${paymentTerm} วัน`, `${paymentTerm} Days`)
-                              : paymentTerm}
-                          </option>
-                        )}
-                        <option value="7">{t('7 วัน', '7 Days')}</option>
-                        <option value="15">{t('15 วัน', '15 Days')}</option>
+                        <option value="เงินสด">{t('เงินสด', 'Cash')}</option>
                         <option value="30">{t('30 วัน', '30 Days')}</option>
-                        <option value="45">{t('45 วัน', '45 Days')}</option>
                         <option value="60">{t('60 วัน', '60 Days')}</option>
                         <option value="90">{t('90 วัน', '90 Days')}</option>
-                        <option value="เงินสด">{t('เงินสด', 'Cash')}</option>
                       </select>
                     </div>
                   </div>

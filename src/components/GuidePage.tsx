@@ -220,14 +220,17 @@ export const GuidePage: React.FC = () => {
                 aria-label={t('เลือกเงื่อนไขชำระเงินตัวอย่าง', 'Select sample payment terms')}
                 className="col-span-2 sm:col-span-1 w-full sm:w-auto min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-3 pr-8 py-1.5 text-base sm:text-xs text-slate-900 dark:text-slate-100"
               >
-                <option value="30">
-                  {t('30 วัน', '30 Days')}
-                </option>
                 <option value="เงินสด">
                   {t('เงินสด', 'Cash')}
                 </option>
+                <option value="30">
+                  {t('30 วัน', '30 Days')}
+                </option>
                 <option value="60">
                   {t('60 วัน', '60 Days')}
+                </option>
+                <option value="90">
+                  {t('90 วัน', '90 Days')}
                 </option>
               </select>
 

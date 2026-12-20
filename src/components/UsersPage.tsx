@@ -5,6 +5,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { isImeComposingEvent } from '../shared/keyboardNav';
 import type { UserAccount, UserRole, UserStatus } from '../shared/types';
 import { SwipeableRow } from './SwipeableRow';
+import { useBackHandler } from '../hooks/useBackHandler';
 
 interface UsersPageProps {
   users: UserAccount[];
@@ -26,6 +27,8 @@ export const UsersPage: React.FC<UsersPageProps> = ({
   const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  useBackHandler(formOpen, () => setFormOpen(false));
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -209,7 +212,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
           </div>
         ) : (
           <>
-            <div className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
+            <div className="hidden lg:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">
@@ -299,7 +302,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
               </table>
             </div>
 
-            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-slate-200 dark:divide-slate-800">
+            <div className="lg:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-slate-200 dark:divide-slate-800">
               {users.map((u) => {
                 const isSelf =
                   u.username.toLowerCase() === currentUsername.toLowerCase();
@@ -346,30 +349,6 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                           {t('เบอร์โทร :', 'Phone :')} {u.phone.trim()}
                         </div>
                       )}
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openEdit(u);
-                          }}
-                          className="flex-1 min-h-[40px] inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-[#16325C] dark:text-sky-300"
-                        >
-                          {t('แก้ไข', 'Edit')}
-                        </button>
-                        {!isSelf && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeleteUser(u);
-                            }}
-                            className="min-h-[40px] min-w-[64px] inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300"
-                          >
-                            {t('ลบ', 'Delete')}
-                          </button>
-                        )}
-                      </div>
                     </div>
                   </SwipeableRow>
                 );

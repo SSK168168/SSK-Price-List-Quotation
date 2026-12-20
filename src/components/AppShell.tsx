@@ -29,6 +29,7 @@ import { buildSyncStatusDisplay } from '../shared/syncDisplay';
 import type { PageId, SheetsSyncConfig, UserAccount } from '../shared/types';
 import { LanguageToggle } from './LanguageToggle';
 import { PWAInstallButton } from './PWAInstallButton';
+import { useBackHandler } from '../hooks/useBackHandler';
 
 interface NavItem {
   id: PageId;
@@ -97,6 +98,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [syncInfoOpen, setSyncInfoOpen] = useState(false);
   const sidebarRef = useRef<HTMLElement | null>(null);
+
+  useBackHandler(mobileMoreOpen, () => setMobileMoreOpen(false));
+  useBackHandler(syncInfoOpen, () => setSyncInfoOpen(false));
 
   useEffect(() => {
     if (!syncInfoOpen && !mobileMoreOpen) return;
@@ -227,8 +231,18 @@ export const AppShell: React.FC<AppShellProps> = ({
         onKeyDown={handleSidebarKeyDown}
         className="hidden md:flex flex-col justify-between w-20 lg:w-64 shrink-0 bg-[#0F213A] dark:bg-[#0C1422] text-slate-100 border-r border-[#1B3456] dark:border-slate-800 h-full overflow-hidden print:hidden"
       >
-        {/* Corporate Brand */}
-        <div className="shrink-0 min-h-[56px] py-2 px-4 flex items-center gap-3 border-b border-white/10">
+        {/* Corporate Brand (Click to go Home) */}
+        <button
+          type="button"
+          onClick={() => {
+            setSyncInfoOpen(false);
+            setMobileMoreOpen(false);
+            onNavigate('home');
+          }}
+          title={t('กลับหน้าหลัก', 'Go to Home')}
+          aria-label={t('ห.จ.ก.ศรีสองสกุลโลหะกิจ กลับหน้าหลัก', 'Srisongsakul Lohakit - Go to Home')}
+          className="shrink-0 w-full min-h-[56px] py-2 px-4 flex items-center justify-center lg:justify-start gap-3 border-b border-white/10 hover:bg-white/5 active:bg-white/10 transition-colors cursor-pointer text-left"
+        >
           <div className="w-10 h-10 rounded-full bg-[#18191B] ring-1 ring-amber-400/55 shadow-xs overflow-hidden shrink-0">
             <img
               src={resolvePublicAssetUrl('/assets/aistudio/2022-09-10_12-11-12_b7b4b146.jpg', import.meta.env.BASE_URL)}
@@ -241,7 +255,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               {t('ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'Srisongsakul Lohakit')}
             </div>
           </div>
-        </div>
+        </button>
 
         {/* Navigation Links */}
         <nav
@@ -294,12 +308,9 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* User Footer */}
         <div className="shrink-0 p-2.5 lg:p-3 border-t border-white/10 space-y-1.5">
-          <div className="hidden lg:block px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10">
+          <div className="hidden lg:block px-2.5 py-2 rounded-lg bg-white/5 border border-white/10">
             <div className="text-xs font-semibold text-white truncate">
               {user.name}
-            </div>
-            <div className="text-[11px] text-amber-300/90 font-medium">
-              {user.role}
             </div>
           </div>
           <button
@@ -347,13 +358,23 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
           )}
           <div className="flex items-center gap-2 min-w-0">
-            <div className="md:hidden w-8 h-8 rounded-full bg-[#18191B] ring-1 ring-amber-400/55 overflow-hidden shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSyncInfoOpen(false);
+                setMobileMoreOpen(false);
+                onNavigate('home');
+              }}
+              aria-label={t('กลับหน้าหลัก', 'Go to Home')}
+              title={t('กลับหน้าหลัก', 'Go to Home')}
+              className="md:hidden w-8 h-8 rounded-full bg-[#18191B] ring-1 ring-amber-400/55 overflow-hidden shrink-0 cursor-pointer active:scale-95 transition-transform"
+            >
               <img
                 src={resolvePublicAssetUrl('/assets/aistudio/2022-09-10_12-11-12_b7b4b146.jpg', import.meta.env.BASE_URL)}
                 alt="SSK โลโก้"
                 className="w-full h-full object-cover scale-[1.14]"
               />
-            </div>
+            </button>
             <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
               {activeTitle}
             </h1>
@@ -704,7 +725,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   {user.name}
                 </div>
                 <div className="text-xs text-[#16325C] dark:text-sky-400 font-semibold">
-                  {user.role} · {t('อัปเดตล่าสุด', 'Last updated')} {syncDisplay.timeLabel}
+                  {t('อัปเดตล่าสุด', 'Last updated')} {syncDisplay.timeLabel}
                 </div>
               </div>
               <button

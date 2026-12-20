@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { RotateCcw, X } from 'lucide-react';
-import { UndoToastItem } from '../shared/undoHelpers';
+import { useLanguage } from '../contexts/LanguageContext';
+import { resolveUndoToastText, UndoToastItem } from '../shared/undoHelpers';
 
 interface UndoToastStackProps {
   toasts: UndoToastItem[];
@@ -8,6 +9,7 @@ interface UndoToastStackProps {
 }
 
 export const UndoToastStack: React.FC<UndoToastStackProps> = ({ toasts, onDismiss }) => {
+  const { lang, t } = useLanguage();
   const [busyId, setBusyId] = useState<string | null>(null);
 
   if (!toasts.length) return null;
@@ -20,6 +22,7 @@ export const UndoToastStack: React.FC<UndoToastStackProps> = ({ toasts, onDismis
     >
       {toasts.map((toast) => {
         const isBusy = busyId === toast.id;
+        const resolved = resolveUndoToastText(toast, lang);
         return (
           <div
             key={toast.id}
@@ -28,7 +31,7 @@ export const UndoToastStack: React.FC<UndoToastStackProps> = ({ toasts, onDismis
           >
             <div className="flex-1 min-w-0">
               <p className="text-xs sm:text-[13px] font-medium text-slate-100 leading-snug line-clamp-2">
-                {toast.message}
+                {resolved.message}
               </p>
             </div>
             <button
@@ -47,25 +50,21 @@ export const UndoToastStack: React.FC<UndoToastStackProps> = ({ toasts, onDismis
               className="shrink-0 min-h-[34px] px-2.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 active:scale-[0.97] text-amber-300 font-semibold text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
             >
               <RotateCcw size={13} className={isBusy ? 'animate-spin' : ''} />
-              {toast.actionLabel || 'เลิกทำ'}
+              {resolved.actionLabel}
             </button>
             <button
               type="button"
               disabled={isBusy}
-              onClick={async () => {
+              onClick={() => {
                 if (isBusy) return;
-                setBusyId(toast.id);
-                try {
-                  await toast.onUndo();
-                } finally {
-                  setBusyId(null);
-                  onDismiss(toast.id);
-                }
+                // Proceed immediately with the latest command (dismiss without undoing)
+                onDismiss(toast.id);
               }}
-              aria-label="เลิกทำและปิด"
+              aria-label={t('ปิดและดำเนินการตามคำสั่งล่าสุด', 'Dismiss and keep latest change')}
+              title={t('ปิดและดำเนินการทันที', 'Dismiss and keep change')}
               className="shrink-0 min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50"
             >
-              <X size={14} className={isBusy ? 'animate-spin' : ''} />
+              <X size={14} />
             </button>
             <span
               className="absolute bottom-0 left-0 right-0 h-[2px] bg-amber-400 origin-left animate-undo-progress"

@@ -5,7 +5,7 @@ import {
   ArrowUp,
   Calendar,
   Check,
-  ClipboardList,
+  ImagePlus,
   Lock,
   Plus,
   Save,
@@ -14,7 +14,14 @@ import {
   X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { LocalizedDatePicker } from './LocalizedDatePicker';
 import { SwipeableRow } from './SwipeableRow';
+import { useBackHandler } from '../hooks/useBackHandler';
+import {
+  compressImageFileToDataUrl,
+  MAX_BACKORDER_IMAGES,
+  MAX_IMAGE_DATA_URL_LENGTH,
+} from '../shared/imageUpload';
 import {
   insertItemAtIndex,
   removeItemWithSnapshot,
@@ -59,6 +66,7 @@ export interface BackorderDraft {
   customerAddress: string;
   customerShipping: string;
   note: string;
+  images?: string[];
   items: BackorderItem[];
 }
 
@@ -170,13 +178,11 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
   products,
   customers,
   userRole,
-  savedRecordsCount,
   onUpdateDraft,
   onSaveBackorder,
   onClearBackorder,
   onExitEditMode,
   onCreateCustomProduct,
-  onOpenRecordsPage,
   onAlert,
   onPushUndo,
 }) => {
@@ -197,6 +203,71 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
   const pickTimerRef = useRef<Record<string, number>>({});
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+
+  useBackHandler(allPickerOpen, () => setAllPickerOpen(false));
+  useBackHandler(customModalOpen, () => setCustomModalOpen(false));
+
+  const draftImages = draft.images || [];
+
+  const handleUploadDraftImages = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const remaining = MAX_BACKORDER_IMAGES - draftImages.length;
+    if (remaining <= 0) {
+      onAlert(
+        t('ถึงจำนวนรูปสูงสุดแล้ว', 'Maximum Images Reached'),
+        t(
+          `สามารถแนบรูปภาพได้สูงสุด ${MAX_BACKORDER_IMAGES} รูปต่อรายการ`,
+          `You can attach up to ${MAX_BACKORDER_IMAGES} images per backorder.`
+        ),
+        'warning'
+      );
+      return;
+    }
+
+    const files = Array.from(fileList).slice(0, remaining);
+    setUploadingImages(true);
+    try {
+      const added: string[] = [];
+      for (const file of files) {
+        if (!file.type.startsWith('image/')) continue;
+        try {
+          const dataUrl = await compressImageFileToDataUrl(file);
+          if (dataUrl.length <= MAX_IMAGE_DATA_URL_LENGTH) {
+            added.push(dataUrl);
+          }
+        } catch {
+          // Skip unreadable image file
+        }
+      }
+      if (added.length > 0) {
+        onUpdateDraft((prev) => ({
+          ...prev,
+          images: [...(prev.images || []), ...added].slice(0, MAX_BACKORDER_IMAGES),
+        }));
+      } else {
+        onAlert(
+          t('ไม่สามารถเพิ่มรูปภาพได้', 'Could Not Add Images'),
+          t(
+            'กรุณาเลือกไฟล์รูปภาพที่รองรับ (JPG, PNG, WebP)',
+            'Please choose a valid image file (JPG, PNG, WebP).'
+          ),
+          'warning'
+        );
+      }
+    } finally {
+      setUploadingImages(false);
+      if (imageInputRef.current) imageInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveDraftImage = (idxToRemove: number) => {
+    onUpdateDraft((prev) => ({
+      ...prev,
+      images: (prev.images || []).filter((_, i) => i !== idxToRemove),
+    }));
+  };
 
   // Custom item modal state
   const [cCode, setCCode] = useState('');
@@ -398,6 +469,8 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
     }));
     onPushUndo?.({
       message: t(`ลบรายการ "${removedItem.name}" แล้ว`, `Removed "${removedItem.name}"`),
+      messageTh: `ลบรายการ "${removedItem.name}" แล้ว`,
+      messageEn: `Removed "${removedItem.name}"`,
       durationMs: 6000,
       onUndo: () => {
         onUpdateDraft((prev) => {
@@ -424,6 +497,8 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
     });
     onPushUndo?.({
       message: t(`ย้ายลำดับ "${targetItem.name}" แล้ว`, `Moved "${targetItem.name}"`),
+      messageTh: `ย้ายลำดับ "${targetItem.name}" แล้ว`,
+      messageEn: `Moved "${targetItem.name}"`,
       durationMs: 5000,
       onUndo: () => {
         onUpdateDraft((prev) => {
@@ -638,23 +713,12 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
-          <button
-            type="button"
-            onClick={onOpenRecordsPage}
-            className="min-h-[42px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-          >
-            <ClipboardList className="w-4 h-4 shrink-0 text-[#16325C] dark:text-sky-400" />
-            <span>
-              {t('ดูข้อมูลค้างส่ง', 'View Saved')} ({savedRecordsCount})
-            </span>
-          </button>
-
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
           <button
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="min-h-[42px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 disabled:opacity-50 text-white transition-colors whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[42px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 disabled:opacity-50 text-white transition-colors whitespace-nowrap"
           >
             <Save className="w-4 h-4 shrink-0" />
             <span>
@@ -697,9 +761,6 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
               <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400">
                 {t('ข้อมูลลูกค้า', 'Customer Information')}
               </h3>
-              <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                {t('ดึงอัตโนมัติจากฐานข้อมูลลูกค้า', 'Lookup from customer database')}
-              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -921,21 +982,20 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                   {t('วันที่ *', 'Date *')}
                 </label>
                 <div className="relative">
-                  <input
+                  <LocalizedDatePicker
                     id="bo-date"
-                    type="date"
                     value={toIsoDateInputValue(draft.date) || draft.date}
-                    onChange={(e) => {
-                      const nextDate = e.target.value;
+                    onChange={(nextDate) => {
                       onUpdateDraft((p) => ({ ...p, date: nextDate }));
                     }}
+                    ariaLabel={t('วันที่', 'Date')}
                     className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
                   />
                 </div>
                 {draft.date && (
                   <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                     <Calendar className="w-3 h-3 shrink-0" />
-                    <span>{formatBackorderDateDisplay(draft.date, lang)}</span>
+                    <span className="tabular-nums">{formatBackorderDateDisplay(draft.date, lang)}</span>
                     {dayDiff !== null && (
                       <span
                         className={`font-semibold ${
@@ -995,6 +1055,62 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                 placeholder={t('ระบุหมายเหตุเพิ่มเติม...', 'Add delivery or item remarks...')}
                 className="w-full bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100 resize-none"
               />
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  {t('รูปภาพแนบ', 'Attached Images')}{' '}
+                  <span className="text-[11px] font-normal text-slate-400 tabular-nums">
+                    ({draftImages.length}/{MAX_BACKORDER_IMAGES})
+                  </span>
+                </label>
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => void handleUploadDraftImages(e.target.files)}
+                />
+                <button
+                  type="button"
+                  disabled={uploadingImages || draftImages.length >= MAX_BACKORDER_IMAGES}
+                  onClick={() => imageInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[#16325C] dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {uploadingImages
+                      ? t('กำลังอัปโหลด...', 'Uploading...')
+                      : t('เพิ่มรูปภาพ', 'Add Images')}
+                  </span>
+                </button>
+              </div>
+              {draftImages.length > 0 && (
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                  {draftImages.map((src, idx) => (
+                    <div
+                      key={`${idx}-${src.slice(-16)}`}
+                      className="relative group aspect-square rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900"
+                    >
+                      <img
+                        src={src}
+                        alt={t(`รูปแนบ ${idx + 1}`, `Attachment ${idx + 1}`)}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveDraftImage(idx)}
+                        aria-label={t(`ลบรูปภาพ ${idx + 1}`, `Remove image ${idx + 1}`)}
+                        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pt-1 border-t border-slate-100 dark:border-slate-800">
@@ -1214,20 +1330,20 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                             />
                           </td>
                           <td className="p-2.5">
-                            <input
-                              type="date"
-                              data-bo-row={idx}
-                              data-bo-col={1}
+                            <LocalizedDatePicker
+                              compact
+                              dataBoRow={idx}
+                              dataBoCol={1}
                               value={
                                 toIsoDateInputValue(item.deliveryDate || draft.date) ||
                                 item.deliveryDate ||
                                 draft.date
                               }
-                              onChange={(e) =>
-                                updateItem(item.id, { deliveryDate: e.target.value })
+                              onChange={(nextDate) =>
+                                updateItem(item.id, { deliveryDate: nextDate })
                               }
                               onKeyDown={(e) => handleTableCellKeyDown(e, idx, 1)}
-                              aria-label={t(`วันส่ง ${item.name}`, `Delivery date ${item.name}`)}
+                              ariaLabel={t(`วันส่ง ${item.name}`, `Delivery date ${item.name}`)}
                               className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
                             />
                           </td>
@@ -1465,16 +1581,16 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                         <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-0.5">
                           {t('วันส่งรายการนี้', 'Item Delivery Date')}
                         </label>
-                        <input
-                          type="date"
+                        <LocalizedDatePicker
                           value={
                             toIsoDateInputValue(item.deliveryDate || draft.date) ||
                             item.deliveryDate ||
                             draft.date
                           }
-                          onChange={(e) =>
-                            updateItem(item.id, { deliveryDate: e.target.value })
+                          onChange={(nextDate) =>
+                            updateItem(item.id, { deliveryDate: nextDate })
                           }
+                          ariaLabel={t(`วันส่ง ${item.name}`, `Delivery date ${item.name}`)}
                           className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
                         />
                       </div>
@@ -1838,10 +1954,10 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                       <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
                         {t('วันส่งรายการนี้', 'Item Delivery Date')}
                       </label>
-                      <input
-                        type="date"
+                      <LocalizedDatePicker
                         value={cDeliveryDate}
-                        onChange={(e) => setCDeliveryDate(e.target.value)}
+                        onChange={(nextDate) => setCDeliveryDate(nextDate)}
+                        ariaLabel={t('วันส่งรายการนี้', 'Item Delivery Date')}
                         className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
                       />
                     </div>

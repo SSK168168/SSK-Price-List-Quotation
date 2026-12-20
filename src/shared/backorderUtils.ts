@@ -1,4 +1,4 @@
-import { getLocale, type Language } from './i18n.ts';
+import type { Language } from './i18n.ts';
 import {
   calculateQuotationLine,
   createQuotationItemFromProduct,
@@ -52,11 +52,10 @@ export function formatBackorderDateDisplay(
   if (!raw) return '-';
   const d = parseThaiOrIsoDate(raw);
   if (!d) return raw;
-  return d.toLocaleDateString(getLocale(lang), {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = lang === 'en' ? d.getFullYear() : d.getFullYear() + 543;
+  return `${day}/${month}/${year}`;
 }
 
 export function getDayDifferenceFromToday(

@@ -27,6 +27,7 @@ import { QuoteCopySelectModal, type QuoteCopyMode } from './QuoteCopySelectModal
 import { ResponsiveA4Preview } from './ResponsiveA4Preview';
 import { SaveImageModal } from './SaveImageModal';
 import { SwipeableRow } from './SwipeableRow';
+import { useBackHandler } from '../hooks/useBackHandler';
 
 interface HistoryPageProps {
   quotations: QuotationRecord[];
@@ -68,6 +69,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     mode: QuoteCopyMode;
     record: QuotationRecord;
   } | null>(null);
+
+  useBackHandler(Boolean(previewRecord), () => setPreviewRecord(null));
+  useBackHandler(exportModalOpen, () => setExportModalOpen(false));
+  useBackHandler(Boolean(copyModalState), () => setCopyModalState(null));
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);

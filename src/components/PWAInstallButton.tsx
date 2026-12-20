@@ -15,6 +15,7 @@ import {
   computeGitHubPagesAppUrl,
   resolvePublicAssetUrl,
 } from '../shared/gasRemoteHelpers';
+import { useBackHandler } from '../hooks/useBackHandler';
 
 interface PWAInstallButtonProps {
   variant?: 'header' | 'compact' | 'menu-item';
@@ -29,6 +30,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const { isInstalled, isGas, isIOS, installMode, install } = usePWAInstall();
   const [guideOpen, setGuideOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useBackHandler(guideOpen, () => setGuideOpen(false));
 
   useEffect(() => {
     if (!guideOpen) return;

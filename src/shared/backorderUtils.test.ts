@@ -5,6 +5,7 @@ import {
   canViewBackorderRecords,
   compareDatesClosestToToday,
   flattenAndSortBackorderRows,
+  formatBackorderDateDisplay,
   groupBackordersByCustomer,
   pickVisibleCustomerFieldsForBackorder,
 } from './backorderUtils.ts';
@@ -200,4 +201,11 @@ test('groupBackordersByCustomer combines multiple dates for 1 store and orders s
   assert.equal(groups[1].rows[0].date, '2026-12-18');
   assert.equal(groups[1].rows[1].date, '2026-12-24');
   assert.equal(groups[1].customerShipping, 'ขนส่งด่วนใหม่');
+});
+
+test('formatBackorderDateDisplay formats strictly as DD/MM/YYYY with BE in TH and CE in EN', () => {
+  assert.equal(formatBackorderDateDisplay('2026-12-05', 'th'), '05/12/2569');
+  assert.equal(formatBackorderDateDisplay('2026-12-05', 'en'), '05/12/2026');
+  assert.equal(formatBackorderDateDisplay('', 'th'), '-');
+  assert.equal(formatBackorderDateDisplay('', 'en'), '-');
 });

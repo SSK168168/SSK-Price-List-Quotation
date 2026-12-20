@@ -13,6 +13,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PageLoadingSkeleton } from './components/PageLoadingSkeleton';
 import type { QuotationDraft } from './components/QuotationPage';
 import { UndoToastStack } from './components/UndoToastStack';
+import { sanitizeBackorderImages } from './shared/imageUpload';
 
 const ProductsPage = lazy(() =>
   import('./components/ProductsPage').then((m) => ({ default: m.ProductsPage }))
@@ -160,6 +161,18 @@ import {
   removeItemWithSnapshot,
   type UndoToastItem,
 } from './shared/undoHelpers';
+import {
+  buildAppHistoryState,
+  buildSafeHashUrl,
+  clearAllBackOverlays,
+  createPageStack,
+  hasBackOverlays,
+  isAppHistoryState,
+  popTopBackOverlay,
+  pushPageToStack,
+  resolvePopNavigation,
+} from './shared/historyBack';
+import { useBackHandler } from './hooks/useBackHandler';
 import type {
   ActiveUserPresence,
   BackorderRecord,
@@ -225,6 +238,7 @@ function createBlankBackorderDraft(prefill?: {
     customerAddress: prefill?.customerAddress || '',
     customerShipping: prefill?.customerShipping || '',
     note: '',
+    images: [],
     items: [],
   };
 }
@@ -351,6 +365,13 @@ export default function App({
   const reconnectTimerRef = useRef<number | null>(null);
   const isEditingQuotationRef = useRef(isEditingQuotation);
   isEditingQuotationRef.current = isEditingQuotation;
+  const isEditingBackorderRef = useRef(isEditingBackorder);
+  isEditingBackorderRef.current = isEditingBackorder;
+  const activePageRef = useRef<PageId>(activePage);
+  activePageRef.current = activePage;
+  const pageStackRef = useRef<PageId[]>(createPageStack('home'));
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const sheetsPollInFlightRef = useRef(false);
   const syncInFlightRef = useRef(false);
   const gasPollInFlightRef = useRef(false);
@@ -610,6 +631,7 @@ export default function App({
       setToasts([]);
       setUndoToasts([]);
       setInitialDataLoaded(false);
+      clearAllBackOverlays();
       setNotifDrawerOpen(false);
       void syncAppBadgeSafe(0);
       setUser(null);
@@ -619,7 +641,7 @@ export default function App({
       setDraft(createBlankDraft('', lang, ''));
       setIsEditingBackorder(false);
       setBackorderDraft(createBlankBackorderDraft());
-      setActivePage('products');
+      setActivePage('home');
       showAlert(title, message, 'warning');
     },
     [showAlert, lang, onSessionCleared]
@@ -1856,6 +1878,7 @@ export default function App({
       setToasts([]);
       setUndoToasts([]);
       setInitialDataLoaded(false);
+      clearAllBackOverlays();
       setNotifDrawerOpen(false);
       void syncAppBadgeSafe(0);
       void clearServiceWorkerBadge();
@@ -1866,7 +1889,7 @@ export default function App({
       setDraft(createBlankDraft('', lang, ''));
       setIsEditingBackorder(false);
       setBackorderDraft(createBlankBackorderDraft());
-      setActivePage('products');
+      setActivePage('home');
     });
   };
 
@@ -1912,6 +1935,8 @@ export default function App({
     }));
     pushUndoToast({
       message: t(`เอาสินค้า "${product.name}" ออกแล้ว`, `Unselected "${product.name}"`),
+      messageTh: `เอาสินค้า "${product.name}" ออกแล้ว`,
+      messageEn: `Unselected "${product.name}"`,
       durationMs: 6000,
       onUndo: () => {
         setDraft((prev) => {
@@ -2187,6 +2212,8 @@ export default function App({
 
           pushUndoToast({
             message: t(`ลบสินค้า "${product.name}" แล้ว`, `Deleted product "${product.name}"`),
+            messageTh: `ลบสินค้า "${product.name}" แล้ว`,
+            messageEn: `Deleted product "${product.name}"`,
             durationMs: 7000,
             onUndo: async () => {
               const beforeRestore = productsRef.current;
@@ -2633,6 +2660,8 @@ export default function App({
 
     pushUndoToast({
       message: t('ล้างข้อมูลในใบเสนอราคาแล้ว', 'Cleared quotation draft'),
+      messageTh: 'ล้างข้อมูลในใบเสนอราคาแล้ว',
+      messageEn: 'Cleared quotation draft',
       durationMs: 6500,
       onUndo: () => {
         setDraft(prevSnapshot);
@@ -2687,7 +2716,7 @@ export default function App({
       includeVat: Boolean(record.includeVat),
       items: JSON.parse(JSON.stringify(record.items || [])),
     });
-    setActivePage('quotation');
+    navigateToPage('quotation');
   };
 
   const handleDuplicateQuotationFromHistory = (
@@ -2709,7 +2738,7 @@ export default function App({
         salesPhone: resolveSalesPhoneForUser(user),
       })
     );
-    setActivePage('quotation');
+    navigateToPage('quotation');
     showAlert(
       t('คัดลอกใบเสนอราคาแล้ว', 'Quotation Duplicated'),
       t(
@@ -2730,7 +2759,7 @@ export default function App({
     setBackorderDraft(
       buildBackorderDraftFieldsFromSelection(record, selectedItems, meta)
     );
-    setActivePage('backorders');
+    navigateToPage('backorders');
     showAlert(
       t('เตรียมรายการค้างส่งแล้ว', 'Backorder Draft Ready'),
       t(
@@ -2772,23 +2801,6 @@ export default function App({
           }
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบประวัติใบเสนอราคาเรียบร้อยแล้ว', 'Quotation record deleted'), 'success');
 
-          pushUndoToast({
-            message: t(`ลบใบเสนอราคา ${record.quoteNumber} แล้ว`, `Deleted quotation ${record.quoteNumber}`),
-            durationMs: 7000,
-            onUndo: () => {
-              setQuotations((prev) => [record, ...prev]);
-              void clientMutationQueue.enqueue({
-                label: `save-quotation:${record.quoteNumber}`,
-                execute: () => saveQuotationRequest(record, user.username),
-                onSuccess: (res) => {
-                  applyMutationMeta(res);
-                  void autoPushToSheets(['quotations']);
-                },
-                onError: () => {},
-              });
-            },
-          });
-
           void clientMutationQueue.enqueue({
             label: `delete-quotation:${record.quoteNumber}`,
             execute: () => deleteQuotationRequest(record.quoteNumber, user.username),
@@ -2812,6 +2824,8 @@ export default function App({
 
           pushUndoToast({
             message: t(`ลบใบเสนอราคา ${record.quoteNumber} แล้ว`, `Deleted quotation ${record.quoteNumber}`),
+            messageTh: `ลบใบเสนอราคา ${record.quoteNumber} แล้ว`,
+            messageEn: `Deleted quotation ${record.quoteNumber}`,
             durationMs: 7000,
             onUndo: async () => {
               const beforeRestore = quotationsRef.current;
@@ -2872,6 +2886,8 @@ export default function App({
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบประวัติใบเสนอราคาเรียบร้อยแล้ว', 'Quotation record deleted'), 'success');
           pushUndoToast({
             message: t(`ลบใบเสนอราคา ${record.quoteNumber} แล้ว`, `Deleted quotation ${record.quoteNumber}`),
+            messageTh: `ลบใบเสนอราคา ${record.quoteNumber} แล้ว`,
+            messageEn: `Deleted quotation ${record.quoteNumber}`,
             durationMs: 7000,
             onUndo: async () => {
               const restored = await saveQuotationRequest(
@@ -3031,29 +3047,6 @@ export default function App({
           });
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer deleted successfully'), 'success');
 
-          pushUndoToast({
-            message: t(`ลบลูกค้า "${customer.name}" แล้ว`, `Deleted customer "${customer.name}"`),
-            durationMs: 7000,
-            onUndo: async () => {
-              const beforeRestore = customersRef.current;
-              setCustomers((prev) => [...prev, customer]);
-              void clientMutationQueue.enqueue({
-                label: `restore-customer:${customer.id}`,
-                execute: () => upsertCustomerRequest(customer, user.username),
-                onSuccess: (res) => {
-                  if (Array.isArray(res.customers)) {
-                    setCustomers(res.customers);
-                  }
-                  applyMutationMeta(res);
-                  void autoPushToSheets(['customers']);
-                },
-                onError: () => {
-                  setCustomers(beforeRestore);
-                },
-              });
-            },
-          });
-
           void clientMutationQueue.enqueue({
             label: `delete-customer:${customer.id}`,
             execute: () => deleteCustomerRequest(customer.id, user.username),
@@ -3077,6 +3070,8 @@ export default function App({
 
           pushUndoToast({
             message: t(`ลบลูกค้า "${customer.name}" แล้ว`, `Deleted customer "${customer.name}"`),
+            messageTh: `ลบลูกค้า "${customer.name}" แล้ว`,
+            messageEn: `Deleted customer "${customer.name}"`,
             durationMs: 7000,
             onUndo: async () => {
               const beforeRestore = customersRef.current;
@@ -3137,6 +3132,8 @@ export default function App({
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer deleted successfully'), 'success');
           pushUndoToast({
             message: t(`ลบลูกค้า "${customer.name}" แล้ว`, `Deleted customer "${customer.name}"`),
+            messageTh: `ลบลูกค้า "${customer.name}" แล้ว`,
+            messageEn: `Deleted customer "${customer.name}"`,
             durationMs: 7000,
             onUndo: async () => {
               const restored = await upsertCustomerRequest(
@@ -3192,7 +3189,7 @@ export default function App({
       customerShipping: customer.shipping,
       paymentTerm: normalizePaymentTermValue(customer.paymentTerm),
     });
-    setActivePage('quotation');
+    navigateToPage('quotation');
   };
 
   const handleSaveBackorder = async () => {
@@ -3211,8 +3208,10 @@ export default function App({
       }
 
       const prevBackordersSnapshot = backordersRef.current;
+      const sanitizedImages = sanitizeBackorderImages(backorderDraft.images);
       const prevDraftSnapshot: BackorderDraft = {
         ...backorderDraft,
+        images: sanitizedImages,
         items: [...backorderDraft.items],
       };
       const wasEditing = isEditingBackorder;
@@ -3226,6 +3225,7 @@ export default function App({
         customerAddress: String(backorderDraft.customerAddress || '').trim(),
         customerShipping: String(backorderDraft.customerShipping || '').trim(),
         note: String(backorderDraft.note || '').trim(),
+        images: sanitizedImages,
         grandTotal: Math.round(grandTotal * 100) / 100,
         status: 'ค้างส่ง',
         items: backorderDraft.items.map((item) => ({ ...item })),
@@ -3286,6 +3286,7 @@ export default function App({
               customerAddress: optimisticRecord.customerAddress,
               customerShipping: optimisticRecord.customerShipping,
               note: optimisticRecord.note,
+              images: optimisticRecord.images,
               grandTotal: optimisticRecord.grandTotal,
               items: prevDraftSnapshot.items,
             },
@@ -3332,6 +3333,7 @@ export default function App({
           customerAddress: backorderDraft.customerAddress,
           customerShipping: backorderDraft.customerShipping,
           note: backorderDraft.note,
+          images: sanitizeBackorderImages(backorderDraft.images),
           grandTotal,
           items: backorderDraft.items,
         },
@@ -3423,23 +3425,6 @@ export default function App({
             'success'
           );
 
-          pushUndoToast({
-            message: t(`ลบค้างส่งของ "${record.customerName}" แล้ว`, `Deleted backorder for "${record.customerName}"`),
-            durationMs: 7000,
-            onUndo: () => {
-              setBackorders((prev) => [record, ...prev]);
-              void clientMutationQueue.enqueue({
-                label: `save-backorder:${record.id}`,
-                execute: () => saveBackorderRequest(record, user.username),
-                onSuccess: (res) => {
-                  applyMutationMeta(res);
-                  void autoPushToSheets(['backorders']);
-                },
-                onError: () => {},
-              });
-            },
-          });
-
           void clientMutationQueue.enqueue({
             label: `delete-backorder:${record.id}`,
             execute: () => deleteBackorderRequest(record.id, user.username),
@@ -3465,6 +3450,8 @@ export default function App({
 
           pushUndoToast({
             message: t(`ลบรายการค้างส่ง "${record.customerName}" แล้ว`, `Deleted backorder "${record.customerName}"`),
+            messageTh: `ลบรายการค้างส่ง "${record.customerName}" แล้ว`,
+            messageEn: `Deleted backorder "${record.customerName}"`,
             durationMs: 7000,
             onUndo: async () => {
               const beforeRestore = backordersRef.current;
@@ -3521,6 +3508,8 @@ export default function App({
           );
           pushUndoToast({
             message: t(`ลบรายการค้างส่ง "${record.customerName}" แล้ว`, `Deleted backorder "${record.customerName}"`),
+            messageTh: `ลบรายการค้างส่ง "${record.customerName}" แล้ว`,
+            messageEn: `Deleted backorder "${record.customerName}"`,
             durationMs: 7000,
             onUndo: async () => {
               const restored = await saveBackorderRequest(record, user.username);
@@ -3559,9 +3548,83 @@ export default function App({
       customerAddress: record.customerAddress || '',
       customerShipping: record.customerShipping || '',
       note: record.note || '',
+      images: sanitizeBackorderImages(record.images),
       items: JSON.parse(JSON.stringify(record.items || [])),
     });
-    setActivePage('backorders');
+    navigateToPage('backorders');
+  };
+
+  const handleUpdateBackorderImages = async (
+    record: BackorderRecord,
+    nextImages: string[]
+  ) => {
+    if (!user || !canAccessBackorders(user.role)) return;
+    const sanitized = sanitizeBackorderImages(nextImages);
+    const updatedRecord: BackorderRecord = {
+      ...record,
+      images: sanitized,
+      updatedBy: user.username,
+      updatedAt: new Date().toISOString(),
+    };
+    const prevSnapshot = backordersRef.current;
+
+    setBackorders((prev) =>
+      prev.map((b) => (b.id === record.id ? updatedRecord : b))
+    );
+    knownHashesRef.current = { ...knownHashesRef.current, backorders: undefined };
+
+    if (shouldUseOptimisticBackgroundSave()) {
+      void clientMutationQueue.enqueue({
+        label: `update-backorder-images:${record.id}`,
+        execute: () => saveBackorderRequest(updatedRecord, user.username),
+        onSuccess: (res) => {
+          if (Array.isArray(res.backorders)) {
+            setBackorders(res.backorders);
+          } else if (res.backorder) {
+            setBackorders((prev) =>
+              prev.map((b) => (b.id === record.id ? res.backorder : b))
+            );
+          }
+          applyMutationMeta(res);
+        },
+        onError: (err) => {
+          setBackorders(prevSnapshot);
+          knownHashesRef.current = { ...knownHashesRef.current, backorders: undefined };
+          showAlert(
+            t('อัปเดตรูปภาพไม่สำเร็จ', 'Image Update Failed'),
+            err instanceof Error
+              ? err.message
+              : t(
+                  'ไม่สามารถบันทึกรูปภาพรายการค้างส่งได้ ระบบได้คืนค่าเดิมแล้ว',
+                  'Failed to save backorder images; reverted.'
+                ),
+            'error'
+          );
+        },
+      });
+      return;
+    }
+
+    try {
+      const res = await saveBackorderRequest(updatedRecord, user.username);
+      if (Array.isArray(res.backorders)) {
+        setBackorders(res.backorders);
+      } else if (res.backorder) {
+        setBackorders((prev) =>
+          prev.map((b) => (b.id === record.id ? res.backorder : b))
+        );
+      }
+      applyMutationMeta(res);
+    } catch (err) {
+      setBackorders(prevSnapshot);
+      showAlert(
+        t('อัปเดตรูปภาพไม่สำเร็จ', 'Image Update Failed'),
+        err instanceof Error
+          ? err.message
+          : t('ไม่สามารถบันทึกรูปภาพได้', 'Failed to save images.'),
+        'error'
+      );
+    }
   };
 
   const handleStartBackorderForCustomer = (customerInfo: {
@@ -3573,16 +3636,18 @@ export default function App({
     if (!user || !canAccessBackorders(user.role)) return;
     setIsEditingBackorder(false);
     setBackorderDraft(createBlankBackorderDraft(customerInfo));
-    setActivePage('backorders');
+    navigateToPage('backorders');
   };
 
   const handleClearBackorder = () => {
     const prevSnapshot: BackorderDraft = {
       ...backorderDraft,
+      images: [...(backorderDraft.images || [])],
       items: [...backorderDraft.items],
     };
     const hasContent =
       prevSnapshot.items.length > 0 ||
+      (prevSnapshot.images?.length || 0) > 0 ||
       Boolean(prevSnapshot.customerName.trim()) ||
       Boolean(prevSnapshot.poNumber.trim()) ||
       Boolean(prevSnapshot.note.trim());
@@ -3597,6 +3662,8 @@ export default function App({
 
     pushUndoToast({
       message: t('ล้างรายการค้างส่งแล้ว', 'Cleared backorder draft'),
+      messageTh: 'ล้างรายการค้างส่งแล้ว',
+      messageEn: 'Cleared backorder draft',
       durationMs: 6500,
       onUndo: () => {
         setBackorderDraft(prevSnapshot);
@@ -3618,63 +3685,122 @@ export default function App({
     );
   };
 
+  // Register app-level overlays with the LIFO mobile/tablet back-button stack
+  useBackHandler(notifDrawerOpen, () => setNotifDrawerOpen(false));
+  useBackHandler(sheetsModalOpen, () => setSheetsModalOpen(false));
+  useBackHandler(dialog.open, () => setDialog((d) => ({ ...d, open: false })));
+
   const navigateToPage = useCallback(
     (nextPage: PageId | ((prev: PageId) => PageId)) => {
-      const resolvedPage = typeof nextPage === 'function' ? nextPage(activePage) : nextPage;
-      if (resolvedPage === 'backorders' && !canAccessBackorders(user?.role)) {
+      const currentPage = activePageRef.current;
+      const resolvedPage = typeof nextPage === 'function' ? nextPage(currentPage) : nextPage;
+      const role = userRef.current?.role;
+      if (resolvedPage === 'backorders' && !canAccessBackorders(role)) {
         return;
       }
-      if (resolvedPage === 'backorder-records' && !canViewBackorderRecords(user?.role)) {
+      if (resolvedPage === 'backorder-records' && !canViewBackorderRecords(role)) {
         return;
       }
-      if (resolvedPage === 'users' && user?.role !== 'Super Admin') {
+      if (resolvedPage === 'users' && role !== 'Super Admin') {
         return;
       }
-      if (resolvedPage !== activePage) {
+      if (resolvedPage !== currentPage) {
+        const nextStack = pushPageToStack(pageStackRef.current, resolvedPage);
+        pageStackRef.current = nextStack;
+        const depth = resolvedPage === 'home' ? 1 : Math.max(2, nextStack.length);
         try {
-          window.history.pushState({ page: resolvedPage }, '', `#${resolvedPage}`);
+          window.history.pushState(
+            buildAppHistoryState('page', resolvedPage, depth),
+            '',
+            buildSafeHashUrl(resolvedPage)
+          );
         } catch {
-          // ignore
+          // ignore history restrictions in sandboxed environments
         }
+        activePageRef.current = resolvedPage;
+        setActivePage(resolvedPage);
       }
-      setActivePage(resolvedPage);
     },
-    [user?.role, activePage]
+    []
   );
 
-  // Handle mobile / tablet browser back button and swipe-to-back gestures hierarchically
+  // Initialize root history guard on mount so mobile/tablet back button & swipe-to-back
+  // walk step-by-step back through every visited page/view/edit mode until Home,
+  // and trap history on Home so users don't accidentally exit the web app / PWA.
   useEffect(() => {
+    try {
+      const currentState = window.history.state;
+      if (!isAppHistoryState(currentState) || currentState.kind === 'guard') {
+        window.history.replaceState(
+          buildAppHistoryState('guard', 'home', 0),
+          '',
+          buildSafeHashUrl('home')
+        );
+        window.history.pushState(
+          buildAppHistoryState('page', 'home', 1),
+          '',
+          buildSafeHashUrl('home')
+        );
+        pageStackRef.current = createPageStack('home');
+      } else if (currentState.page !== activePageRef.current) {
+        window.history.replaceState(
+          buildAppHistoryState('page', activePageRef.current, 1),
+          '',
+          buildSafeHashUrl(activePageRef.current)
+        );
+        pageStackRef.current = createPageStack(activePageRef.current);
+      }
+    } catch {
+      // ignore history restrictions in sandboxed environments
+    }
+
     const handlePopState = (event: PopStateEvent) => {
-      if (sheetsModalOpen) {
-        setSheetsModalOpen(false);
-        window.history.pushState({ page: activePage }, '', window.location.href);
-        return;
-      }
-      if (dialog.open) {
-        setDialog((prev) => ({ ...prev, open: false }));
-        window.history.pushState({ page: activePage }, '', window.location.href);
-        return;
-      }
-      if (activePage === 'quotation' && isEditingQuotation) {
-        setIsEditingQuotation(false);
-        window.history.pushState({ page: activePage }, '', window.location.href);
-        return;
-      }
-      if (activePage === 'backorders' && isEditingBackorder) {
-        setIsEditingBackorder(false);
-        setBackorderDraft(createBlankBackorderDraft());
-        window.history.pushState({ page: activePage }, '', window.location.href);
-        return;
+      const parsedState = isAppHistoryState(event.state) ? event.state : null;
+      const currentPage = activePageRef.current;
+
+      const decision = resolvePopNavigation({
+        currentPage,
+        pageStack: pageStackRef.current,
+        statePage: parsedState ? parsedState.page : null,
+        stateKind: parsedState ? parsedState.kind : null,
+        hasOpenOverlay: hasBackOverlays(),
+      });
+
+      if (decision.action === 'close-overlay') {
+        popTopBackOverlay();
+      } else if (decision.action === 'navigate') {
+        // When stepping back out of quotation/backorder edit mode, reset edit state cleanly
+        if (currentPage === 'quotation' && isEditingQuotationRef.current) {
+          setIsEditingQuotation(false);
+          setDraft(
+            createBlankDraft(
+              getNextQuoteNumber(quotationsRef.current.map((q) => q.quoteNumber)),
+              langRef.current,
+              resolveSalesContactForUser(userRef.current),
+              resolveSalesPhoneForUser(userRef.current)
+            )
+          );
+        }
+        if (currentPage === 'backorders' && isEditingBackorderRef.current) {
+          setIsEditingBackorder(false);
+          setBackorderDraft(createBlankBackorderDraft());
+        }
+        activePageRef.current = decision.nextPage;
+        setActivePage(decision.nextPage);
       }
 
-      const statePage = event.state?.page as PageId | undefined;
-      if (statePage && statePage !== activePage) {
-        setActivePage(statePage);
-      } else if (activePage !== 'home') {
-        setActivePage('home');
-      } else {
-        // Main page (home) cannot go back further; trap history state so user doesn't exit web app unexpectedly
-        window.history.pushState({ page: 'home' }, '', window.location.href);
+      pageStackRef.current = decision.nextStack;
+
+      if (decision.repushState) {
+        try {
+          window.history.pushState(
+            buildAppHistoryState('page', decision.nextPage, decision.repushDepth),
+            '',
+            buildSafeHashUrl(decision.nextPage)
+          );
+        } catch {
+          // ignore history restrictions in sandboxed environments
+        }
       }
     };
 
@@ -3682,7 +3808,7 @@ export default function App({
     return () => {
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [sheetsModalOpen, dialog.open, isEditingQuotation, isEditingBackorder, activePage]);
+  }, []);
 
   const handleSaveUser = async (data: Partial<UserAccount>) => {
     if (!user) return;
@@ -3863,6 +3989,8 @@ export default function App({
           `เปลี่ยนสถานะ ${targetUser.username} เป็น ${nextStatus} แล้ว`,
           `Set ${targetUser.username} to ${nextStatus}`
         ),
+        messageTh: `เปลี่ยนสถานะ ${targetUser.username} เป็น ${nextStatus} แล้ว`,
+        messageEn: `Set ${targetUser.username} to ${nextStatus}`,
         durationMs: 6000,
         onUndo: async () => {
           const beforeRevert = usersRef.current;
@@ -3917,6 +4045,8 @@ export default function App({
           `เปลี่ยนสถานะ ${targetUser.username} เป็น ${nextStatus} แล้ว`,
           `Set ${targetUser.username} to ${nextStatus}`
         ),
+        messageTh: `เปลี่ยนสถานะ ${targetUser.username} เป็น ${nextStatus} แล้ว`,
+        messageEn: `Set ${targetUser.username} to ${nextStatus}`,
         durationMs: 6000,
         onUndo: async () => {
           const revertRes = await saveUserRequest(
@@ -3978,6 +4108,8 @@ export default function App({
 
           pushUndoToast({
             message: t(`ลบผู้ใช้ "${targetUser.username}" แล้ว`, `Deleted user "${targetUser.username}"`),
+            messageTh: `ลบผู้ใช้ "${targetUser.username}" แล้ว`,
+            messageEn: `Deleted user "${targetUser.username}"`,
             durationMs: 7000,
             onUndo: () => {
               setUsers((prev) => [...prev, targetUser]);
@@ -4321,6 +4453,7 @@ export default function App({
                   onOpenEntryPage={() => navigateToPage('backorders')}
                   onEditBackorder={handleEditBackorderFromRecords}
                   onDeleteBackorder={handleDeleteBackorder}
+                  onUpdateBackorderImages={handleUpdateBackorderImages}
                   onStartBackorderForCustomer={handleStartBackorderForCustomer}
                 />
               )}

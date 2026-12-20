@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { sanitizeBackorderImages } from '../src/shared/imageUpload.ts';
 import path from 'node:path';
 import { parsePriceListCsv } from '../src/shared/csvPriceList.ts';
 import {
@@ -1196,6 +1197,14 @@ export class DataStore {
     const isUpdate = existingIdx >= 0;
     const recordId = isUpdate ? list[existingIdx].id : requestedId || buildBackorderId();
 
+    const existingImages = isUpdate ? list[existingIdx].images : undefined;
+    const nextImages =
+      input.images !== undefined
+        ? sanitizeBackorderImages(input.images)
+        : existingImages && existingImages.length > 0
+          ? sanitizeBackorderImages(existingImages)
+          : undefined;
+
     const record: BackorderRecord = {
       id: recordId,
       date: normalizedDate,
@@ -1207,6 +1216,7 @@ export class DataStore {
       grandTotal: computeBackorderGrandTotal(items),
       items,
       note: String(input.note || '').trim(),
+      ...(nextImages && nextImages.length > 0 ? { images: nextImages } : {}),
       status: String(input.status || '').trim() || 'ค้างส่ง',
       updatedBy: actorUsername,
       updatedAt: new Date().toISOString(),

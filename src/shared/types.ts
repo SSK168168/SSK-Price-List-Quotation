@@ -105,6 +105,7 @@ export interface BackorderRecord {
   grandTotal: number;
   items: BackorderItem[];
   note: string;
+  images?: string[];
   status?: string;
   updatedBy?: string;
   updatedAt: string;

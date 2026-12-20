@@ -170,55 +170,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
       {/* Row 2: Flexible Full-Viewport 3-Column Bento Dashboard */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 lg:flex-1 lg:min-h-0">
-        {/* Left: Category Share Horizontal Bars (5 cols) */}
-        <section className="md:col-span-2 lg:col-span-5 bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl p-3 sm:p-3.5 shadow-sm flex flex-col min-w-0 lg:min-h-0 overflow-hidden">
-          <div className="shrink-0 pb-1.5 border-b border-slate-100 dark:border-slate-800/80">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-              {t('สัดส่วนจำนวนสินค้าแยกตามประเภท', 'Product Distribution by Category')}
-            </h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {t('สัดส่วนเปอร์เซ็นต์เทียบกับจำนวนสินค้าทั้งหมด', 'Percentage share against total catalog')}
-            </p>
-          </div>
-
-          <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden pt-1.5 flex flex-col gap-0.5">
-            {categoryCards.map((cat) => {
-              const pct = totalProducts > 0 ? Math.round((cat.count / totalProducts) * 100) : 0;
-              const theme = getCategoryVisualTheme(cat.name, cat.codes);
-
-              return (
-                <button
-                  key={cat.key}
-                  type="button"
-                  onClick={() => onSelectCategory(cat.key)}
-                  className="w-full flex-1 min-h-[26px] text-left px-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group flex flex-col justify-center gap-0.5"
-                >
-                  <div className="flex items-center justify-between text-[11px] gap-2 leading-none">
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 group-hover:text-[#16325C] dark:group-hover:text-sky-400 truncate flex items-center gap-1.5 min-w-0">
-                      <span
-                        className={`inline-flex items-center justify-center w-4 h-4 rounded ${theme.bg} ${theme.text} shrink-0`}
-                      >
-                        <CategoryIcon visualKey={theme.visualKey} className="w-2.5 h-2.5" />
-                      </span>
-                      <span className="truncate">{cat.name}</span>
-                    </span>
-                    <span className="font-mono-nums font-bold text-slate-900 dark:text-slate-100 shrink-0">
-                      {cat.count.toLocaleString('en-US')} ({pct}%)
-                    </span>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0">
-                    <div
-                      className={`h-full rounded-full ${theme.bar} transition-all duration-500`}
-                      style={{ width: `${Math.max(pct, 2)}%` }}
-                    />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Center: Recent Activity Card from Notifications (4 cols) */}
+        {/* First: Recent Activity Card from Notifications (4 cols) */}
         <section className="md:col-span-1 lg:col-span-4 bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-col min-w-0 lg:min-h-0 overflow-hidden">
           <div className="shrink-0 pb-2 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
             <div className="min-w-0 flex items-center gap-2">
@@ -325,7 +277,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </section>
 
-        {/* Right: Backorder KPI Card + Quick Actions (3 cols) */}
+        {/* Second: Backorder KPI Card + Quick Actions (3 cols) */}
         <div className="md:col-span-1 lg:col-span-3 flex flex-col gap-3 min-w-0 lg:min-h-0">
           {/* Retained KPI Card: Backorder Records */}
           <button
@@ -420,13 +372,62 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </button>
               </div>
             </div>
-
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 dark:text-slate-500 text-center shrink-0">
-              {t('ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'Srisongsakul Lohakit')}
-            </div>
           </section>
         </div>
+
+        {/* Last: Category Share Horizontal Bars (5 cols) */}
+        <section className="md:col-span-2 lg:col-span-5 bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl p-3 sm:p-3.5 shadow-sm flex flex-col min-w-0 lg:min-h-0 overflow-hidden">
+          <div className="shrink-0 pb-1.5 border-b border-slate-100 dark:border-slate-800/80">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+              {t('สัดส่วนจำนวนสินค้าแยกตามประเภท', 'Product Distribution by Category')}
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              {t('สัดส่วนเปอร์เซ็นต์เทียบกับจำนวนสินค้าทั้งหมด', 'Percentage share against total catalog')}
+            </p>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden pt-1.5 flex flex-col gap-0.5">
+            {categoryCards.map((cat) => {
+              const pct = totalProducts > 0 ? Math.round((cat.count / totalProducts) * 100) : 0;
+              const theme = getCategoryVisualTheme(cat.name, cat.codes);
+
+              return (
+                <button
+                  key={cat.key}
+                  type="button"
+                  onClick={() => onSelectCategory(cat.key)}
+                  className="w-full flex-1 min-h-[26px] text-left px-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group flex flex-col justify-center gap-0.5"
+                >
+                  <div className="flex items-center justify-between text-[11px] gap-2 leading-none">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200 group-hover:text-[#16325C] dark:group-hover:text-sky-400 truncate flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`inline-flex items-center justify-center w-4 h-4 rounded ${theme.bg} ${theme.text} shrink-0`}
+                      >
+                        <CategoryIcon visualKey={theme.visualKey} className="w-2.5 h-2.5" />
+                      </span>
+                      <span className="truncate">{cat.name}</span>
+                    </span>
+                    <span className="font-mono-nums font-bold text-slate-900 dark:text-slate-100 shrink-0">
+                      {cat.count.toLocaleString('en-US')} ({pct}%)
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0">
+                    <div
+                      className={`h-full rounded-full ${theme.bar} transition-all duration-500`}
+                      style={{ width: `${Math.max(pct, 2)}%` }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </div>
+
+      {/* Embedded Plain Footer outside all cards */}
+      <footer className="shrink-0 pt-1 pb-0.5 text-[11px] text-slate-400 dark:text-slate-500 text-center">
+        {t('ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'Srisongsakul Lohakit')}
+      </footer>
     </div>
   );
 };

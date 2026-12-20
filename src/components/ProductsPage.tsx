@@ -25,6 +25,7 @@ import {
   normalizeDiscountColumn,
 } from '../shared/quotationMath';
 import type { CategoryRuleItem, Product, UserRole } from '../shared/types';
+import { useBackHandler } from '../hooks/useBackHandler';
 
 interface ProductsPageProps {
   products: Product[];
@@ -73,6 +74,9 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   const [formOpen, setFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useBackHandler(Boolean(detailProduct), () => setDetailProduct(null));
+  useBackHandler(formOpen, () => setFormOpen(false));
 
   const [fCode, setFCode] = useState('');
   const [fName, setFName] = useState('');

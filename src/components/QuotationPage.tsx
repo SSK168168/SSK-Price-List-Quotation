@@ -18,6 +18,7 @@ import {
 import { useLanguage } from '../contexts/LanguageContext';
 import { SaveImageModal } from './SaveImageModal';
 import { SwipeableRow } from './SwipeableRow';
+import { useBackHandler } from '../hooks/useBackHandler';
 import { getCategoryLabel } from '../shared/i18n';
 import {
   buildQuotationExportTitle,
@@ -245,6 +246,13 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   const [a4PreviewOpen, setA4PreviewOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useBackHandler(customerHistoryModalOpen, () => setCustomerHistoryModalOpen(false));
+  useBackHandler(Boolean(priceHistoryTarget), () => setPriceHistoryTarget(null));
+  useBackHandler(allPickerOpen, () => setAllPickerOpen(false));
+  useBackHandler(customModalOpen, () => setCustomModalOpen(false));
+  useBackHandler(a4PreviewOpen, () => setA4PreviewOpen(false));
+  useBackHandler(exportModalOpen, () => setExportModalOpen(false));
 
   // Custom item form state
   const [cCode, setCCode] = useState('');
@@ -494,6 +502,8 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
     }));
     onPushUndo?.({
       message: t(`ลบรายการ "${removedItem.name}" แล้ว`, `Removed "${removedItem.name}"`),
+      messageTh: `ลบรายการ "${removedItem.name}" แล้ว`,
+      messageEn: `Removed "${removedItem.name}"`,
       durationMs: 6000,
       onUndo: () => {
         onUpdateDraft((prev) => {
@@ -520,6 +530,8 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
     });
     onPushUndo?.({
       message: t(`ย้ายลำดับ "${targetItem.name}" แล้ว`, `Moved "${targetItem.name}"`),
+      messageTh: `ย้ายลำดับ "${targetItem.name}" แล้ว`,
+      messageEn: `Moved "${targetItem.name}"`,
       durationMs: 5000,
       onUndo: () => {
         onUpdateDraft((prev) => {
@@ -743,8 +755,8 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             className="min-h-[42px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-3.5 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
           >
             <Eye className="w-4 h-4 shrink-0" />
-            <span className="sm:hidden">{t('ตัวอย่าง A4', 'A4 Preview')}</span>
-            <span className="hidden sm:inline">{t('ดูตัวอย่าง A4', 'Preview A4')}</span>
+            <span className="sm:hidden">{t('ดูตัวอย่าง', 'Preview')}</span>
+            <span className="hidden sm:inline">{t('ดูตัวอย่าง', 'Preview')}</span>
           </button>
 
           <button
@@ -1192,9 +1204,10 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                 Boolean(normalizedValidDays) &&
                 !presetValidDays.includes(normalizedValidDays);
               const normalizedTerm = normalizePaymentTermValue(draft.paymentTerm);
-              const presetTerms = ['7', '15', '30', '45', '60', '90', 'เงินสด'];
-              const hasCustomTerm =
-                Boolean(normalizedTerm) && !presetTerms.includes(normalizedTerm);
+              const allowedTerms = ['เงินสด', '30', '60', '90'];
+              const selectTermValue = allowedTerms.includes(normalizedTerm)
+                ? normalizedTerm
+                : '30';
 
               return (
                 <>
@@ -1233,24 +1246,14 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                     </label>
                     <select
                       id="qt-payment-term"
-                      value={normalizedTerm}
+                      value={selectTermValue}
                       onChange={(e) => handlePaymentTermChange(e.target.value)}
                       className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-3 pr-8 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
                     >
-                      {hasCustomTerm && (
-                        <option value={normalizedTerm}>
-                          {/^\d+$/.test(normalizedTerm)
-                            ? t(`${normalizedTerm} วัน`, `${normalizedTerm} Days`)
-                            : normalizedTerm}
-                        </option>
-                      )}
-                      <option value="7">{t('7 วัน', '7 Days')}</option>
-                      <option value="15">{t('15 วัน', '15 Days')}</option>
+                      <option value="เงินสด">{t('เงินสด', 'Cash')}</option>
                       <option value="30">{t('30 วัน', '30 Days')}</option>
-                      <option value="45">{t('45 วัน', '45 Days')}</option>
                       <option value="60">{t('60 วัน', '60 Days')}</option>
                       <option value="90">{t('90 วัน', '90 Days')}</option>
-                      <option value="เงินสด">{t('เงินสด', 'Cash')}</option>
                     </select>
                   </div>
                 </>
@@ -2423,7 +2426,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
-            aria-label={t('ตัวอย่างเอกสาร A4', 'A4 Document Preview')}
+            aria-label={t('ตัวอย่างใบเสนอราคา', 'Quotation Preview')}
             onClick={() => setA4PreviewOpen(false)}
           >
             <div
@@ -2432,12 +2435,12 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             >
               <div className="shrink-0 px-4 py-3 bg-white dark:bg-[#111A29] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate min-w-0 flex-1">
-                  {t(`ตัวอย่างใบเสนอราคา A4 (${draft.quoteNumber})`, `A4 Quotation Preview (${draft.quoteNumber})`)}
+                  {t(`ตัวอย่างใบเสนอราคา (${draft.quoteNumber})`, `Quotation Preview (${draft.quoteNumber})`)}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setA4PreviewOpen(false)}
-                  aria-label={t('ปิดตัวอย่าง A4', 'Close A4 preview')}
+                  aria-label={t('ปิดตัวอย่างใบเสนอราคา', 'Close preview')}
                   className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <X className="w-5 h-5" />
