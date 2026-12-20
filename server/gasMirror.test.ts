@@ -159,3 +159,75 @@ test('GasMirrorService verifies remote GAS user login and processes queued mutat
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('GasMirrorService skips local-only 401 on readAllNotifications and falls back to active GAS user on data mutations', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ssk-mirror-401-'));
+  try {
+    const testStore = new DataStore(path.join(dir, 'db.json'));
+    await testStore.flushPersistAsync();
+    testStore.upsertSyncedUser({
+      id: 'u-gas-super',
+      username: 'gassuper',
+      password: 'secret',
+      role: 'Super Admin',
+      name: 'GAS Super',
+      status: 'Active',
+    });
+
+    const calls: Array<{ path: string; username: string }> = [];
+    const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const req = JSON.parse(String(init?.body || '{}')) as {
+        path: string;
+        username: string;
+      };
+      calls.push({ path: req.path, username: req.username });
+      if (req.username === 'localonly') {
+        return {
+          text: async () =>
+            JSON.stringify({ success: false, status: 401, message: 'กรุณาเข้าสู่ระบบ' }),
+        } as Response;
+      }
+      return {
+        text: async () => JSON.stringify({ success: true, status: 200 }),
+      } as Response;
+    }) as typeof fetch;
+
+    const mirror = new GasMirrorService({
+      gasUrl: 'https://script.google.com/macros/s/AKfycbTest/exec',
+      store: testStore,
+      isServiceAccountConfigured: () => false,
+      fetchFn: mockFetch,
+    });
+
+    mirror.enqueueMutation({
+      method: 'POST',
+      path: '/api/notifications/read-all',
+      body: null,
+      username: 'localonly',
+      label: 'readAllNotifications',
+    });
+    mirror.enqueueMutation({
+      method: 'POST',
+      path: '/api/products',
+      body: { name: 'ทดสอบ' },
+      username: 'localonly',
+      label: 'saveProduct',
+    });
+    await mirror.waitForMutationQueueIdle();
+
+    // readAllNotifications must NOT retry under a different GAS user
+    assert.deepEqual(
+      calls.filter((c) => c.path === '/api/notifications/read-all'),
+      [{ path: '/api/notifications/read-all', username: 'localonly' }]
+    );
+    // saveProduct falls back cleanly after 401 and succeeds with an active candidate
+    const prodCalls = calls.filter((c) => c.path === '/api/products');
+    assert.ok(prodCalls.length >= 2);
+    assert.equal(prodCalls[0].username, 'localonly');
+    assert.notEqual(prodCalls[prodCalls.length - 1].username, 'localonly');
+    assert.equal(mirror.getStatus().lastPullError, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+

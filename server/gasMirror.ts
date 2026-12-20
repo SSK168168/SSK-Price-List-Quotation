@@ -372,16 +372,26 @@ export class GasMirrorService {
       while (this.pendingMutations.length > 0) {
         const next = this.pendingMutations[0];
         let succeeded = false;
+        let skippedLocalActor = false;
         let lastErrMsg = '';
         let conflictInfo: { message: string; nextQuoteNumber?: string } | null = null;
+        const isPerUserReadState =
+          next.path === '/api/notifications/read-all' ||
+          /^\/api\/notifications\/[^/]+\/read$/.test(next.path);
 
-        for (let attempt = 0; attempt < 3; attempt += 1) {
+        const actorCandidates = isPerUserReadState
+          ? [next.username]
+          : this.pickPullActorCandidates(next.username);
+        let candidateIdx = 0;
+
+        for (let attempt = 0; attempt < Math.max(3, actorCandidates.length + 1); attempt += 1) {
+          const activeUsername = actorCandidates[candidateIdx] ?? next.username;
           try {
             const res = await this.dispatchToGas({
               method: next.method,
               path: next.path,
               body: next.body,
-              username: next.username,
+              username: activeUsername,
             });
             if (res && res.success !== false) {
               if (res.hashes && typeof res.hashes === 'object') {
@@ -400,6 +410,19 @@ export class GasMirrorService {
               };
               break;
             }
+            if (res?.status === 401) {
+              if (isPerUserReadState) {
+                // Local-only account is not in the remote Sheet Users tab; keep read status local without altering another user.
+                skippedLocalActor = true;
+                break;
+              }
+              if (candidateIdx + 1 < actorCandidates.length) {
+                candidateIdx += 1;
+                continue;
+              }
+              lastErrMsg = res.message || `GAS error (401)`;
+              break;
+            }
             if (res?.status === 429 && attempt < 2) {
               await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
               continue;
@@ -410,6 +433,8 @@ export class GasMirrorService {
             lastErrMsg = err instanceof Error ? err.message : String(err);
             if (attempt < 2) {
               await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+            } else {
+              break;
             }
           }
         }
@@ -421,7 +446,7 @@ export class GasMirrorService {
             message: conflictInfo.message,
             nextQuoteNumber: conflictInfo.nextQuoteNumber,
           });
-        } else if (!succeeded && lastErrMsg) {
+        } else if (!succeeded && !skippedLocalActor && lastErrMsg) {
           this.lastPullError = `Mutation sync (${next.label}): ${lastErrMsg}`;
           console.warn('[GasMirror] Failed to push mutation:', next.label, lastErrMsg);
         }
