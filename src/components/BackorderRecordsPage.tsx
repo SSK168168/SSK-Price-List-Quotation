@@ -9,6 +9,7 @@ import {
   Table2,
   Trash2,
   Truck,
+  X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { SwipeableRow } from './SwipeableRow';
@@ -196,8 +197,18 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
             'ค้นหา รหัสลูกค้า, ชื่อร้าน, เลขที่ PO, การขนส่ง, รหัส/ชื่อสินค้า หรือวันที่...',
             'Search by Customer ID, Store Name, PO No., Shipping, Product, or Date...'
           )}
-          className="w-full min-h-[44px] sm:min-h-[40px] bg-white dark:bg-[#111A29] border border-slate-300 dark:border-slate-700 rounded-lg pl-10 pr-4 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100"
+          className="w-full min-h-[44px] sm:min-h-[40px] bg-white dark:bg-[#111A29] border border-slate-300 dark:border-slate-700 rounded-lg pl-10 pr-10 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100"
         />
+        {search && (
+          <button
+            type="button"
+            onClick={() => setSearch('')}
+            className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
+            aria-label="Clear search"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* Content Area */}

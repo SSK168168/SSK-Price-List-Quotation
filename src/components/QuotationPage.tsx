@@ -1331,8 +1331,22 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
               'พิมพ์รหัสหรือชื่อสินค้าเพื่อเพิ่มลงใบเสนอราคา...',
               'Search by product code or name to add...'
             )}
-            className="w-full min-h-[44px] sm:min-h-[40px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-10 pr-4 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100"
+            className="w-full min-h-[44px] sm:min-h-[40px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-10 pr-10 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100"
           />
+          {productSearchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setProductSearchQuery('');
+                setProductSearchOpen(false);
+                setQuickAddIdx(-1);
+              }}
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
+              aria-label="Clear search"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
           {productSearchOpen && productSearchQuery.trim() && (
             <div className="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl max-h-72 overflow-y-auto scroll-touch z-30">
               {productSearchMatches.length === 0 ? (

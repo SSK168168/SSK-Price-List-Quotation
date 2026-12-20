@@ -2185,6 +2185,29 @@ export default function App({
           });
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบรายการสินค้าเรียบร้อยแล้ว', 'Product deleted successfully'), 'success');
 
+          pushUndoToast({
+            message: t(`ลบสินค้า "${product.name}" แล้ว`, `Deleted product "${product.name}"`),
+            durationMs: 7000,
+            onUndo: async () => {
+              const beforeRestore = productsRef.current;
+              setProducts((prev) => [...prev, product]);
+              void clientMutationQueue.enqueue({
+                label: `restore-product:${product.id}`,
+                execute: () => createProductRequest(product, user.username),
+                onSuccess: (res) => {
+                  if (res.product) {
+                    setProducts((prev) => prev.map((p) => (p.id === product.id ? res.product : p)));
+                  }
+                  applyMutationMeta(res);
+                  void autoPushToSheets(['products']);
+                },
+                onError: () => {
+                  setProducts(beforeRestore);
+                },
+              });
+            },
+          });
+
           void clientMutationQueue.enqueue({
             label: `delete-product:${product.id}`,
             execute: () => deleteProductRequest(product.id, user.username),
@@ -2749,6 +2772,23 @@ export default function App({
           }
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบประวัติใบเสนอราคาเรียบร้อยแล้ว', 'Quotation record deleted'), 'success');
 
+          pushUndoToast({
+            message: t(`ลบใบเสนอราคา ${record.quoteNumber} แล้ว`, `Deleted quotation ${record.quoteNumber}`),
+            durationMs: 7000,
+            onUndo: () => {
+              setQuotations((prev) => [record, ...prev]);
+              void clientMutationQueue.enqueue({
+                label: `save-quotation:${record.quoteNumber}`,
+                execute: () => saveQuotationRequest(record, user.username),
+                onSuccess: (res) => {
+                  applyMutationMeta(res);
+                  void autoPushToSheets(['quotations']);
+                },
+                onError: () => {},
+              });
+            },
+          });
+
           void clientMutationQueue.enqueue({
             label: `delete-quotation:${record.quoteNumber}`,
             execute: () => deleteQuotationRequest(record.quoteNumber, user.username),
@@ -2990,6 +3030,29 @@ export default function App({
             message: [customer.code, customer.name].filter(Boolean).join(' - '),
           });
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer deleted successfully'), 'success');
+
+          pushUndoToast({
+            message: t(`ลบลูกค้า "${customer.name}" แล้ว`, `Deleted customer "${customer.name}"`),
+            durationMs: 7000,
+            onUndo: async () => {
+              const beforeRestore = customersRef.current;
+              setCustomers((prev) => [...prev, customer]);
+              void clientMutationQueue.enqueue({
+                label: `restore-customer:${customer.id}`,
+                execute: () => upsertCustomerRequest(customer, user.username),
+                onSuccess: (res) => {
+                  if (Array.isArray(res.customers)) {
+                    setCustomers(res.customers);
+                  }
+                  applyMutationMeta(res);
+                  void autoPushToSheets(['customers']);
+                },
+                onError: () => {
+                  setCustomers(beforeRestore);
+                },
+              });
+            },
+          });
 
           void clientMutationQueue.enqueue({
             label: `delete-customer:${customer.id}`,
@@ -3360,6 +3423,23 @@ export default function App({
             'success'
           );
 
+          pushUndoToast({
+            message: t(`ลบค้างส่งของ "${record.customerName}" แล้ว`, `Deleted backorder for "${record.customerName}"`),
+            durationMs: 7000,
+            onUndo: () => {
+              setBackorders((prev) => [record, ...prev]);
+              void clientMutationQueue.enqueue({
+                label: `save-backorder:${record.id}`,
+                execute: () => saveBackorderRequest(record, user.username),
+                onSuccess: (res) => {
+                  applyMutationMeta(res);
+                  void autoPushToSheets(['backorders']);
+                },
+                onError: () => {},
+              });
+            },
+          });
+
           void clientMutationQueue.enqueue({
             label: `delete-backorder:${record.id}`,
             execute: () => deleteBackorderRequest(record.id, user.username),
@@ -3562,7 +3642,7 @@ export default function App({
     [user?.role, activePage]
   );
 
-  // Handle mobile / tablet browser back button and swipe-to-back gestures
+  // Handle mobile / tablet browser back button and swipe-to-back gestures hierarchically
   useEffect(() => {
     const handlePopState = (event: PopStateEvent) => {
       if (sheetsModalOpen) {
@@ -3575,8 +3655,20 @@ export default function App({
         window.history.pushState({ page: activePage }, '', window.location.href);
         return;
       }
+      if (activePage === 'quotation' && isEditingQuotation) {
+        setIsEditingQuotation(false);
+        window.history.pushState({ page: activePage }, '', window.location.href);
+        return;
+      }
+      if (activePage === 'backorders' && isEditingBackorder) {
+        setIsEditingBackorder(false);
+        setBackorderDraft(createBlankBackorderDraft());
+        window.history.pushState({ page: activePage }, '', window.location.href);
+        return;
+      }
+
       const statePage = event.state?.page as PageId | undefined;
-      if (statePage) {
+      if (statePage && statePage !== activePage) {
         setActivePage(statePage);
       } else if (activePage !== 'home') {
         setActivePage('home');
@@ -3590,7 +3682,7 @@ export default function App({
     return () => {
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [sheetsModalOpen, dialog.open, activePage]);
+  }, [sheetsModalOpen, dialog.open, isEditingQuotation, isEditingBackorder, activePage]);
 
   const handleSaveUser = async (data: Partial<UserAccount>) => {
     if (!user) return;
@@ -3883,6 +3975,23 @@ export default function App({
             message: [targetUser.name, targetUser.username].filter(Boolean).join(' - '),
           });
           showAlert(t('ลบสำเร็จ', 'Deleted'), t('ลบบัญชีผู้ใช้งานเรียบร้อยแล้ว', 'User account deleted'), 'success');
+
+          pushUndoToast({
+            message: t(`ลบผู้ใช้ "${targetUser.username}" แล้ว`, `Deleted user "${targetUser.username}"`),
+            durationMs: 7000,
+            onUndo: () => {
+              setUsers((prev) => [...prev, targetUser]);
+              void clientMutationQueue.enqueue({
+                label: `save-user:${targetUser.id}`,
+                execute: () => saveUserRequest(targetUser, user.username),
+                onSuccess: (res) => {
+                  applyMutationMeta(res);
+                  void autoPushToSheets(['users']);
+                },
+                onError: () => {},
+              });
+            },
+          });
 
           void clientMutationQueue.enqueue({
             label: `delete-user:${targetUser.id}`,
@@ -4199,7 +4308,7 @@ export default function App({
                   onClearBackorder={handleClearBackorder}
                   onExitEditMode={handleExitBackorderEditMode}
                   onCreateCustomProduct={handleCreateCustomProduct}
-                  onOpenRecordsPage={() => handleNavigate('backorder-records')}
+                  onOpenRecordsPage={() => navigateToPage('backorder-records')}
                   onAlert={showAlert}
                   onPushUndo={pushUndoToast}
                 />
@@ -4209,7 +4318,7 @@ export default function App({
                 <BackorderRecordsPage
                   backorders={backorders}
                   readOnly={!canAccessBackorders(user.role)}
-                  onOpenEntryPage={() => handleNavigate('backorders')}
+                  onOpenEntryPage={() => navigateToPage('backorders')}
                   onEditBackorder={handleEditBackorderFromRecords}
                   onDeleteBackorder={handleDeleteBackorder}
                   onStartBackorderForCustomer={handleStartBackorderForCustomer}
