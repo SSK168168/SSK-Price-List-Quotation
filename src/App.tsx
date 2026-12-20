@@ -3538,21 +3538,59 @@ export default function App({
     );
   };
 
-  const handleNavigate = useCallback(
-    (nextPage: PageId) => {
-      if (nextPage === 'backorders' && !canAccessBackorders(user?.role)) {
+  const navigateToPage = useCallback(
+    (nextPage: PageId | ((prev: PageId) => PageId)) => {
+      const resolvedPage = typeof nextPage === 'function' ? nextPage(activePage) : nextPage;
+      if (resolvedPage === 'backorders' && !canAccessBackorders(user?.role)) {
         return;
       }
-      if (nextPage === 'backorder-records' && !canViewBackorderRecords(user?.role)) {
+      if (resolvedPage === 'backorder-records' && !canViewBackorderRecords(user?.role)) {
         return;
       }
-      if (nextPage === 'users' && user?.role !== 'Super Admin') {
+      if (resolvedPage === 'users' && user?.role !== 'Super Admin') {
         return;
       }
-      setActivePage(nextPage);
+      if (resolvedPage !== activePage) {
+        try {
+          window.history.pushState({ page: resolvedPage }, '', `#${resolvedPage}`);
+        } catch {
+          // ignore
+        }
+      }
+      setActivePage(resolvedPage);
     },
-    [user?.role]
+    [user?.role, activePage]
   );
+
+  // Handle mobile / tablet browser back button and swipe-to-back gestures
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      if (sheetsModalOpen) {
+        setSheetsModalOpen(false);
+        window.history.pushState({ page: activePage }, '', window.location.href);
+        return;
+      }
+      if (dialog.open) {
+        setDialog((prev) => ({ ...prev, open: false }));
+        window.history.pushState({ page: activePage }, '', window.location.href);
+        return;
+      }
+      const statePage = event.state?.page as PageId | undefined;
+      if (statePage) {
+        setActivePage(statePage);
+      } else if (activePage !== 'home') {
+        setActivePage('home');
+      } else {
+        // Main page (home) cannot go back further; trap history state so user doesn't exit web app unexpectedly
+        window.history.pushState({ page: 'home' }, '', window.location.href);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [sheetsModalOpen, dialog.open, activePage]);
 
   const handleSaveUser = async (data: Partial<UserAccount>) => {
     if (!user) return;
@@ -4056,7 +4094,7 @@ export default function App({
           backorders: canViewBackorderRecords(user.role) ? backorders.length : undefined,
         }}
         isDark={isDark}
-        onNavigate={handleNavigate}
+        onNavigate={navigateToPage}
         onToggleTheme={toggleTheme}
         onOpenNotifications={() => handleOpenNotifications()}
         onOpenSheetsModal={() => setSheetsModalOpen(true)}
@@ -4081,10 +4119,10 @@ export default function App({
                   currentUser={user}
                   unreadNotifications={unreadNotifications}
                   userRole={user.role}
-                  onNavigate={setActivePage}
+                  onNavigate={navigateToPage}
                   onSelectCategory={(code) => {
                     setProductCategoryFilter(code);
-                    setActivePage('products');
+                    navigateToPage('products');
                   }}
                   onOpenNotifications={(notificationId) => handleOpenNotifications(notificationId)}
                 />
@@ -4103,7 +4141,7 @@ export default function App({
                   onCreateProduct={handleCreateProduct}
                   onUpdateProduct={handleUpdateProduct}
                   onDeleteProduct={handleDeleteProduct}
-                  onOpenQuotationPage={() => setActivePage('quotation')}
+                  onOpenQuotationPage={() => navigateToPage('quotation')}
                 />
               )}
 

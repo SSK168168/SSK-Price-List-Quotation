@@ -51,11 +51,21 @@ export const UndoToastStack: React.FC<UndoToastStackProps> = ({ toasts, onDismis
             </button>
             <button
               type="button"
-              onClick={() => onDismiss(toast.id)}
-              aria-label="ปิดการแจ้งเตือน"
-              className="shrink-0 min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              disabled={isBusy}
+              onClick={async () => {
+                if (isBusy) return;
+                setBusyId(toast.id);
+                try {
+                  await toast.onUndo();
+                } finally {
+                  setBusyId(null);
+                  onDismiss(toast.id);
+                }
+              }}
+              aria-label="เลิกทำและปิด"
+              className="shrink-0 min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50"
             >
-              <X size={14} />
+              <X size={14} className={isBusy ? 'animate-spin' : ''} />
             </button>
             <span
               className="absolute bottom-0 left-0 right-0 h-[2px] bg-amber-400 origin-left animate-undo-progress"
