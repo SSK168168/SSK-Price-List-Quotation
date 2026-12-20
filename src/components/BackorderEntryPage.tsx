@@ -5,7 +5,6 @@ import {
   ArrowUp,
   Calendar,
   Check,
-  ImagePlus,
   Lock,
   Plus,
   Save,
@@ -17,11 +16,6 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { LocalizedDatePicker } from './LocalizedDatePicker';
 import { SwipeableRow } from './SwipeableRow';
 import { useBackHandler } from '../hooks/useBackHandler';
-import {
-  compressImageFileToDataUrl,
-  MAX_BACKORDER_IMAGES,
-  MAX_IMAGE_DATA_URL_LENGTH,
-} from '../shared/imageUpload';
 import {
   insertItemAtIndex,
   removeItemWithSnapshot,
@@ -203,71 +197,9 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
   const pickTimerRef = useRef<Record<string, number>>({});
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [uploadingImages, setUploadingImages] = useState(false);
-  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   useBackHandler(allPickerOpen, () => setAllPickerOpen(false));
   useBackHandler(customModalOpen, () => setCustomModalOpen(false));
-
-  const draftImages = draft.images || [];
-
-  const handleUploadDraftImages = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
-    const remaining = MAX_BACKORDER_IMAGES - draftImages.length;
-    if (remaining <= 0) {
-      onAlert(
-        t('ถึงจำนวนรูปสูงสุดแล้ว', 'Maximum Images Reached'),
-        t(
-          `สามารถแนบรูปภาพได้สูงสุด ${MAX_BACKORDER_IMAGES} รูปต่อรายการ`,
-          `You can attach up to ${MAX_BACKORDER_IMAGES} images per backorder.`
-        ),
-        'warning'
-      );
-      return;
-    }
-
-    const files = Array.from(fileList).slice(0, remaining);
-    setUploadingImages(true);
-    try {
-      const added: string[] = [];
-      for (const file of files) {
-        if (!file.type.startsWith('image/')) continue;
-        try {
-          const dataUrl = await compressImageFileToDataUrl(file);
-          if (dataUrl.length <= MAX_IMAGE_DATA_URL_LENGTH) {
-            added.push(dataUrl);
-          }
-        } catch {
-          // Skip unreadable image file
-        }
-      }
-      if (added.length > 0) {
-        onUpdateDraft((prev) => ({
-          ...prev,
-          images: [...(prev.images || []), ...added].slice(0, MAX_BACKORDER_IMAGES),
-        }));
-      } else {
-        onAlert(
-          t('ไม่สามารถเพิ่มรูปภาพได้', 'Could Not Add Images'),
-          t(
-            'กรุณาเลือกไฟล์รูปภาพที่รองรับ (JPG, PNG, WebP)',
-            'Please choose a valid image file (JPG, PNG, WebP).'
-          ),
-          'warning'
-        );
-      }
-    } finally {
-      setUploadingImages(false);
-      if (imageInputRef.current) imageInputRef.current.value = '';
-    }
-  };
-
-  const handleRemoveDraftImage = (idxToRemove: number) => {
-    onUpdateDraft((prev) => ({
-      ...prev,
-      images: (prev.images || []).filter((_, i) => i !== idxToRemove),
-    }));
-  };
 
   // Custom item modal state
   const [cCode, setCCode] = useState('');
@@ -1055,62 +987,6 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                 placeholder={t('ระบุหมายเหตุเพิ่มเติม...', 'Add delivery or item remarks...')}
                 className="w-full bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100 resize-none"
               />
-            </div>
-
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  {t('รูปภาพแนบ', 'Attached Images')}{' '}
-                  <span className="text-[11px] font-normal text-slate-400 tabular-nums">
-                    ({draftImages.length}/{MAX_BACKORDER_IMAGES})
-                  </span>
-                </label>
-                <input
-                  ref={imageInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => void handleUploadDraftImages(e.target.files)}
-                />
-                <button
-                  type="button"
-                  disabled={uploadingImages || draftImages.length >= MAX_BACKORDER_IMAGES}
-                  onClick={() => imageInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[#16325C] dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 transition-colors cursor-pointer"
-                >
-                  <ImagePlus className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {uploadingImages
-                      ? t('กำลังอัปโหลด...', 'Uploading...')
-                      : t('เพิ่มรูปภาพ', 'Add Images')}
-                  </span>
-                </button>
-              </div>
-              {draftImages.length > 0 && (
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                  {draftImages.map((src, idx) => (
-                    <div
-                      key={`${idx}-${src.slice(-16)}`}
-                      className="relative group aspect-square rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900"
-                    >
-                      <img
-                        src={src}
-                        alt={t(`รูปแนบ ${idx + 1}`, `Attachment ${idx + 1}`)}
-                        className="w-full h-full object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveDraftImage(idx)}
-                        aria-label={t(`ลบรูปภาพ ${idx + 1}`, `Remove image ${idx + 1}`)}
-                        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center transition-colors cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
 
             <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pt-1 border-t border-slate-100 dark:border-slate-800">

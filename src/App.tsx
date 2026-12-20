@@ -3586,6 +3586,7 @@ export default function App({
             );
           }
           applyMutationMeta(res);
+          void autoPushToSheets(['backorders']);
         },
         onError: (err) => {
           setBackorders(prevSnapshot);
@@ -3615,6 +3616,7 @@ export default function App({
         );
       }
       applyMutationMeta(res);
+      void autoPushToSheets(['backorders']);
     } catch (err) {
       setBackorders(prevSnapshot);
       showAlert(
@@ -4468,7 +4470,7 @@ export default function App({
                 />
               )}
 
-              {activePage === 'guide' && <GuidePage />}
+              {activePage === 'guide' && <GuidePage userRole={user.role} />}
             </div>
           </Suspense>
         )}

@@ -24,8 +24,8 @@ export function compressImageFileToDataUrl(
   file: File,
   options?: { maxDimension?: number; quality?: number }
 ): Promise<string> {
-  const maxDimension = options?.maxDimension ?? 1280;
-  const quality = options?.quality ?? 0.78;
+  const maxDimension = options?.maxDimension ?? 960;
+  const quality = options?.quality ?? 0.72;
 
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -46,31 +46,39 @@ export function compressImageFileToDataUrl(
       img.onerror = () => reject(new Error('Invalid image file'));
       img.onload = () => {
         try {
-          let width = img.naturalWidth || img.width;
-          let height = img.naturalHeight || img.height;
-          if (!width || !height) {
+          const naturalWidth = img.naturalWidth || img.width;
+          const naturalHeight = img.naturalHeight || img.height;
+          if (!naturalWidth || !naturalHeight) {
             resolve(dataUrl);
             return;
           }
 
-          if (width > maxDimension || height > maxDimension) {
-            const ratio = Math.min(maxDimension / width, maxDimension / height);
-            width = Math.max(1, Math.round(width * ratio));
-            height = Math.max(1, Math.round(height * ratio));
-          }
+          const renderScaled = (limit: number, q: number): string => {
+            let width = naturalWidth;
+            let height = naturalHeight;
+            if (width > limit || height > limit) {
+              const ratio = Math.min(limit / width, limit / height);
+              width = Math.max(1, Math.round(width * ratio));
+              height = Math.max(1, Math.round(height * ratio));
+            }
 
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(dataUrl);
-            return;
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              return dataUrl;
+            }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            return canvas.toDataURL('image/jpeg', q);
+          };
+
+          let compressed = renderScaled(maxDimension, quality);
+          if (compressed.length > MAX_IMAGE_DATA_URL_LENGTH) {
+            compressed = renderScaled(Math.min(maxDimension, 720), Math.min(quality, 0.6));
           }
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, width, height);
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL('image/jpeg', quality);
           resolve(compressed);
         } catch {
           resolve(dataUrl);

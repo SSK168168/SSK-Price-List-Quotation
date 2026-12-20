@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BACKORDER_IMAGE_SHEET_HEADERS,
+  SHEETS_IMAGE_CHUNK_SIZE,
+  backorderImagesToRows,
   backordersToRows,
   customersToRows,
+  mergeBackorderImageRowsIntoRecords,
   quotationsToRows,
   rowsToBackorders,
   rowsToCustomers,
@@ -290,4 +294,63 @@ test('rowsToBackorders maps user custom Google Sheet headers with รายก�
   assert.equal(parsed[1].items.length, 1);
   assert.equal(parsed[1].items[0].name, '17-01-0098 น้ำยาล้างท่อตัน ตราLion (ไลอ้อน) · 3 โหล');
 });
+
+test('backorderImagesToRows and mergeBackorderImageRowsIntoRecords round-trip oversized images safely under 50k cell limit', () => {
+  const bigBase64Payload = 'A'.repeat(105_000);
+  const img1 = `data:image/jpeg;base64,${bigBase64Payload}`;
+  const img2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+
+  const records = [
+    {
+      id: 'BO-IMG-1',
+      date: '2026-12-20',
+      poNumber: 'PO-1',
+      customerId: 'C1',
+      customerName: 'ร้านทดสอบ',
+      customerAddress: '',
+      customerShipping: 'SSK',
+      grandTotal: 100,
+      items: [],
+      note: '',
+      images: [img1, img2],
+      status: 'ค้างส่ง',
+      updatedAt: '2026-12-20T00:00:00.000Z',
+    },
+    {
+      id: 'BO-IMG-2',
+      date: '2026-12-20',
+      poNumber: 'PO-2',
+      customerId: 'C2',
+      customerName: 'ร้านไม่มีรูป',
+      customerAddress: '',
+      customerShipping: 'SSK',
+      grandTotal: 200,
+      items: [],
+      note: '',
+      status: 'ค้างส่ง',
+      updatedAt: '2026-12-20T00:00:00.000Z',
+    },
+  ];
+
+  const rows = backorderImagesToRows(records);
+  assert.deepEqual(rows[0], [...BACKORDER_IMAGE_SHEET_HEADERS]);
+  assert.equal(rows.length, 1 + 3 + 1); // 3 chunks for img1 (>90k chars) + 1 chunk for img2
+  for (let i = 1; i < rows.length; i++) {
+    assert.ok(
+      rows[i][3].length <= SHEETS_IMAGE_CHUNK_SIZE && rows[i][3].length < 50_000,
+      `Chunk row ${i} exceeds Sheets cell limit`
+    );
+  }
+
+  // Shuffle data rows to ensure out-of-order reassembly works accurately
+  const shuffled = [rows[0], rows[4], rows[3], rows[1], rows[2]];
+  const withoutImages = records.map(({ images: _ignored, ...rest }) => rest);
+  const merged = mergeBackorderImageRowsIntoRecords(withoutImages, shuffled);
+
+  assert.equal(merged[0].images?.length, 2);
+  assert.equal(merged[0].images?.[0], img1);
+  assert.equal(merged[0].images?.[1], img2);
+  assert.equal(merged[1].images, undefined);
+});
+
 

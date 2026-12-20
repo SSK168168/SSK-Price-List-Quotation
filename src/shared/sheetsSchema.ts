@@ -19,6 +19,7 @@ import {
   computeBackorderGrandTotal,
   toIsoDateInputValue,
 } from './backorderUtils.ts';
+import { sanitizeBackorderImages } from './imageUpload.ts';
 import type {
   BackorderItem,
   BackorderRecord,
@@ -37,6 +38,7 @@ export const DEFAULT_TAB_MAPPING: SheetsTabMapping = {
   customers: 'ลูกค้า',
   users: 'Users',
   backorders: 'รายการค้างส่ง',
+  backorderImages: 'รูปภาพค้างส่ง',
   categoryRules: 'Category_Rules',
 };
 
@@ -94,6 +96,16 @@ export const BACKORDER_SHEET_HEADERS = [
   'ผู้บันทึก',
   'อัปเดตล่าสุด',
 ] as const;
+
+export const BACKORDER_IMAGE_SHEET_HEADERS = [
+  'รหัสค้างส่ง',
+  'ลำดับรูป',
+  'ลำดับชิ้นส่วน',
+  'ข้อมูลรูป',
+  'อัปเดตล่าสุด',
+] as const;
+
+export const SHEETS_IMAGE_CHUNK_SIZE = 45_000;
 
 export { PRODUCT_SHEET_HEADERS };
 
@@ -171,6 +183,16 @@ export function resolveTabMapping(
         'ข้อมูลค้างส่ง',
       ],
       DEFAULT_TAB_MAPPING.backorders || 'รายการค้างส่ง'
+    ),
+    backorderImages: findMatch(
+      preferred?.backorderImages,
+      [
+        DEFAULT_TAB_MAPPING.backorderImages || 'รูปภาพค้างส่ง',
+        'Backorder_Images',
+        'BackorderImages',
+        'รูปค้างส่ง',
+      ],
+      DEFAULT_TAB_MAPPING.backorderImages || 'รูปภาพค้างส่ง'
     ),
     categoryRules: findMatch(
       preferred?.categoryRules,
@@ -966,6 +988,104 @@ export function backordersToRows(
       b.updatedAt || '',
     ]),
   ];
+}
+
+export function backorderImagesToRows(
+  backorders: BackorderRecord[]
+): string[][] {
+  const rows: string[][] = [[...BACKORDER_IMAGE_SHEET_HEADERS]];
+  for (const record of backorders) {
+    const id = String(record.id || '').trim();
+    if (!id) continue;
+    const images = sanitizeBackorderImages(record.images);
+    if (images.length === 0) continue;
+    const updatedAt = record.updatedAt || '';
+    for (let imgIdx = 0; imgIdx < images.length; imgIdx++) {
+      const dataUrl = images[imgIdx];
+      let chunkIdx = 0;
+      for (let offset = 0; offset < dataUrl.length; offset += SHEETS_IMAGE_CHUNK_SIZE) {
+        const chunk = dataUrl.slice(offset, offset + SHEETS_IMAGE_CHUNK_SIZE);
+        rows.push([id, String(imgIdx), String(chunkIdx), chunk, updatedAt]);
+        chunkIdx += 1;
+      }
+    }
+  }
+  return rows;
+}
+
+export function mergeBackorderImageRowsIntoRecords(
+  backorders: BackorderRecord[],
+  imageRows: string[][]
+): BackorderRecord[] {
+  if (!Array.isArray(imageRows) || imageRows.length === 0) {
+    return backorders.map((record) => {
+      const { images: _ignored, ...rest } = record;
+      return rest;
+    });
+  }
+
+  const firstCell = String(imageRows[0]?.[0] ?? '').trim().toLowerCase();
+  const hasHeader =
+    firstCell === BACKORDER_IMAGE_SHEET_HEADERS[0].toLowerCase() ||
+    firstCell.includes('รหัส') ||
+    firstCell.includes('backorder') ||
+    firstCell === 'id';
+  const startIdx = hasHeader ? 1 : 0;
+
+  const grouped = new Map<
+    string,
+    Map<number, Array<{ chunkIdx: number; data: string }>>
+  >();
+
+  for (let i = startIdx; i < imageRows.length; i++) {
+    const row = imageRows[i];
+    if (!row) continue;
+    const backorderId = String(row[0] ?? '').trim();
+    if (!backorderId) continue;
+    const imgIdx = Number.parseInt(String(row[1] ?? '0'), 10);
+    const chunkIdx = Number.parseInt(String(row[2] ?? '0'), 10);
+    const chunkData = String(row[3] ?? '');
+    if (!chunkData) continue;
+
+    const safeImgIdx = Number.isFinite(imgIdx) && imgIdx >= 0 ? imgIdx : 0;
+    const safeChunkIdx = Number.isFinite(chunkIdx) && chunkIdx >= 0 ? chunkIdx : 0;
+
+    let imagesMap = grouped.get(backorderId);
+    if (!imagesMap) {
+      imagesMap = new Map();
+      grouped.set(backorderId, imagesMap);
+    }
+    let chunks = imagesMap.get(safeImgIdx);
+    if (!chunks) {
+      chunks = [];
+      imagesMap.set(safeImgIdx, chunks);
+    }
+    chunks.push({ chunkIdx: safeChunkIdx, data: chunkData });
+  }
+
+  return backorders.map((record) => {
+    const imagesMap = grouped.get(record.id);
+    if (!imagesMap || imagesMap.size === 0) {
+      const { images: _ignored, ...rest } = record;
+      return rest;
+    }
+
+    const assembled: string[] = [];
+    const sortedImgIndices = Array.from(imagesMap.keys()).sort((a, b) => a - b);
+    for (const imgIdx of sortedImgIndices) {
+      const chunks = imagesMap.get(imgIdx) || [];
+      chunks.sort((a, b) => a.chunkIdx - b.chunkIdx);
+      const joined = chunks.map((c) => c.data).join('');
+      if (joined) assembled.push(joined);
+    }
+
+    const sanitized = sanitizeBackorderImages(assembled);
+    if (sanitized.length === 0) {
+      const { images: _ignored, ...rest } = record;
+      return rest;
+    }
+    return { ...record, images: sanitized };
+  });
 }
 
 export const CATEGORY_RULES_SHEET_HEADERS = [

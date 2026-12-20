@@ -144,6 +144,7 @@ export interface SheetsTabMapping {
   customers: string;
   users: string;
   backorders?: string;
+  backorderImages?: string;
   categoryRules?: string;
 }
 

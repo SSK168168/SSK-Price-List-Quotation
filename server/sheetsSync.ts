@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  BACKORDER_IMAGE_SHEET_HEADERS,
   BACKORDER_SHEET_HEADERS,
   CATEGORY_RULES_SHEET_HEADERS,
   CUSTOMER_SHEET_HEADERS,
@@ -7,10 +8,12 @@ import {
   PRODUCT_SHEET_HEADERS,
   QUOTATION_SHEET_HEADERS,
   USER_SHEET_HEADERS,
+  backorderImagesToRows,
   backordersToRows,
   categoryRulesToRows,
   customersToRows,
   extractSpreadsheetId,
+  mergeBackorderImageRowsIntoRecords,
   productsToRows,
   quotationsToRows,
   resolveTabMapping,
@@ -237,6 +240,10 @@ export async function ensureMissingTabsOnSheet(
       title: tabMapping.backorders || DEFAULT_TAB_MAPPING.backorders || 'รายการค้างส่ง',
       headers: [...BACKORDER_SHEET_HEADERS],
     },
+    {
+      title: tabMapping.backorderImages || DEFAULT_TAB_MAPPING.backorderImages || 'รูปภาพค้างส่ง',
+      headers: [...BACKORDER_IMAGE_SHEET_HEADERS],
+    },
     { title: tabMapping.users, headers: [...USER_SHEET_HEADERS] },
   ];
 
@@ -308,6 +315,7 @@ export async function createNewSpreadsheetWithData(
   const cleanTitle =
     String(title || '').trim() || 'SSK Price List & Quotation Database';
   const backordersTab = DEFAULT_TAB_MAPPING.backorders || 'รายการค้างส่ง';
+  const backorderImagesTab = DEFAULT_TAB_MAPPING.backorderImages || 'รูปภาพค้างส่ง';
 
   const created = await sheetsFetch<{
     spreadsheetId: string;
@@ -349,6 +357,12 @@ export async function createNewSpreadsheetWithData(
         },
         {
           properties: {
+            title: backorderImagesTab,
+            gridProperties: { frozenRowCount: 1, columnCount: 6 },
+          },
+        },
+        {
+          properties: {
             title: DEFAULT_TAB_MAPPING.users,
             gridProperties: { frozenRowCount: 1, columnCount: 6 },
           },
@@ -366,6 +380,7 @@ export async function createNewSpreadsheetWithData(
   const quotationRows = quotationsToRows(data.quotations);
   const customerRows = customersToRows(data.customers);
   const backorderRows = backordersToRows(data.backorders || []);
+  const backorderImageRows = backorderImagesToRows(data.backorders || []);
   const userRows = includeUsersData
     ? usersToRows(data.users)
     : [[...USER_SHEET_HEADERS]];
@@ -396,6 +411,12 @@ export async function createNewSpreadsheetWithData(
   );
   await writeTabValuesInChunks(
     spreadsheetId,
+    backorderImagesTab,
+    backorderImageRows,
+    accessToken
+  );
+  await writeTabValuesInChunks(
+    spreadsheetId,
     DEFAULT_TAB_MAPPING.users,
     userRows,
     accessToken
@@ -406,6 +427,7 @@ export async function createNewSpreadsheetWithData(
     quotations: quotationRows,
     customers: customerRows,
     backorders: backorderRows,
+    backorderImages: backorderImageRows,
   };
   if (includeUsersData) hashes.users = userRows;
 
@@ -437,6 +459,7 @@ export type SyncTargetKey =
   | 'quotations'
   | 'customers'
   | 'backorders'
+  | 'backorderImages'
   | 'categoryRules'
   | 'users';
 
@@ -505,16 +528,31 @@ export async function pushDataToSpreadsheet(
   }
 
   const backordersTab = mapping.backorders || DEFAULT_TAB_MAPPING.backorders || 'รายการค้างส่ง';
-  if (targets.includes('backorders')) {
+  const backorderImagesTab =
+    mapping.backorderImages || DEFAULT_TAB_MAPPING.backorderImages || 'รูปภาพค้างส่ง';
+  if (targets.includes('backorders') || targets.includes('backorderImages')) {
     const list = data.backorders || [];
-    const rows = backordersToRows(list);
+    if (targets.includes('backorders')) {
+      const rows = backordersToRows(list);
+      await writeTabValuesInChunks(
+        config.spreadsheetId,
+        backordersTab,
+        rows,
+        accessToken
+      );
+      parts.push(`รายการค้างส่ง ${list.length} รายการ`);
+    }
+    const imageRows = backorderImagesToRows(list);
     await writeTabValuesInChunks(
       config.spreadsheetId,
-      backordersTab,
-      rows,
+      backorderImagesTab,
+      imageRows,
       accessToken
     );
-    parts.push(`รายการค้างส่ง ${list.length} รายการ`);
+    const totalImages = Math.max(0, imageRows.length - 1);
+    if (targets.includes('backorderImages') && !targets.includes('backorders')) {
+      parts.push(`รูปภาพค้างส่ง ${totalImages} ชิ้นส่วน`);
+    }
   }
 
   if (targets.includes('users') && includeUsersData) {
@@ -534,6 +572,7 @@ export async function pushDataToSpreadsheet(
     customers: customersToRows(data.customers),
     quotations: quotationsToRows(data.quotations),
     backorders: backordersToRows(data.backorders || []),
+    backorderImages: backorderImagesToRows(data.backorders || []),
   };
   if (includeUsersData) matrices.users = usersToRows(data.users);
   lastSyncedHashes.set(getSyncHashKey(effectiveConfig, includeUsersData), computeMatrixHash(matrices));
@@ -577,6 +616,8 @@ export async function pullDataFromSpreadsheet(
   const mapping = resolveTabMapping(availableTabs, config.tabMapping);
   const effectiveConfig: SheetsSyncConfig = { ...config, tabMapping: mapping };
   const backordersTab = mapping.backorders || DEFAULT_TAB_MAPPING.backorders || 'รายการค้างส่ง';
+  const backorderImagesTab =
+    mapping.backorderImages || DEFAULT_TAB_MAPPING.backorderImages || 'รูปภาพค้างส่ง';
   const categoryRulesTab = mapping.categoryRules || DEFAULT_TAB_MAPPING.categoryRules || 'Category_Rules';
 
   const rangesToFetch: Array<{ key: SyncTargetKey; tab: string }> = [];
@@ -591,6 +632,9 @@ export async function pullDataFromSpreadsheet(
   }
   if (availableTabs.includes(backordersTab)) {
     rangesToFetch.push({ key: 'backorders', tab: backordersTab });
+  }
+  if (availableTabs.includes(backorderImagesTab)) {
+    rangesToFetch.push({ key: 'backorderImages', tab: backorderImagesTab });
   }
   if (availableTabs.includes(categoryRulesTab)) {
     rangesToFetch.push({ key: 'categoryRules', tab: categoryRulesTab });
@@ -663,9 +707,27 @@ export async function pullDataFromSpreadsheet(
   if (rawByKey.backorders) {
     const parsed = rowsToBackorders(rawByKey.backorders, nowIso);
     if (rawByKey.backorders.length >= 1) {
-      nextBackorders = parsed;
-      normalizedMatrices.backorders = backordersToRows(parsed);
-      summaryParts.push(`รายการค้างส่ง ${parsed.length} รายการ`);
+      let merged = parsed;
+      if (rawByKey.backorderImages) {
+        merged = mergeBackorderImageRowsIntoRecords(parsed, rawByKey.backorderImages);
+        normalizedMatrices.backorderImages = backorderImagesToRows(merged);
+      } else if (Array.isArray(currentData.backorders) && currentData.backorders.length > 0) {
+        const existingImagesById = new Map<string, string[]>();
+        for (const existing of currentData.backorders) {
+          if (existing.images && existing.images.length > 0) {
+            existingImagesById.set(existing.id, existing.images);
+          }
+        }
+        merged = parsed.map((record) => {
+          const prevImages = existingImagesById.get(record.id);
+          return prevImages && prevImages.length > 0
+            ? { ...record, images: prevImages }
+            : record;
+        });
+      }
+      nextBackorders = merged;
+      normalizedMatrices.backorders = backordersToRows(merged);
+      summaryParts.push(`รายการค้างส่ง ${merged.length} รายการ`);
     }
   }
 
