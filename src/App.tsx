@@ -57,6 +57,7 @@ import {
   deleteProductRequest,
   deleteQuotationRequest,
   deleteUserRequest,
+  deleteAuditLogsRequest,
   disconnectGoogleSheetRequest,
   fetchAuditLogsRequest,
   fetchNextQuoteNumber,
@@ -4521,6 +4522,41 @@ export default function App({
                     const res = await fetchAuditLogsRequest(user.username);
                     setAuditLogs(res.auditLogs || []);
                   }}
+                  onDeleteAll={
+                    user.role === 'Super Admin'
+                      ? async () => {
+                          if (!user) return;
+                          if (
+                            !window.confirm(
+                              t(
+                                'คุณแน่ใจหรือไม่ที่จะล้างประวัติการแก้ไขทั้งหมด? การกระทำนี้ไม่สามารถย้อนกลับได้',
+                                'Are you sure you want to clear all audit logs? This action cannot be undone.'
+                              )
+                            )
+                          ) {
+                            return;
+                          }
+                          try {
+                            const res = await deleteAuditLogsRequest(user.username);
+                            setAuditLogs(res.auditLogs || []);
+                            showAlert(
+                              t('สำเร็จ', 'Success'),
+                              t('ล้างประวัติการแก้ไขเรียบร้อยแล้ว', 'Audit logs cleared successfully'),
+                              'success'
+                            );
+                          } catch (err) {
+                            showAlert(
+                              t('ข้อผิดพลาด', 'Error'),
+                              t(
+                                `ไม่สามารถล้างประวัติได้: ${err instanceof Error ? err.message : String(err)}`,
+                                `Failed to clear audit logs: ${err instanceof Error ? err.message : String(err)}`
+                              ),
+                              'error'
+                            );
+                          }
+                        }
+                      : undefined
+                  }
                 />
               )}
 

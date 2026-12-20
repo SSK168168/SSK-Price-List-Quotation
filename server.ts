@@ -491,13 +491,30 @@ async function startServer() {
     if (!actor || !canViewAuditLogs(actor.role)) {
       res.status(403).json({
         success: false,
-        message: 'เฉพาะ Super Admin และ Admin เท่านั้นที่ดูประวัติการแก้ไขได้',
+        message: 'เฉพาะ Super Admin เท่านั้นที่ดูประวัติการแก้ไขได้',
       });
       return;
     }
     await sendJsonWithOptionalGzip(req, res, {
       success: true,
       auditLogs: store.getAuditLogs(),
+    });
+  });
+
+  app.delete('/api/audit-logs', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor || actor.role !== 'Super Admin') {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Super Admin เท่านั้นที่สามารถลบประวัติการแก้ไขได้',
+      });
+      return;
+    }
+    const auditLogs = store.clearAuditLogs();
+    broadcast({ type: 'auditLogs:updated', payload: auditLogs });
+    res.json({
+      success: true,
+      auditLogs,
     });
   });
 

@@ -732,6 +732,12 @@ export class DataStore {
     return [...(this.state.auditLogs || [])];
   }
 
+  public clearAuditLogs(): AuditLogEntry[] {
+    this.state.auditLogs = [];
+    this.persist();
+    return [];
+  }
+
   public getSnapshot() {
     return {
       products: [...this.state.products],
