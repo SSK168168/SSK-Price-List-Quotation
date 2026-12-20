@@ -131,7 +131,7 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
         superAdmin: { th: 'เชื่อมต่อ / ดึง-ส่งข้อมูลครบทุกแท็บ', en: 'Full sync including Users tab' },
       },
       {
-        feature: { th: 'ประวัติการแก้ไข (Audit Log)', en: 'Audit Log / Edit History' },
+        feature: { th: 'ประวัติการแก้ไข', en: 'Audit Log / Edit History' },
         users: { th: 'ไม่มีสิทธิ์เข้าถึง (ระบบยังบันทึกการแก้ไขของท่าน)', en: 'No access (your edits are still logged)' },
         admin: { th: 'ตรวจสอบราคา เงื่อนไขชำระ และการลบย้อนหลัง', en: 'Inspect prices, terms & deletions' },
         superAdmin: { th: 'ตรวจสอบราคา เงื่อนไขชำระ และการลบย้อนหลัง', en: 'Inspect prices, terms & deletions' },
@@ -690,7 +690,7 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
   {
     id: 'audit-log',
     title: {
-      th: 'ประวัติการแก้ไข (Audit Log)',
+      th: 'ประวัติการแก้ไข',
       en: 'Audit Log & Change History',
     },
     shortTitle: {

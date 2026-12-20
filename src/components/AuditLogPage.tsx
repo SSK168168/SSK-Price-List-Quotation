@@ -137,7 +137,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
           </div>
           <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">
-              {t('ประวัติการแก้ไข (Audit Log)', 'Audit Log & Edit History')}
+              {t('ประวัติการแก้ไข', 'Audit Log & Edit History')}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {t(

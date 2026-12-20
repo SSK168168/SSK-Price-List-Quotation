@@ -827,7 +827,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   className="min-h-[46px] flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium bg-slate-50 dark:bg-slate-800/80 text-slate-800 dark:text-slate-100"
                 >
                   <ShieldCheck className="w-5 h-5 text-[#16325C] dark:text-sky-400" />
-                  <span>{t('ประวัติการแก้ไข (Audit Log)', 'Audit Log')}</span>
+                  <span>{t('ประวัติการแก้ไข', 'Audit Log')}</span>
                 </button>
               )}
 

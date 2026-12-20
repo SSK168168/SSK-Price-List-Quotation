@@ -15,7 +15,7 @@ import type {
 export const MAX_AUDIT_LOG_ENTRIES = 500;
 
 export function canViewAuditLogs(role?: UserRole | string | null): boolean {
-  return role === 'Super Admin' || role === 'Admin';
+  return role === 'Super Admin';
 }
 
 export interface AuditActorInfo {

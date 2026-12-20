@@ -26,9 +26,9 @@ const baseProduct: Product = {
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
-test('canViewAuditLogs restricts access to Super Admin and Admin', () => {
+test('canViewAuditLogs restricts access strictly to Super Admin', () => {
   assert.equal(canViewAuditLogs('Super Admin'), true);
-  assert.equal(canViewAuditLogs('Admin'), true);
+  assert.equal(canViewAuditLogs('Admin'), false);
   assert.equal(canViewAuditLogs('Users'), false);
   assert.equal(canViewAuditLogs(undefined), false);
 });
