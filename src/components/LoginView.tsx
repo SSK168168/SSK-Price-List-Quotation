@@ -217,10 +217,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </div>
               </div>
 
-              <span className="text-[12px] font-medium text-[var(--macos-text-secondary)] truncate">
-                {t('เข้าสู่ระบบ · SSK Sequoia', 'Sign In · SSK Sequoia')}
-              </span>
-
+              <div className="w-14" aria-hidden="true" />
               <div className="w-14" aria-hidden="true" />
             </div>
 
