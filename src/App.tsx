@@ -289,10 +289,22 @@ export default function App({
   }, [onToggleThemeExternal]);
 
   const [user, setUser] = useState<UserAccount | null>(() => {
-    if (initialUser !== undefined) return initialUser;
+    if (initialUser !== undefined) {
+      return initialUser ? { ...initialUser, role: normalizeRoleName(initialUser.role) } : null;
+    }
     try {
       const saved = localStorage.getItem('sskUser');
-      return saved ? (JSON.parse(saved) as UserAccount) : null;
+      if (!saved) return null;
+      const parsed = JSON.parse(saved) as UserAccount;
+      const normalized: UserAccount = { ...parsed, role: normalizeRoleName(parsed.role) };
+      if (normalized.role !== parsed.role) {
+        try {
+          localStorage.setItem('sskUser', JSON.stringify(normalized));
+        } catch {
+          // ignore
+        }
+      }
+      return normalized;
     } catch {
       return null;
     }
@@ -325,6 +337,21 @@ export default function App({
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
     user && canViewAuditLogs(user.role) && initialCache?.auditLogs ? initialCache.auditLogs : []
   );
+  const deletedAuditLogIdsRef = useRef<Set<string>>(new Set());
+  const auditLogsClearedAtRef = useRef<string | null>(null);
+  const filterClientAuditLogs = useCallback((list: readonly AuditLogEntry[]): AuditLogEntry[] => {
+    const deletedSet = deletedAuditLogIdsRef.current;
+    const clearedAt = auditLogsClearedAtRef.current;
+    if (deletedSet.size === 0 && !clearedAt) {
+      return Array.isArray(list) ? [...list] : [];
+    }
+    return (Array.isArray(list) ? list : []).filter((item) => {
+      if (!item || !item.id) return false;
+      if (deletedSet.has(item.id)) return false;
+      if (clearedAt && item.createdAt && String(item.createdAt) <= clearedAt) return false;
+      return true;
+    });
+  }, []);
   const [onlineUsers, setOnlineUsers] = useState<ActiveUserPresence[]>([]);
   const [toasts, setToasts] = useState<RealtimeNotification[]>([]);
   const [undoToasts, setUndoToasts] = useState<UndoToastItem[]>([]);
@@ -474,7 +501,8 @@ export default function App({
         setNotifications((prev) => (prev.length > 0 ? prev : cached.notifications));
       }
       if (canViewAuditLogs(userRole) && Array.isArray(cached.auditLogs)) {
-        setAuditLogs((prev) => (prev.length > 0 ? prev : cached.auditLogs!));
+        const nextCachedAuditLogs = filterClientAuditLogs(cached.auditLogs);
+        setAuditLogs((prev) => (prev.length > 0 ? prev : nextCachedAuditLogs));
       }
       if (cached.hashes) {
         knownHashesRef.current = { ...cached.hashes, ...knownHashesRef.current };
@@ -739,7 +767,7 @@ export default function App({
       if (!canViewAuditLogs(effectiveRole)) {
         setAuditLogs([]);
       } else if (!snap.auditLogsUnchanged && Array.isArray(snap.auditLogs)) {
-        setAuditLogs(snap.auditLogs);
+        setAuditLogs(filterClientAuditLogs(snap.auditLogs));
       }
       if (Array.isArray(snap.onlineUsers)) {
         setOnlineUsers(snap.onlineUsers);
@@ -815,7 +843,7 @@ export default function App({
         processIncomingNotifications(res.notifications);
       }
       if (Array.isArray(res.auditLogs) && canViewAuditLogs(userRef.current?.role)) {
-        setAuditLogs(res.auditLogs);
+        setAuditLogs(filterClientAuditLogs(res.auditLogs));
       }
       if (res.sheetsConfig !== undefined) {
         setSheetsConfig(res.sheetsConfig ?? null);
@@ -1078,7 +1106,7 @@ export default function App({
             setNotifications(msg.payload.notifications);
             processIncomingNotifications(msg.payload.notifications);
             if (canViewAuditLogs(user.role) && Array.isArray(msg.payload.auditLogs)) {
-              setAuditLogs(msg.payload.auditLogs);
+              setAuditLogs(filterClientAuditLogs(msg.payload.auditLogs));
             }
             setOnlineUsers(msg.payload.onlineUsers);
             setSheetsConfig(msg.payload.sheetsConfig ?? null);
@@ -1186,7 +1214,7 @@ export default function App({
             setNotifications(msg.payload);
           } else if (msg.type === 'auditLogs:updated') {
             if (canViewAuditLogs(user.role)) {
-              setAuditLogs(msg.payload);
+              setAuditLogs(filterClientAuditLogs(msg.payload));
             }
           } else if (msg.type === 'presence:updated') {
             setOnlineUsers(msg.payload);
@@ -1913,6 +1941,8 @@ export default function App({
       Object.values(undoTimersRef.current).forEach((timerId) => window.clearTimeout(timerId));
       undoTimersRef.current = {};
       setOnlineUsers([]);
+      deletedAuditLogIdsRef.current.clear();
+      auditLogsClearedAtRef.current = null;
       setNotifications([]);
       setAuditLogs([]);
       setToasts([]);
@@ -3897,7 +3927,7 @@ export default function App({
         showAlert(t('ข้อผิดพลาด', 'Error'), t('กรุณากำหนดรหัสผ่านสำหรับผู้ใช้ใหม่', 'Password is required for new users'), 'error');
         return;
       }
-      const nextRole = normalizeRoleName(data.role !== undefined ? data.role : existing?.role || 'Users');
+      const nextRole = normalizeRoleName(data.role !== undefined ? data.role : existing?.role || 'Sale');
       const nextStatus: UserStatus =
         String(data.status !== undefined ? data.status : existing?.status || 'Active').toLowerCase() === 'inactive'
           ? 'Inactive'
@@ -4537,18 +4567,20 @@ export default function App({
                   onRefresh={async () => {
                     if (!user) return;
                     const res = await fetchAuditLogsRequest(user.username);
-                    setAuditLogs(res.auditLogs || []);
+                    setAuditLogs(filterClientAuditLogs(res.auditLogs || []));
                   }}
                   onDeleteEntry={
                     user.role === 'Super Admin'
                       ? async (id: string) => {
                           if (!user) return;
+                          deletedAuditLogIdsRef.current.add(id);
+                          knownHashesRef.current = { ...knownHashesRef.current, auditLogs: undefined };
                           // Optimistic update
                           setAuditLogs((prev) => prev.filter((item) => item.id !== id));
                           try {
                             const res = await deleteSingleAuditLogRequest(user.username, id);
                             if (Array.isArray(res.auditLogs)) {
-                              setAuditLogs(res.auditLogs);
+                              setAuditLogs(filterClientAuditLogs(res.auditLogs));
                             }
                           } catch {
                             // Silently ignore or refresh
@@ -4560,11 +4592,19 @@ export default function App({
                     user.role === 'Super Admin'
                       ? async () => {
                           if (!user) return;
+                          let maxMs = Date.now();
+                          for (const item of auditLogs) {
+                            const parsed = item?.createdAt ? Date.parse(item.createdAt) : NaN;
+                            if (Number.isFinite(parsed) && parsed > maxMs) maxMs = parsed;
+                          }
+                          auditLogsClearedAtRef.current = new Date(maxMs).toISOString();
+                          deletedAuditLogIdsRef.current.clear();
+                          knownHashesRef.current = { ...knownHashesRef.current, auditLogs: undefined };
                           setAuditLogs([]);
                           try {
                             const res = await deleteAuditLogsRequest(user.username);
                             if (Array.isArray(res.auditLogs)) {
-                              setAuditLogs(res.auditLogs);
+                              setAuditLogs(filterClientAuditLogs(res.auditLogs));
                             }
                           } catch {
                             // Silently ignore or refresh

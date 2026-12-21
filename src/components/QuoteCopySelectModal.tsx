@@ -126,7 +126,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
   return createPortal(
     <div
       ref={dialogRef}
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 dark:bg-black/65 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
       role="dialog"
       aria-modal="true"
       aria-label={
@@ -138,15 +138,15 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-2xl max-h-full flex flex-col overflow-hidden shadow-2xl animate-modal-enter"
+        className="bg-white dark:bg-[#2C2C2E] border border-black/[0.07] dark:border-white/[0.08] rounded-2xl w-full max-w-2xl max-h-full flex flex-col overflow-hidden shadow-2xl animate-modal-enter"
       >
-        <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2">
+        <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-black/[0.07] dark:border-white/[0.08] flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <h3 className="text-sm sm:text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7] flex items-center gap-2">
               {isBackorder ? (
                 <PackagePlus className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               ) : (
-                <Copy className="w-4 h-4 text-[#16325C] dark:text-sky-400 shrink-0" />
+                <Copy className="w-4 h-4 text-[#0071E3] dark:text-[#0A84FF] shrink-0" />
               )}
               <span className="truncate">
                 {isBackorder
@@ -154,9 +154,9 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
                   : t('คัดลอกใบเสนอราคาใหม่', 'Duplicate Quotation')}
               </span>
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words">
+            <p className="text-xs text-[#86868B] dark:text-[#98989D] mt-0.5 break-words">
               {t('จากใบ', 'From')}{' '}
-              <span className="font-mono-nums font-semibold text-slate-700 dark:text-slate-200">
+              <span className="font-mono-nums font-semibold text-[#1D1D1F]/85 dark:text-[#F5F5F7]">
                 {record.quoteNumber}
               </span>{' '}
               · {record.customerName}
@@ -166,7 +166,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t('ปิดหน้าต่างเลือกรายการ', 'Close selection dialog')}
-            className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#86868B] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A]"
           >
             <X className="w-5 h-5" />
           </button>
@@ -177,7 +177,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
             <div className="min-w-0">
               <label
                 htmlFor="copy-bo-po"
-                className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                className="block text-[11px] font-semibold text-[#1D1D1F]/85 dark:text-[#D1D1D6] mb-1"
               >
                 {t('เลขที่ PO (ไม่บังคับ)', 'PO Number (optional)')}
               </label>
@@ -187,13 +187,13 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
                 value={poNumber}
                 onChange={(e) => setPoNumber(e.target.value)}
                 placeholder={t('เช่น PO-691201', 'e.g. PO-691201')}
-                className="w-full min-h-[38px] bg-white dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                className="w-full min-h-[38px] bg-white dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-3 py-1.5 text-sm text-[#1D1D1F] dark:text-[#F5F5F7]"
               />
             </div>
             <div className="min-w-0">
               <label
                 htmlFor="copy-bo-date"
-                className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
+                className="block text-[11px] font-semibold text-[#1D1D1F]/85 dark:text-[#D1D1D6] mb-1"
               >
                 {t('วันที่กำหนดส่ง', 'Delivery Date')}
               </label>
@@ -202,14 +202,14 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
                 type="date"
                 value={deliveryDate}
                 onChange={(e) => setDeliveryDate(e.target.value)}
-                className="w-full min-h-[38px] bg-white dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-900 dark:text-slate-100"
+                className="w-full min-h-[38px] bg-white dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-3 py-1.5 text-sm text-[#1D1D1F] dark:text-[#F5F5F7]"
               />
             </div>
           </div>
         )}
 
-        <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
-          <div className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
+        <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-[#F5F5F7] dark:bg-[#2C2C2E]/65 border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-2 text-xs">
+          <div className="font-semibold text-[#1D1D1F]/85 dark:text-[#F5F5F7] tabular-nums">
             {t(
               `เลือก ${selectedEntries.length} / ${items.length} รายการ`,
               `${selectedEntries.length} / ${items.length} selected`
@@ -220,7 +220,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
               type="button"
               onClick={() => toggleAll(true)}
               disabled={allSelected || items.length === 0}
-              className="px-2.5 py-1 rounded-lg font-medium bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40"
+              className="px-2.5 py-1 rounded-lg font-medium bg-white dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] text-[#1D1D1F]/85 dark:text-[#F5F5F7] hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A] disabled:opacity-40"
             >
               {t('เลือกทั้งหมด', 'Select All')}
             </button>
@@ -228,16 +228,16 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
               type="button"
               onClick={() => toggleAll(false)}
               disabled={selectedEntries.length === 0}
-              className="px-2.5 py-1 rounded-lg font-medium bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40"
+              className="px-2.5 py-1 rounded-lg font-medium bg-white dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] text-[#1D1D1F]/85 dark:text-[#F5F5F7] hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A] disabled:opacity-40"
             >
               {t('ยกเลิกทั้งหมด', 'Clear All')}
             </button>
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch divide-y divide-black/[0.05] dark:divide-white/[0.08]">
           {items.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-400">
+            <div className="py-10 text-center text-sm text-[#86868B]">
               {t('ไม่มีรายการสินค้าในใบเสนอราคานี้', 'No line items in this quotation')}
             </div>
           ) : (
@@ -255,7 +255,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
                   className={`px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 transition-colors ${
                     checked
                       ? 'bg-sky-50/40 dark:bg-sky-950/15'
-                      : 'bg-white dark:bg-[#111A29] opacity-65'
+                      : 'bg-white dark:bg-[#2C2C2E] opacity-65'
                   }`}
                 >
                   <label className="flex items-start gap-3 min-w-0 flex-1 cursor-pointer">
@@ -266,18 +266,18 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
                         setSelectedMap((prev) => ({ ...prev, [idx]: e.target.checked }))
                       }
                       aria-label={t(`เลือกรายการ ${item.name}`, `Select ${item.name}`)}
-                      className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#16325C] dark:text-sky-500 shrink-0"
+                      className="mt-0.5 w-4 h-4 rounded border-black/[0.10] text-[#0071E3] dark:text-sky-500 shrink-0"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        <span className="font-mono-nums text-xs font-bold text-[#16325C] dark:text-sky-400">
+                        <span className="font-mono-nums text-xs font-bold text-[#0071E3] dark:text-[#0A84FF]">
                           {item.code}
                         </span>
-                        <span className="text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 break-words">
+                        <span className="text-xs sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] break-words">
                           {item.name}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 flex flex-wrap items-center gap-x-2">
+                      <div className="text-[11px] text-[#86868B] dark:text-[#98989D] tabular-nums mt-0.5 flex flex-wrap items-center gap-x-2">
                         <span>
                           {t('ราคา', 'Price')} {formatPrice(item.customPrice)} ฿
                         </span>
@@ -296,7 +296,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
                             {t('เงินสด', 'Cash')} {item.cashPercent}
                           </span>
                         )}
-                        <span className="text-slate-400">
+                        <span className="text-[#86868B]">
                           ({t('เดิม', 'Orig')} {formatQty(item.qty)} {item.unit})
                         </span>
                       </div>
@@ -307,7 +307,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
                     <div className="flex items-center gap-1.5">
                       <label
                         htmlFor={`copy-qty-${idx}`}
-                        className="text-[11px] text-slate-500 dark:text-slate-400"
+                        className="text-[11px] text-[#86868B] dark:text-[#98989D]"
                       >
                         {t('จำนวน', 'Qty')}
                       </label>
@@ -321,13 +321,13 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
                         onChange={(e) =>
                           setQtyMap((prev) => ({ ...prev, [idx]: e.target.value }))
                         }
-                        className="w-20 min-h-[36px] text-center bg-white dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-bold tabular-nums text-slate-900 dark:text-slate-100 disabled:opacity-50"
+                        className="w-20 min-h-[36px] text-center bg-white dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-2 py-1 text-xs font-bold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] disabled:opacity-50"
                       />
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 min-w-[28px]">
+                      <span className="text-[11px] text-[#86868B] dark:text-[#98989D] min-w-[28px]">
                         {item.unit}
                       </span>
                     </div>
-                    <div className="text-right min-w-[78px] text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                    <div className="text-right min-w-[78px] text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
                       {formatPrice(lineCalc.lineTotal)} ฿
                     </div>
                   </div>
@@ -337,10 +337,10 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
           )}
         </div>
 
-        <div className="shrink-0 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+        <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#F5F5F7] dark:bg-[#1C1C1E]/65 border-t border-black/[0.07] dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="text-xs text-[#6E6E73] dark:text-[#D1D1D6] tabular-nums">
             {t('ยอดรวมก่อน VAT ของรายการที่เลือก:', 'Selected subtotal:')}{' '}
-            <strong className="text-sm text-slate-900 dark:text-slate-100">
+            <strong className="text-sm text-[#1D1D1F] dark:text-[#F5F5F7]">
               {formatPrice(estimatedTotal)} ฿
             </strong>
           </div>
@@ -348,7 +348,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+              className="min-h-[40px] px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#E5E5EA] dark:bg-[#3A3A3C] text-[#1D1D1F]/85 dark:text-[#F5F5F7]"
             >
               {t('ยกเลิก', 'Cancel')}
             </button>
@@ -359,7 +359,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
               className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold text-white disabled:opacity-45 whitespace-nowrap ${
                 isBackorder
                   ? 'bg-amber-600 hover:bg-amber-700'
-                  : 'bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500'
+                  : 'bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF]'
               }`}
             >
               <Check className="w-3.5 h-3.5 shrink-0" />

@@ -48,15 +48,15 @@ function makeRecord(overrides: Partial<BackorderRecord>): BackorderRecord {
   };
 }
 
-test('canAccessBackorders allows only Super Admin and Admin; canViewBackorderRecords also allows Users', () => {
+test('canAccessBackorders allows only Super Admin and Admin; canViewBackorderRecords also allows Sale', () => {
   assert.equal(canAccessBackorders('Super Admin'), true);
   assert.equal(canAccessBackorders('Admin'), true);
-  assert.equal(canAccessBackorders('Users'), false);
+  assert.equal(canAccessBackorders('Sale'), false);
   assert.equal(canAccessBackorders(undefined), false);
 
   assert.equal(canViewBackorderRecords('Super Admin'), true);
   assert.equal(canViewBackorderRecords('Admin'), true);
-  assert.equal(canViewBackorderRecords('Users'), true);
+  assert.equal(canViewBackorderRecords('Sale'), true);
   assert.equal(canViewBackorderRecords(undefined), false);
 });
 

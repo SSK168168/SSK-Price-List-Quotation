@@ -53,13 +53,24 @@ test('normalizePaymentTermValue & normalizeValidDaysValue map cash & credit days
   assert.equal(normalizeValidDaysValue(''), '30');
 });
 
-test('resolveSalesContactForUser and resolveSalesPhoneForUser return info for Users and Admin, empty for Super Admin', () => {
+test('normalizeRoleName maps legacy User/Users and Sale values to Sale', async () => {
+  const { normalizeRoleName } = await import('./quotationMath.ts');
+  assert.equal(normalizeRoleName('Users'), 'Sale');
+  assert.equal(normalizeRoleName('User'), 'Sale');
+  assert.equal(normalizeRoleName('Sale'), 'Sale');
+  assert.equal(normalizeRoleName('sale'), 'Sale');
+  assert.equal(normalizeRoleName(''), 'Sale');
+  assert.equal(normalizeRoleName('Admin'), 'Admin');
+  assert.equal(normalizeRoleName('super_admin'), 'Super Admin');
+});
+
+test('resolveSalesContactForUser and resolveSalesPhoneForUser return info for Sale and Admin, empty for Super Admin', () => {
   assert.equal(
-    resolveSalesContactForUser({ role: 'Users', name: 'พนักงานขาย ก', username: 'user1' }),
+    resolveSalesContactForUser({ role: 'Sale', name: 'พนักงานขาย ก', username: 'user1' }),
     'พนักงานขาย ก'
   );
   assert.equal(
-    resolveSalesContactForUser({ role: 'Users', name: '', username: 'user2' }),
+    resolveSalesContactForUser({ role: 'Sale', name: '', username: 'user2' }),
     'user2'
   );
   assert.equal(
@@ -73,7 +84,7 @@ test('resolveSalesContactForUser and resolveSalesPhoneForUser return info for Us
   assert.equal(resolveSalesContactForUser(null), '');
 
   assert.equal(
-    resolveSalesPhoneForUser({ role: 'Users', phone: '081-234-5678' }),
+    resolveSalesPhoneForUser({ role: 'Sale', phone: '081-234-5678' }),
     '081-234-5678'
   );
   assert.equal(
@@ -84,7 +95,7 @@ test('resolveSalesContactForUser and resolveSalesPhoneForUser return info for Us
     resolveSalesPhoneForUser({ role: 'Super Admin', phone: '080-000-0000' }),
     ''
   );
-  assert.equal(resolveSalesPhoneForUser({ role: 'Users', phone: '' }), '');
+  assert.equal(resolveSalesPhoneForUser({ role: 'Sale', phone: '' }), '');
   assert.equal(resolveSalesPhoneForUser(null), '');
 });
 

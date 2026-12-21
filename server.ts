@@ -288,7 +288,7 @@ async function startServer() {
       excludeUsername,
       backorderOnly: raw.category === 'backorder',
       getUserRole: (username) =>
-        store.getUserRole(username) || (isValidPushUsername(username) ? 'Users' : null),
+        store.getUserRole(username) || (isValidPushUsername(username) ? 'Sale' : null),
       getUnreadCount: (username) => computeUnreadCount(allNotifications, username),
     });
 
@@ -346,7 +346,7 @@ async function startServer() {
     void pushService.sendNotification(notification, {
       excludeUsername: matchedActorUser?.username || options?.excludeUsername || notification.actor,
       backorderOnly: options?.backorderOnly,
-      getUserRole: (username) => store.getUserRole(username) || (isValidPushUsername(username) ? 'Users' : null),
+      getUserRole: (username) => store.getUserRole(username) || (isValidPushUsername(username) ? 'Sale' : null),
       getUnreadCount: (username) => computeUnreadCount(allNotifications, username),
     });
   }
@@ -356,7 +356,7 @@ async function startServer() {
     const username = url.searchParams.get('username') || '';
     const storeUser = store.getSafeUserByUsername(username);
     const name = storeUser?.name || url.searchParams.get('name') || username || 'Guest';
-    const role: UserRole = storeUser?.role || 'Users';
+    const role: UserRole = storeUser?.role || 'Sale';
 
     const tracked: TrackedClient = {
       ws,
@@ -513,6 +513,13 @@ async function startServer() {
     const { id } = req.params;
     const auditLogs = store.deleteAuditLog(id);
     broadcast({ type: 'auditLogs:updated', payload: auditLogs });
+    gasMirror.enqueueMutation({
+      method: 'DELETE',
+      path: `/api/audit-logs/${encodeURIComponent(id)}`,
+      body: {},
+      username: actor.username,
+      label: `deleteAuditLog:${id}`,
+    });
     res.json({
       success: true,
       auditLogs,
@@ -531,6 +538,13 @@ async function startServer() {
     const targetId = typeof req.query.id === 'string' && req.query.id ? req.query.id : undefined;
     const auditLogs = targetId ? store.deleteAuditLog(targetId) : store.clearAuditLogs();
     broadcast({ type: 'auditLogs:updated', payload: auditLogs });
+    gasMirror.enqueueMutation({
+      method: 'DELETE',
+      path: targetId ? `/api/audit-logs/${encodeURIComponent(targetId)}` : '/api/audit-logs',
+      body: {},
+      username: actor.username,
+      label: targetId ? `deleteAuditLog:${targetId}` : 'clearAuditLogs',
+    });
     res.json({
       success: true,
       auditLogs,
@@ -1056,7 +1070,7 @@ async function startServer() {
     }
     if (isValidPushUsername(username)) {
       // Allow GAS-only sheet accounts with least-privilege role for push subscriptions/relays
-      return { username, role: 'Users', trustedStoreUser: false };
+      return { username, role: 'Sale', trustedStoreUser: false };
     }
     return null;
   };
@@ -1194,7 +1208,7 @@ async function startServer() {
       excludeUsername: actor.username,
       backorderOnly: category === 'backorder',
       getUserRole: (username) =>
-        store.getUserRole(username) || (isValidPushUsername(username) ? 'Users' : null),
+        store.getUserRole(username) || (isValidPushUsername(username) ? 'Sale' : null),
       getUnreadCount: (username) => computeUnreadCount(store.getSnapshot().notifications, username),
     });
 

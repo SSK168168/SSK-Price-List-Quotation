@@ -92,7 +92,7 @@ test('filterRecipientSubscriptions excludes actor and enforces backorder role ch
   ];
   const roleMap: Record<string, UserRole> = {
     admin1: 'Admin',
-    user1: 'Users',
+    user1: 'Sale',
     super1: 'Super Admin',
   };
 
@@ -135,7 +135,7 @@ test('upsertTrackedNotification and computeTrackedUnreadCount track exact per-us
 
   assert.equal(computeTrackedUnreadCount(state, 'admin', 'Super Admin'), 1);
   assert.equal(computeTrackedUnreadCount(state, 'staff1', 'Admin'), 1);
-  assert.equal(computeTrackedUnreadCount(state, 'user1', 'Users'), 2);
+  assert.equal(computeTrackedUnreadCount(state, 'user1', 'Sale'), 2);
 
   // Override synced from GAS client at 10:03 with 0 unread; n2 arrived after override at 10:05
   const syncedState: PushStateData = {
@@ -144,7 +144,7 @@ test('upsertTrackedNotification and computeTrackedUnreadCount track exact per-us
       user1: { count: 0, syncedAt: '2026-12-18T10:03:00.000Z' },
     },
   };
-  assert.equal(computeTrackedUnreadCount(syncedState, 'user1', 'Users'), 1);
+  assert.equal(computeTrackedUnreadCount(syncedState, 'user1', 'Sale'), 1);
 });
 
 test('buildPushPayload preserves exact unread badge count including 0 and sets per-notification tag', () => {
@@ -192,7 +192,7 @@ test('PushNotificationService suppresses duplicate dispatches and tracks active 
     {
       excludeUsername: 'admin1',
       record: false,
-      getUserRole: () => 'Users',
+      getUserRole: () => 'Sale',
     }
   );
   assert.equal(res1.recipients, 0);

@@ -127,6 +127,16 @@ test('shouldHandleGlobalSearchShortcut matches plain f/F outside text inputs onl
 
     assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', target: body }), true);
     assert.equal(shouldHandleGlobalSearchShortcut({ key: 'F', target: body }), true);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'ด', target: body }), true);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'ด', code: 'KeyF', target: body }), true);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'Unidentified', code: 'KeyF', target: body }), true);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'ด', ctrlKey: true, target: body }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'ด', metaKey: true, target: body }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'ด', altKey: true, target: body }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'ด', isComposing: true, target: body }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'ด', target: input }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'ด', target: textarea }), false);
+    assert.equal(shouldHandleGlobalSearchShortcut({ key: 'ด', target: select }), false);
     assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', ctrlKey: true, target: body }), false);
     assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', metaKey: true, target: body }), false);
     assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', altKey: true, target: body }), false);

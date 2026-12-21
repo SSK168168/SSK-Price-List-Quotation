@@ -235,8 +235,8 @@ export const PullToRefreshContainer: React.FC<PullToRefreshContainerProps> = ({
         <div
           className={`flex items-center gap-2 px-3.5 py-2 rounded-full shadow-lg border text-xs font-semibold whitespace-nowrap ${
             phase === 'ready' || phase === 'refreshing'
-              ? 'bg-[#16325C] dark:bg-sky-600 text-white border-[#1E4278] dark:border-sky-500'
-              : 'bg-white dark:bg-[#111A29] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+              ? 'bg-[#0071E3] dark:bg-[#0A84FF] text-white border-[#0077ED] dark:border-sky-500'
+              : 'bg-white dark:bg-[#2C2C2E] text-[#1D1D1F]/85 dark:text-[#F5F5F7] border-black/[0.07] dark:border-white/[0.10]'
           }`}
         >
           {activeSpin ? (

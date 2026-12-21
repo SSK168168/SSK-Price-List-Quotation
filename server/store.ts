@@ -267,7 +267,7 @@ function createSeedDatabase(): DatabaseState {
       id: 'user-3',
       username: 'user1',
       password: '123',
-      role: 'Users',
+      role: 'Sale',
       name: 'ผู้ใช้งานทั่วไป',
       status: 'Active',
       updatedAt: now,
@@ -297,6 +297,7 @@ function createSeedDatabase(): DatabaseState {
     users,
     notifications,
     auditLogs: [],
+    deletedAuditLogIds: [],
     sheetsConfig: null,
   };
 }
@@ -373,6 +374,48 @@ export class DataStore {
         upgradedNewCsv = true;
       }
 
+      let migratedUserRoles = false;
+      const loadedUsers =
+        Array.isArray(parsed.users) && parsed.users.length > 0
+          ? parsed.users.map((u) => {
+              const nextRole = normalizeRoleName(u.role);
+              if (nextRole !== u.role) {
+                migratedUserRoles = true;
+                return { ...u, role: nextRole };
+              }
+              return u;
+            })
+          : seed.users;
+      const loadedDeletedAuditLogIds = Array.isArray(parsed.deletedAuditLogIds)
+        ? Array.from(
+            new Set(
+              parsed.deletedAuditLogIds
+                .map((id) => String(id || '').trim())
+                .filter(Boolean)
+            )
+          ).slice(-500)
+        : [];
+      const loadedAuditLogsClearedAt =
+        typeof parsed.auditLogsClearedAt === 'string' && parsed.auditLogsClearedAt.trim()
+          ? parsed.auditLogsClearedAt.trim()
+          : undefined;
+      const deletedAuditSet = new Set(loadedDeletedAuditLogIds);
+      const rawAuditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
+      const filteredAuditLogs = rawAuditLogs
+        .filter((item) => {
+          if (!item || !item.id) return false;
+          if (deletedAuditSet.has(item.id)) return false;
+          if (
+            loadedAuditLogsClearedAt &&
+            item.createdAt &&
+            String(item.createdAt) <= loadedAuditLogsClearedAt
+          ) {
+            return false;
+          }
+          return true;
+        })
+        .slice(0, MAX_AUDIT_LOG_ENTRIES);
+
       const loaded: DatabaseState = {
         schemaVersion: 4,
         products,
@@ -380,20 +423,22 @@ export class DataStore {
         quotations: Array.isArray(parsed.quotations) ? parsed.quotations : seed.quotations,
         backorders: Array.isArray(parsed.backorders) ? parsed.backorders : [],
         categoryRules: Array.isArray(parsed.categoryRules) ? parsed.categoryRules : [],
-        users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : seed.users,
+        users: loadedUsers,
         notifications: Array.isArray(parsed.notifications)
           ? parsed.notifications
           : seed.notifications,
-        auditLogs: Array.isArray(parsed.auditLogs)
-          ? parsed.auditLogs.slice(0, MAX_AUDIT_LOG_ENTRIES)
-          : [],
+        auditLogs: filteredAuditLogs,
+        deletedAuditLogIds: loadedDeletedAuditLogIds,
+        auditLogsClearedAt: loadedAuditLogsClearedAt,
         sheetsConfig: parsed.sheetsConfig ?? null,
       };
       if (
         (isLegacySeedOnly && seed.products.length > 8) ||
         loadedVersion < 4 ||
         migratedCashNet ||
-        upgradedNewCsv
+        upgradedNewCsv ||
+        migratedUserRoles ||
+        filteredAuditLogs.length !== rawAuditLogs.length
       ) {
         fs.writeFileSync(this.dbPath, JSON.stringify(loaded), 'utf8');
       }
@@ -660,10 +705,17 @@ export class DataStore {
       notificationsUpdated = true;
     }
     if (Array.isArray(params.auditLogs) && params.auditLogs.length > 0) {
-      const merged = mergeAuditLogs(this.state.auditLogs, params.auditLogs, MAX_AUDIT_LOG_ENTRIES);
-      if (JSON.stringify(merged) !== JSON.stringify(this.state.auditLogs || [])) {
-        this.state.auditLogs = merged;
-        auditLogsUpdated = true;
+      const filteredIncoming = this.filterAuditLogsByTombstones(params.auditLogs);
+      if (filteredIncoming.length > 0) {
+        const merged = mergeAuditLogs(
+          this.filterAuditLogsByTombstones(this.state.auditLogs || []),
+          filteredIncoming,
+          MAX_AUDIT_LOG_ENTRIES
+        );
+        if (JSON.stringify(merged) !== JSON.stringify(this.state.auditLogs || [])) {
+          this.state.auditLogs = merged;
+          auditLogsUpdated = true;
+        }
       }
     }
     if (params.sheetsConfig !== undefined) {
@@ -720,8 +772,22 @@ export class DataStore {
     };
   }
 
+  private filterAuditLogsByTombstones(list: readonly AuditLogEntry[]): AuditLogEntry[] {
+    const deletedSet = new Set(this.state.deletedAuditLogIds || []);
+    const clearedAt = this.state.auditLogsClearedAt;
+    return list.filter((item) => {
+      if (!item || !item.id) return false;
+      if (deletedSet.has(item.id)) return false;
+      if (clearedAt && item.createdAt && String(item.createdAt) <= clearedAt) return false;
+      return true;
+    });
+  }
+
   public addAuditLog(entry: AuditLogEntry | null | undefined): AuditLogEntry | null {
     if (!entry || !entry.id) return null;
+    if ((this.state.deletedAuditLogIds || []).includes(entry.id)) {
+      return null;
+    }
     const current = this.state.auditLogs || [];
     if (current.some((item) => item.id === entry.id)) {
       return null;
@@ -736,7 +802,16 @@ export class DataStore {
   }
 
   public clearAuditLogs(): AuditLogEntry[] {
+    let maxMs = Date.now();
+    for (const item of this.state.auditLogs || []) {
+      const parsed = item?.createdAt ? Date.parse(item.createdAt) : NaN;
+      if (Number.isFinite(parsed) && parsed > maxMs) {
+        maxMs = parsed;
+      }
+    }
     this.state.auditLogs = [];
+    this.state.auditLogsClearedAt = new Date(maxMs).toISOString();
+    this.state.deletedAuditLogIds = [];
     this.persist();
     return [];
   }
@@ -745,6 +820,10 @@ export class DataStore {
     const cleanId = String(id || '').trim();
     if (!cleanId) return this.getAuditLogs();
     this.state.auditLogs = (this.state.auditLogs || []).filter((item) => item.id !== cleanId);
+    const existingDeleted = this.state.deletedAuditLogIds || [];
+    if (!existingDeleted.includes(cleanId)) {
+      this.state.deletedAuditLogIds = [...existingDeleted, cleanId].slice(-500);
+    }
     this.persist();
     return [...this.state.auditLogs];
   }

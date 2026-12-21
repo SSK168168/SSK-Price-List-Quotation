@@ -119,12 +119,12 @@ export function normalizeCashPercentColumn(val: unknown): string {
 }
 
 export function normalizeRoleName(roleVal: unknown): UserRole {
-  const r = String(roleVal || 'Users').trim().toLowerCase();
+  const r = String(roleVal || 'Sale').trim().toLowerCase();
   if (r === 'super admin' || r === 'superadmin' || r === 'super_admin' || r === 'super-admin') {
     return 'Super Admin';
   }
   if (r === 'admin' || r === 'แอดมิน' || r === 'ผู้ดูแลระบบ') return 'Admin';
-  return 'Users';
+  return 'Sale';
 }
 
 export function resolveSalesContactForUser(

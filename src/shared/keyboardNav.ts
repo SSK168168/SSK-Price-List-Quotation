@@ -72,11 +72,12 @@ export function isInteractiveTextElement(el: EventTarget | null): boolean {
 }
 
 /**
- * Returns true when a keydown event should trigger the PC quick-search shortcut ("F" / "f"):
+ * Returns true when a keydown event should trigger the PC quick-search shortcut ("F" / "f" / Thai "ด"):
  * ignores modifiers (Ctrl/Cmd/Alt), IME composition, and typing inside form fields.
  */
 export function shouldHandleGlobalSearchShortcut(e: {
   key?: string;
+  code?: string;
   ctrlKey?: boolean;
   metaKey?: boolean;
   altKey?: boolean;
@@ -87,7 +88,9 @@ export function shouldHandleGlobalSearchShortcut(e: {
 }): boolean {
   if (isImeComposingEvent(e)) return false;
   if (e.ctrlKey || e.metaKey || e.altKey) return false;
-  if (e.key !== 'f' && e.key !== 'F') return false;
+  const isSearchKey =
+    e.key === 'f' || e.key === 'F' || e.key === 'ด' || e.code === 'KeyF';
+  if (!isSearchKey) return false;
   if (isInteractiveTextElement(e.target ?? null)) return false;
   return true;
 }

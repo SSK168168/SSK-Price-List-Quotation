@@ -6,7 +6,7 @@ import type { Product } from './types.ts';
 test('canUseSmartPriceSearch restricts smart customer price memory to Super Admin and Admin', () => {
   assert.equal(canUseSmartPriceSearch('Super Admin'), true);
   assert.equal(canUseSmartPriceSearch('Admin'), true);
-  assert.equal(canUseSmartPriceSearch('Users'), false);
+  assert.equal(canUseSmartPriceSearch('Sale'), false);
   assert.equal(canUseSmartPriceSearch(undefined), false);
 });
 

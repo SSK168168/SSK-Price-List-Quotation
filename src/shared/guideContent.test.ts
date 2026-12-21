@@ -7,7 +7,7 @@ import {
 } from './guideContent.ts';
 
 test('getVisibleGuideChapters filters chapters and steps strictly by role', () => {
-  const userChapters = getVisibleGuideChapters('Users');
+  const userChapters = getVisibleGuideChapters('Sale');
   const adminChapters = getVisibleGuideChapters('Admin');
   const superAdminChapters = getVisibleGuideChapters('Super Admin');
 

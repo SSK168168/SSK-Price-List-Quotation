@@ -12,7 +12,7 @@ export const LanguageToggle: React.FC<LanguageToggleProps> = ({ compact = false 
     <div
       role="group"
       aria-label={lang === 'en' ? 'Language selector' : 'ตัวเลือกภาษา'}
-      className={`inline-flex items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/60 p-0.5 shrink-0 ${
+      className={`inline-flex items-center rounded-full bg-black/[0.07] dark:bg-white/[0.10] border border-black/[0.10] dark:border-white/[0.10] p-0.5 shrink-0 ${
         compact ? 'min-h-[36px]' : 'min-h-[38px]'
       }`}
     >
@@ -21,31 +21,27 @@ export const LanguageToggle: React.FC<LanguageToggleProps> = ({ compact = false 
         onClick={() => setLang('th')}
         aria-pressed={lang === 'th'}
         aria-label="ภาษาไทย (Thai)"
-        className={`rounded-md font-bold tracking-wider transition-colors leading-none ${
-          compact ? 'px-2 py-1.5 text-[11px]' : 'px-2.5 py-1.5 text-[11px]'
+        className={`rounded-full font-semibold tracking-wide transition-all leading-none ${
+          compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-1.5 text-[11px]'
         } ${
           lang === 'th'
-            ? 'bg-[#16325C] text-white dark:bg-sky-600'
-            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            ? 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:bg-[#636366] dark:text-[#F5F5F7]'
+            : 'text-[#6E6E73] dark:text-[#98989D] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
         }`}
       >
         TH
       </button>
-      <span
-        className="w-px h-3.5 bg-slate-200 dark:bg-slate-700 mx-0.5"
-        aria-hidden="true"
-      />
       <button
         type="button"
         onClick={() => setLang('en')}
         aria-pressed={lang === 'en'}
         aria-label="English"
-        className={`rounded-md font-bold tracking-wider transition-colors leading-none ${
-          compact ? 'px-2 py-1.5 text-[11px]' : 'px-2.5 py-1.5 text-[11px]'
+        className={`rounded-full font-semibold tracking-wide transition-all leading-none ${
+          compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-1.5 text-[11px]'
         } ${
           lang === 'en'
-            ? 'bg-[#16325C] text-white dark:bg-sky-600'
-            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            ? 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:bg-[#636366] dark:text-[#F5F5F7]'
+            : 'text-[#6E6E73] dark:text-[#98989D] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
         }`}
       >
         EN

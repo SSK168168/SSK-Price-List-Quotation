@@ -75,22 +75,22 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
 
   const iconMap = {
     info: (
-      <div className="w-12 h-12 rounded-full bg-slate-100 dark:bg-slate-800 text-[#16325C] dark:text-sky-400 flex items-center justify-center mx-auto">
+      <div className="w-12 h-12 rounded-full bg-[#0071E3]/[0.10] dark:bg-[#0A84FF]/[0.18] text-[#0071E3] dark:text-[#0A84FF] flex items-center justify-center mx-auto">
         <Info className="w-6 h-6" />
       </div>
     ),
     success: (
-      <div className="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+      <div className="w-12 h-12 rounded-full bg-[#34C759]/[0.12] dark:bg-[#30D158]/[0.18] text-[#34C759] dark:text-[#30D158] flex items-center justify-center mx-auto">
         <CheckCircle2 className="w-6 h-6" />
       </div>
     ),
     error: (
-      <div className="w-12 h-12 rounded-full bg-rose-100 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+      <div className="w-12 h-12 rounded-full bg-[#FF3B30]/[0.12] dark:bg-[#FF453A]/[0.18] text-[#FF3B30] dark:text-[#FF453A] flex items-center justify-center mx-auto">
         <XCircle className="w-6 h-6" />
       </div>
     ),
     warning: (
-      <div className="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+      <div className="w-12 h-12 rounded-full bg-[#FF9500]/[0.12] dark:bg-[#FF9F0A]/[0.18] text-[#FF9500] dark:text-[#FF9F0A] flex items-center justify-center mx-auto">
         <AlertTriangle className="w-6 h-6" />
       </div>
     ),
@@ -98,22 +98,22 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="dialog-title"
     >
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-sm max-h-full overflow-y-auto overflow-x-hidden scroll-touch shadow-2xl p-5 sm:p-6 text-center space-y-4 animate-modal-enter">
+      <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.10] rounded-[20px] w-full max-w-sm max-h-full overflow-y-auto overflow-x-hidden scroll-touch shadow-2xl p-6 text-center space-y-4 animate-modal-enter">
         {iconMap[dialog.variant]}
         <div className="space-y-1.5 min-w-0">
           <h3
             id="dialog-title"
-            className="text-base font-bold text-slate-900 dark:text-slate-100 break-words"
+            className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] break-words"
           >
             {dialog.title}
           </h3>
           {dialog.message && (
-            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed break-words">
+            <p className="text-sm text-[#86868B] dark:text-[#98989D] leading-relaxed break-words">
               {dialog.message}
             </p>
           )}
@@ -124,7 +124,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
               ref={cancelBtnRef}
               type="button"
               onClick={onClose}
-              className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors focus:outline-none focus:ring-2 focus:ring-slate-400"
+              className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors focus:outline-none focus:ring-2 focus:ring-[#0071E3]/40"
             >
               {t('ยกเลิก', 'Cancel')}
             </button>
@@ -137,10 +137,10 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
               onClose();
               if (dialog.mode === 'confirm' && cb) cb();
             }}
-            className={`min-h-[42px] px-5 py-2 rounded-lg text-xs font-semibold text-white transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1 ${
+            className={`min-h-[42px] px-5 py-2 rounded-xl text-xs font-semibold text-white transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1 ${
               dialog.mode === 'confirm'
-                ? 'bg-rose-600 hover:bg-rose-700 focus:ring-rose-500'
-                : 'bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 focus:ring-sky-400'
+                ? 'bg-[#FF3B30] hover:bg-[#E0342B] dark:bg-[#FF453A] dark:hover:bg-[#FF6961] focus:ring-[#FF3B30]/50'
+                : 'bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] focus:ring-[#0071E3]/50'
             }`}
           >
             {dialog.mode === 'confirm' ? t('ยืนยัน', 'Confirm') : t('ตกลง', 'OK')}

@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { LoginView } from './components/LoginView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PageLoadingSkeleton } from './components/PageLoadingSkeleton';
+import { normalizeRoleName } from './shared/quotationMath';
 import type { UserAccount } from './shared/types';
 
 let appModulePromise: Promise<typeof import('./App')> | null = null;
@@ -28,7 +29,17 @@ function readStoredDarkMode(): boolean {
 function readStoredUser(): UserAccount | null {
   try {
     const saved = localStorage.getItem('sskUser');
-    return saved ? (JSON.parse(saved) as UserAccount) : null;
+    if (!saved) return null;
+    const parsed = JSON.parse(saved) as UserAccount;
+    const normalized: UserAccount = { ...parsed, role: normalizeRoleName(parsed.role) };
+    if (normalized.role !== parsed.role) {
+      try {
+        localStorage.setItem('sskUser', JSON.stringify(normalized));
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return normalized;
   } catch {
     return null;
   }
@@ -77,13 +88,17 @@ export function AppEntry() {
   }, [user]);
 
   const handleLoginSuccess = useCallback((loggedInUser: UserAccount) => {
+    const normalizedUser: UserAccount = {
+      ...loggedInUser,
+      role: normalizeRoleName(loggedInUser.role),
+    };
     try {
-      localStorage.setItem('sskUser', JSON.stringify(loggedInUser));
+      localStorage.setItem('sskUser', JSON.stringify(normalizedUser));
     } catch {
       // ignore
     }
     void loadWorkspaceAppModule();
-    setUser(loggedInUser);
+    setUser(normalizedUser);
   }, []);
 
   const handleSessionCleared = useCallback(() => {
@@ -106,7 +121,7 @@ export function AppEntry() {
   return (
     <Suspense
       fallback={
-        <div className="h-dvh w-full bg-[#F4F6F9] dark:bg-[#0B111B] p-4 sm:p-6 overflow-hidden">
+        <div className="h-dvh w-full bg-[#F5F5F7] dark:bg-[#1C1C1E] p-4 sm:p-6 overflow-hidden">
           <PageLoadingSkeleton activePage="home" />
         </div>
       }

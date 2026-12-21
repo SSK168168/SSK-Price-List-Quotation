@@ -35,7 +35,7 @@ test('buildCachedSnapshot never stores users/passwords and keeps notification ca
 test('parseCachedSnapshot and normalizeCachedSnapshotObject reject mismatched username and preserve valid data', () => {
   const snap = buildCachedSnapshot({
     username: 'alice',
-    role: 'Users',
+    role: 'Sale',
     products: [],
     customers: [],
     quotations: [],
@@ -44,9 +44,9 @@ test('parseCachedSnapshot and normalizeCachedSnapshotObject reject mismatched us
   });
   const encoded = JSON.stringify(snap);
 
-  assert.equal(parseCachedSnapshot(encoded, 'bob', 'Users'), null);
-  assert.equal(parseCachedSnapshot('{bad-json', 'alice', 'Users'), null);
-  assert.notEqual(parseCachedSnapshot(encoded, 'alice', 'Users'), null);
-  assert.equal(normalizeCachedSnapshotObject(snap, 'alice', 'Users')?.username, 'alice');
-  assert.equal(normalizeCachedSnapshotObject(snap, 'bob', 'Users'), null);
+  assert.equal(parseCachedSnapshot(encoded, 'bob', 'Sale'), null);
+  assert.equal(parseCachedSnapshot('{bad-json', 'alice', 'Sale'), null);
+  assert.notEqual(parseCachedSnapshot(encoded, 'alice', 'Sale'), null);
+  assert.equal(normalizeCachedSnapshotObject(snap, 'alice', 'Sale')?.username, 'alice');
+  assert.equal(normalizeCachedSnapshotObject(snap, 'bob', 'Sale'), null);
 });

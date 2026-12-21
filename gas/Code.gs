@@ -89,6 +89,7 @@ var PROP_SPREADSHEET_ID = 'SPREADSHEET_ID';
 var PROP_SHEETS_CONFIG = 'GAS_SHEETS_CONFIG';
 var PROP_NOTIFICATIONS = 'GAS_NOTIFICATIONS';
 var PROP_AUDIT_LOGS = 'GAS_AUDIT_LOGS';
+var PROP_AUDIT_LOGS_META = 'GAS_AUDIT_LOGS_META';
 var PROP_FAVICON_URL = 'SSK_FAVICON_URL';
 var PROP_FAVICON_FILE_ID = 'SSK_FAVICON_FILE_ID';
 var DEFAULT_SUPABASE_URL = 'https://trbocucwmaxlrgqzcslf.supabase.co';
@@ -823,7 +824,7 @@ function gasApiDispatch(request) {
       return {
         success: true,
         status: 200,
-        auditLogs: saveAuditLogs_([])
+        auditLogs: clearAuditLogsGas_()
       };
     }
 
@@ -920,7 +921,7 @@ function gasApiDispatch(request) {
         'ลูกค้า ' + pulledCustomers.length + ' รายการ',
         'ใบเสนอราคา ' + pulledQuotations.length + ' ใบ'
       ];
-      if (actor.role === 'Super Admin' || actor.role === 'Admin' || actor.role === 'Users') {
+      if (actor.role === 'Super Admin' || actor.role === 'Admin' || actor.role === 'Sale') {
         var pulledBackorders = readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders);
         summaryParts.push('รายการค้างส่ง ' + pulledBackorders.length + ' รายการ');
       }
@@ -940,7 +941,7 @@ function gasApiDispatch(request) {
       };
     }
     if (method === 'POST' && path === '/api/sheets/push') {
-      if (actor.role !== 'Super Admin' && actor.role !== 'Admin' && actor.role !== 'Users') {
+      if (actor.role !== 'Super Admin' && actor.role !== 'Admin' && actor.role !== 'Sale') {
         return errRes_(403, 'ไม่มีสิทธิ์อัปเดตข้อมูล');
       }
       var targets = Array.isArray(body.targets) ? body.targets : ['products', 'customers', 'quotations'];
@@ -1318,7 +1319,7 @@ function seedUsersIfEmpty_(ss, usersTabName) {
       var seed = [
         ['admin', '1234', 'Super Admin', 'ผู้ดูแลระบบสูงสุด', 'Active', ''],
         ['staff1', '123', 'Admin', 'พนักงานขาย 1', 'Active', ''],
-        ['user1', '123', 'Users', 'ผู้ใช้งานทั่วไป', 'Active', '']
+        ['user1', '123', 'Sale', 'ผู้ใช้งานทั่วไป', 'Active', '']
       ];
       target.getRange(2, 1, seed.length, USER_HEADERS.length).setValues(seed);
     }
@@ -1344,7 +1345,7 @@ function normalizeRoleName_(raw) {
     return 'Super Admin';
   }
   if (lower === 'admin' || lower === 'แอดมิน' || lower === 'ผู้ดูแลระบบ') return 'Admin';
-  return 'Users';
+  return 'Sale';
 }
 
 function normalizePaymentTerm_(raw) {
@@ -2785,7 +2786,7 @@ function pruneAndFormatPresence_(map, nowMs) {
       byUsername[uKey] = {
         username: entry.username,
         name: entry.name || entry.username,
-        role: entry.role || 'Users',
+        role: normalizeRoleName_(entry.role || 'Sale'),
         connectedAt: entry.connectedAt || new Date(lastSeen).toISOString()
       };
       out.push(byUsername[uKey]);
@@ -2804,7 +2805,7 @@ function touchPresence_(actor, clientId) {
   map[sessionKey] = {
     username: actor.username,
     name: actor.name || actor.username,
-    role: actor.role || 'Users',
+    role: normalizeRoleName_(actor.role || 'Sale'),
     connectedAt: (prev && prev.connectedAt) || nowIso,
     lastSeenMs: nowMs
   };
@@ -3034,6 +3035,60 @@ function canViewAuditLogsGas_(role) {
   return role === 'Super Admin';
 }
 
+function getAuditLogsMeta_() {
+  if (REQ_MEMO_ && REQ_MEMO_.auditLogsMeta) return REQ_MEMO_.auditLogsMeta;
+  var rawProps = preloadScriptProps_();
+  var raw =
+    rawProps && rawProps[PROP_AUDIT_LOGS_META] !== undefined
+      ? rawProps[PROP_AUDIT_LOGS_META]
+      : PropertiesService.getScriptProperties().getProperty(PROP_AUDIT_LOGS_META);
+  var meta = { clearedAt: '', deletedIds: [] };
+  if (raw) {
+    try {
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        meta.clearedAt = typeof parsed.clearedAt === 'string' ? parsed.clearedAt : '';
+        meta.deletedIds = Array.isArray(parsed.deletedIds) ? parsed.deletedIds.slice(-60) : [];
+      }
+    } catch (e) {
+      meta = { clearedAt: '', deletedIds: [] };
+    }
+  }
+  if (REQ_MEMO_) REQ_MEMO_.auditLogsMeta = meta;
+  return meta;
+}
+
+function saveAuditLogsMeta_(meta) {
+  var safe = {
+    clearedAt: meta && typeof meta.clearedAt === 'string' ? meta.clearedAt : '',
+    deletedIds: meta && Array.isArray(meta.deletedIds) ? meta.deletedIds.slice(-60) : []
+  };
+  try {
+    PropertiesService.getScriptProperties().setProperty(PROP_AUDIT_LOGS_META, JSON.stringify(safe));
+  } catch (e) {
+    // ignore quota error
+  }
+  if (REQ_MEMO_) REQ_MEMO_.auditLogsMeta = safe;
+  return safe;
+}
+
+function filterAuditLogsByMeta_(list, meta) {
+  var safeList = Array.isArray(list) ? list : [];
+  var clearedAt = meta && meta.clearedAt ? meta.clearedAt : '';
+  var deletedMap = {};
+  if (meta && Array.isArray(meta.deletedIds)) {
+    for (var i = 0; i < meta.deletedIds.length; i++) {
+      if (meta.deletedIds[i]) deletedMap[meta.deletedIds[i]] = true;
+    }
+  }
+  return safeList.filter(function(item) {
+    if (!item || !item.id) return false;
+    if (deletedMap[item.id]) return false;
+    if (clearedAt && item.createdAt && String(item.createdAt) <= clearedAt) return false;
+    return true;
+  });
+}
+
 function getAuditLogs_() {
   if (REQ_MEMO_ && REQ_MEMO_.auditLogs) return REQ_MEMO_.auditLogs;
   var rawProps = preloadScriptProps_();
@@ -3050,6 +3105,7 @@ function getAuditLogs_() {
       parsedList = [];
     }
   }
+  parsedList = filterAuditLogsByMeta_(parsedList, getAuditLogsMeta_());
   if (REQ_MEMO_) REQ_MEMO_.auditLogs = parsedList;
   return parsedList;
 }
@@ -3078,6 +3134,10 @@ function saveAuditLogs_(list) {
 
 function appendAuditLog_(entry) {
   if (!entry || !entry.id) return getAuditLogs_();
+  var meta = getAuditLogsMeta_();
+  if (meta.deletedIds && meta.deletedIds.indexOf(entry.id) !== -1) {
+    return getAuditLogs_();
+  }
   var list = getAuditLogs_().slice();
   list.unshift(entry);
   return saveAuditLogs_(list);
@@ -3085,6 +3145,12 @@ function appendAuditLog_(entry) {
 
 function deleteAuditLogGas_(id) {
   if (!id) return getAuditLogs_();
+  var meta = getAuditLogsMeta_();
+  var nextDeleted = (meta.deletedIds || []).slice();
+  if (nextDeleted.indexOf(id) === -1) {
+    nextDeleted.push(id);
+  }
+  saveAuditLogsMeta_({ clearedAt: meta.clearedAt || '', deletedIds: nextDeleted });
   var list = getAuditLogs_().slice();
   var filtered = list.filter(function(item) {
     return item && item.id !== id;
@@ -3092,9 +3158,23 @@ function deleteAuditLogGas_(id) {
   return saveAuditLogs_(filtered);
 }
 
+function clearAuditLogsGas_() {
+  var list = getAuditLogs_();
+  var maxMs = new Date().getTime();
+  for (var i = 0; i < list.length; i++) {
+    var created = list[i] && list[i].createdAt ? new Date(list[i].createdAt).getTime() : NaN;
+    if (!isNaN(created) && created > maxMs) maxMs = created;
+  }
+  saveAuditLogsMeta_({ clearedAt: new Date(maxMs).toISOString(), deletedIds: [] });
+  return saveAuditLogs_([]);
+}
+
 function computeAuditLogsHash_(list) {
   var safe = Array.isArray(list) ? list : [];
-  return safe.length + ':' + (safe[0] && safe[0].id ? safe[0].id : '');
+  var meta = getAuditLogsMeta_();
+  var firstId = safe[0] && safe[0].id ? safe[0].id : '';
+  var lastId = safe.length > 0 && safe[safe.length - 1] && safe[safe.length - 1].id ? safe[safe.length - 1].id : '';
+  return safe.length + ':' + firstId + ':' + lastId + ':' + (meta.clearedAt || '');
 }
 
 function sanitizeAuditItemsGas_(items) {
@@ -3184,7 +3264,7 @@ function buildPaymentTermAuditGas_(targetType, targetId, targetLabel, beforeTerm
     summary: 'เปลี่ยนเงื่อนไขชำระ ' + bLabel + ' → ' + aLabel + extra,
     actorUsername: actor.username,
     actorName: actor.name || actor.username,
-    actorRole: actor.role || 'Users',
+    actorRole: normalizeRoleName_(actor.role || 'Sale'),
     before: {
       paymentTerm: bNorm,
       paymentTermLabel: bLabel,
@@ -3395,7 +3475,7 @@ function handleSync_(ss, mapping, actor, clientId, knownHashes) {
     payload.notifications = notifications;
   }
 
-  if (actor.role === 'Super Admin' || actor.role === 'Admin' || actor.role === 'Users') {
+  if (actor.role === 'Super Admin' || actor.role === 'Admin' || actor.role === 'Sale') {
     var backRes = readBackordersWithMeta_(ss, mapping.backorders || DEFAULT_MAPPING.backorders);
     hashes.backorders = backRes.hash;
     if (kh && kh.backorders === backRes.hash) {
@@ -4328,7 +4408,7 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
 
 function handleDeleteQuotation_(ss, mapping, actor, clientId, quoteNumber) {
   if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
-    return errRes_(403, 'สิทธิ์ Users ไม่สามารถลบประวัติใบเสนอราคาได้');
+    return errRes_(403, 'สิทธิ์ Sale ไม่สามารถลบประวัติใบเสนอราคาได้');
   }
   var lock = acquireWriteLock_();
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
@@ -4685,7 +4765,7 @@ function handleSaveUser_(ss, mapping, actor, clientId, body) {
     }
 
     var base = idx !== -1 ? users[idx] : null;
-    var nextRole = normalizeRoleName_(body.role !== undefined ? body.role : (base ? base.role : 'Users'));
+    var nextRole = normalizeRoleName_(body.role !== undefined ? body.role : (base ? base.role : 'Sale'));
     var nextStatus =
       String(body.status !== undefined ? body.status : (base ? base.status : 'Active')).toLowerCase() === 'inactive'
         ? 'Inactive'

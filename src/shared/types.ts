@@ -1,4 +1,4 @@
-export type UserRole = 'Super Admin' | 'Admin' | 'Users';
+export type UserRole = 'Super Admin' | 'Admin' | 'Sale';
 export type UserStatus = 'Active' | 'Inactive';
 export type CategoryCode = 'HARDWARE' | 'CONSTRUCTION' | 'TOOLS' | (string & {});
 export type QuotationStatusMode = 'normal' | 'free' | 'dash';
@@ -226,6 +226,8 @@ export interface DatabaseState {
   users: UserAccount[];
   notifications: RealtimeNotification[];
   auditLogs?: AuditLogEntry[];
+  deletedAuditLogIds?: string[];
+  auditLogsClearedAt?: string;
   sheetsConfig?: SheetsSyncConfig | null;
 }
 

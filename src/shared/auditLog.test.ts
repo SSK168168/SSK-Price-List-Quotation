@@ -29,7 +29,7 @@ const baseProduct: Product = {
 test('canViewAuditLogs restricts access strictly to Super Admin', () => {
   assert.equal(canViewAuditLogs('Super Admin'), true);
   assert.equal(canViewAuditLogs('Admin'), false);
-  assert.equal(canViewAuditLogs('Users'), false);
+  assert.equal(canViewAuditLogs('Sale'), false);
   assert.equal(canViewAuditLogs(undefined), false);
 });
 
@@ -64,7 +64,7 @@ test('buildPaymentTermAuditEntry and buildCustomerPaymentTermAuditEntry normaliz
     targetLabel: 'QT6901001 · ร้าน ก',
     beforeTerm: '30',
     afterTerm: '30',
-    actor: { username: 'user1', name: 'ผู้ใช้ 1', role: 'Users' },
+    actor: { username: 'user1', name: 'ผู้ใช้ 1', role: 'Sale' },
   });
   assert.equal(same, null);
 
@@ -75,7 +75,7 @@ test('buildPaymentTermAuditEntry and buildCustomerPaymentTermAuditEntry normaliz
     beforeTerm: '30',
     afterTerm: 'เงินสด',
     customerName: 'ร้าน ก',
-    actor: { username: 'user1', name: 'ผู้ใช้ 1', role: 'Users' },
+    actor: { username: 'user1', name: 'ผู้ใช้ 1', role: 'Sale' },
   });
   assert.ok(changed);
   assert.equal(changed.category, 'payment_term');
@@ -199,7 +199,7 @@ test('filterAuditLogs and mergeAuditLogs filter by category/search and deduplica
     targetLabel: 'QT6905001 · ร้าน ข',
     beforeTerm: '30',
     afterTerm: 'เงินสด',
-    actor: { username: 'user1', name: 'วิภา', role: 'Users' },
+    actor: { username: 'user1', name: 'วิภา', role: 'Sale' },
     createdAt: '2026-05-01T09:00:00.000Z',
   })!;
 

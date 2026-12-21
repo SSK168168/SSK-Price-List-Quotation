@@ -451,7 +451,7 @@ test('GAS Code.gs login, auto tab resolution, sync, quotation save, and RBAC mat
     body: { username: 'user1', password: '123' },
   });
   assert.equal(loginRes.success, true);
-  assert.equal((loginRes.user as { role: string }).role, 'Users');
+  assert.equal((loginRes.user as { role: string }).role, 'Sale');
 
   // 2. Sync resolves all 4 tabs including QuotationHistory and omits user passwords
   const syncRes = gas.gasApiDispatch({
@@ -1429,6 +1429,75 @@ test('GAS Code.gs writes and syncs cleanly with custom 7-column backorders tab (
   assert.equal(editRes.success, true);
   assert.equal(boSheet.rows.length, 2);
   assert.equal(boSheet.rows[1][5], 'PO-123-REV');
+});
+
+test('GAS Code.gs permanently deletes and clears audit logs with tombstones', () => {
+  const { gas } = createMockGasEnvironment({
+    'Price list': [
+      ['รหัสสินค้า', 'ชื่อสินค้า', 'ราคา'],
+      ['P-1', 'ค้อน', '100'],
+    ],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า']],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+    ],
+  });
+
+  gas.gasApiDispatch({
+    method: 'PUT',
+    path: '/api/products/prod-row-2',
+    username: 'admin',
+    body: { price: 110 },
+  });
+  gas.gasApiDispatch({
+    method: 'PUT',
+    path: '/api/products/prod-row-2',
+    username: 'admin',
+    body: { price: 120 },
+  });
+
+  const beforeRes = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/audit-logs',
+    username: 'admin',
+  });
+  const beforeLogs = beforeRes.auditLogs as Array<{ id: string }>;
+  assert.equal(beforeLogs.length, 2);
+
+  const delOneRes = gas.gasApiDispatch({
+    method: 'DELETE',
+    path: `/api/audit-logs/${encodeURIComponent(beforeLogs[1].id)}`,
+    username: 'admin',
+  });
+  assert.equal(delOneRes.success, true);
+  assert.equal((delOneRes.auditLogs as Array<{ id: string }>).length, 1);
+
+  const afterOneRes = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/audit-logs',
+    username: 'admin',
+  });
+  assert.deepEqual(
+    (afterOneRes.auditLogs as Array<{ id: string }>).map((x) => x.id),
+    [beforeLogs[0].id]
+  );
+
+  const clearRes = gas.gasApiDispatch({
+    method: 'DELETE',
+    path: '/api/audit-logs',
+    username: 'admin',
+  });
+  assert.equal(clearRes.success, true);
+  assert.equal((clearRes.auditLogs as unknown[]).length, 0);
+
+  const afterClearRes = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/audit-logs',
+    username: 'admin',
+  });
+  assert.equal((afterClearRes.auditLogs as unknown[]).length, 0);
 });
 
 

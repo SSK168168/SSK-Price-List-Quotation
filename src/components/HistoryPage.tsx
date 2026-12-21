@@ -150,10 +150,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden print:block print:space-y-0 print:overflow-visible">
       <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2 print:hidden">
         <div>
-          <h2 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100">
+          <h2 className="text-base sm:text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
             {t('ประวัติใบเสนอราคา', 'Quotation History')}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+          <p className="text-xs sm:text-sm text-[#86868B] dark:text-[#98989D] tabular-nums">
             {t(
               `ทั้งหมด ${filtered.length} ฉบับ`,
               `${filtered.length} quotations`
@@ -163,9 +163,9 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       </div>
 
       {/* Search Bar */}
-      <div className="shrink-0 bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 sm:p-4 print:hidden">
+      <div className="shrink-0 bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.10] rounded-2xl p-2.5 sm:p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)] print:hidden">
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[#6E6E73] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             ref={searchInputRef}
             type="text"
@@ -189,17 +189,17 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               'ค้นหาเลขที่ใบเสนอราคา, รหัสลูกค้า, ชื่อร้าน หรือสาขา...',
               'Search by quotation number, customer code, name, or branch...'
             )}
-            className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-9 pr-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-[#16325C] dark:focus:border-sky-500"
+            className="w-full min-h-[40px] sm:min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl pl-9 pr-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#6E6E73] focus:outline-none focus:border-[#0071E3] dark:focus:border-sky-500"
           />
         </div>
       </div>
 
       {/* History List */}
-      <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden print:hidden">
+      <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.10] rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden print:hidden">
         {filtered.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center py-12 text-center space-y-2">
-            <Clock className="w-9 h-9 text-slate-300 dark:text-slate-700 mx-auto" />
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+            <Clock className="w-9 h-9 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
+            <p className="text-sm font-medium text-[#6E6E73] dark:text-[#98989D]">
               {t('ไม่พบประวัติใบเสนอราคา', 'No quotation history found')}
             </p>
           </div>
@@ -209,7 +209,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             <div className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
               <table className="w-full text-center border-collapse text-xs sm:text-sm">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300">
+                  <tr className="bg-[#F2F2F7] dark:bg-[#2C2C2E] border-b border-black/[0.11] dark:border-white/[0.08] text-xs font-bold text-[#1D1D1F] dark:text-[#D1D1D6]">
                     <th className="p-3.5">{t('เลขที่ใบเสนอราคา', 'Quotation No.')}</th>
                     <th className="p-3.5">{t('วันที่', 'Date')}</th>
                     <th className="p-3.5">{t('ชื่อร้าน / ลูกค้า', 'Customer Name')}</th>
@@ -219,7 +219,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     <th className="p-3.5">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-black/[0.08] dark:divide-white/[0.08]">
                   {filtered.map((q, rowIdx) => (
                     <tr
                       key={q.quoteNumber}
@@ -246,31 +246,31 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         }
                       }}
                       onClick={() => setPreviewRecord(q)}
-                      className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400"
+                      className="cursor-pointer hover:bg-[#F5F5F7] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071E3] dark:focus-visible:ring-[#0A84FF]"
                     >
-                      <td className="p-3.5 font-mono-nums font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      <td className="p-3.5 font-mono-nums font-bold text-[#1D1D1F] dark:text-[#F5F5F7] whitespace-nowrap">
                         {q.quoteNumber}
                       </td>
-                      <td className="p-3.5 text-slate-600 dark:text-slate-400 whitespace-nowrap tabular-nums">
+                      <td className="p-3.5 text-[#6E6E73] dark:text-[#98989D] whitespace-nowrap tabular-nums">
                         {q.date}
                       </td>
-                      <td className="p-3.5 font-medium text-slate-900 dark:text-slate-100">
+                      <td className="p-3.5 font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
                         <div>{q.customerName}</div>
                         {q.customerBranch?.trim() && (
-                          <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                          <div className="text-[11px] font-normal text-[#86868B] dark:text-[#98989D]">
                             {t('สาขา:', 'Branch:')} {q.customerBranch.trim()}
                           </div>
                         )}
                       </td>
-                      <td className="p-3.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      <td className="p-3.5 text-[#6E6E73] dark:text-[#D1D1D6] whitespace-nowrap">
                         <div>{q.salesContact?.trim() || '-'}</div>
                         {q.salesPhone?.trim() && (
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          <div className="text-[11px] text-[#86868B] dark:text-[#98989D] tabular-nums">
                             {q.salesPhone.trim()}
                           </div>
                         )}
                       </td>
-                      <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                      <td className="p-3.5 font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums whitespace-nowrap">
                         {formatPrice(q.grandTotal)}
                       </td>
                       <td className="p-3.5 whitespace-nowrap">
@@ -278,7 +278,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                           className={`text-xs font-semibold ${
                             q.includeVat
                               ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-slate-500 dark:text-slate-400'
+                              : 'text-[#86868B] dark:text-[#98989D]'
                           }`}
                         >
                           {q.includeVat ? 'VAT 7%' : t('ไม่คิด VAT', 'No VAT')}
@@ -293,7 +293,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                               setPreviewRecord(q);
                             }}
                             aria-label={t(`ดูรายละเอียด ${q.quoteNumber}`, `View ${q.quoteNumber}`)}
-                            className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
+                            className="p-2 rounded-lg bg-[#F2F2F7] dark:bg-[#3A3A3C] text-[#1D1D1F]/85 dark:text-[#F5F5F7] hover:bg-[#E5E5EA] dark:hover:bg-[#48484A]"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
@@ -307,7 +307,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                               `แก้ไขใบเสนอราคา ${q.quoteNumber}`,
                               `Edit quotation ${q.quoteNumber}`
                             )}
-                            className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-[#16325C] dark:text-sky-400 hover:bg-slate-200 dark:hover:bg-slate-700"
+                            className="p-2 rounded-lg bg-[#F2F2F7] dark:bg-[#3A3A3C] text-[#0071E3] dark:text-[#0A84FF] hover:bg-[#E5E5EA] dark:hover:bg-[#48484A]"
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
@@ -323,7 +323,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                                 `คัดลอกใบเสนอราคา ${q.quoteNumber}`,
                                 `Duplicate quotation ${q.quoteNumber}`
                               )}
-                              className="p-2 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60"
+                              className="p-2 rounded-lg bg-sky-50 dark:bg-[#0A84FF]/18 text-sky-700 dark:text-[#409CFF] hover:bg-sky-100 dark:hover:bg-sky-900/60"
                             >
                               <Copy className="w-4 h-4" />
                             </button>
@@ -356,7 +356,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                                 `ลบใบเสนอราคา ${q.quoteNumber}`,
                                 `Delete quotation ${q.quoteNumber}`
                               )}
-                              className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/60"
+                              className="p-2 rounded-lg bg-[#FF3B30]/[0.08] dark:bg-[#FF453A]/[0.14] text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.14] dark:hover:bg-rose-900/60"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -370,7 +370,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             </div>
 
             {/* Mobile Cards (swipe-to-reveal actions only; tap card to open preview) */}
-            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-slate-200 dark:divide-slate-800">
+            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-black/[0.07] dark:divide-white/[0.08]">
               {filtered.map((q) => (
                 <SwipeableRow
                   key={q.quoteNumber}
@@ -421,25 +421,25 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                 >
                   <div
                     onClick={() => setPreviewRecord(q)}
-                    className="cursor-pointer p-3.5 space-y-1.5 bg-white dark:bg-[#111A29] hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                    className="cursor-pointer p-3.5 space-y-1.5 bg-white dark:bg-[#2C2C2E] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.06] transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-nums text-sm font-bold text-[#16325C] dark:text-sky-400">
+                      <span className="font-mono-nums text-sm font-bold text-[#0071E3] dark:text-[#0A84FF]">
                         {q.quoteNumber}
                       </span>
-                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums shrink-0">
+                      <span className="text-sm font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums shrink-0">
                         {formatPrice(q.grandTotal)} ฿
                       </span>
                     </div>
-                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 break-words">
+                    <div className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] break-words">
                       {q.customerName}
                     </div>
                     {q.customerBranch?.trim() && (
-                      <div className="text-xs font-medium text-[#16325C] dark:text-sky-400 break-words">
+                      <div className="text-xs font-medium text-[#0071E3] dark:text-[#0A84FF] break-words">
                         {t('สาขา:', 'Branch:')} {q.customerBranch.trim()}
                       </div>
                     )}
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#86868B] dark:text-[#98989D] tabular-nums">
                       <span>{q.date}</span>
                       <span aria-hidden="true">·</span>
                       <span>{t(`${q.items.length} รายการ`, `${q.items.length} items`)}</span>
@@ -448,7 +448,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         className={
                           q.includeVat
                             ? 'font-semibold text-emerald-700 dark:text-emerald-400'
-                            : 'text-slate-500 dark:text-slate-400'
+                            : 'text-[#86868B] dark:text-[#98989D]'
                         }
                       >
                         {q.includeVat ? 'VAT 7%' : t('ไม่คิด VAT', 'No VAT')}
@@ -456,7 +456,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       {(q.salesContact?.trim() || q.salesPhone?.trim()) && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-[#16325C] dark:text-sky-400 font-medium">
+                          <span className="text-[#0071E3] dark:text-[#0A84FF] font-medium">
                             {t('ผู้ดูแล :', 'Caretaker :')} {q.salesContact?.trim() || '-'}
                             {q.salesPhone?.trim() ? ` (${q.salesPhone.trim()})` : ''}
                           </span>
@@ -477,7 +477,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           {createPortal(
             <div
               ref={previewDialogRef}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 dark:bg-black/70 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
               role="dialog"
               aria-modal="true"
               aria-label={t(
@@ -488,17 +488,17 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="bg-slate-100 dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl max-h-full flex flex-col overflow-hidden shadow-2xl animate-modal-enter"
+                className="bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.07] dark:border-white/[0.08] rounded-2xl w-full max-w-4xl max-h-full flex flex-col overflow-hidden shadow-2xl animate-modal-enter"
               >
-                <div className="shrink-0 px-4 py-3 bg-white dark:bg-[#111A29] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate min-w-0 flex-1">
+                <div className="shrink-0 px-4 py-3 bg-white dark:bg-[#2C2C2E] border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate min-w-0 flex-1">
                     {t('ใบเสนอราคา', 'Quotation')} ({previewRecord.quoteNumber})
                   </h3>
                   <button
                     type="button"
                     onClick={() => setPreviewRecord(null)}
                     aria-label={t('ปิดรายละเอียดประวัติ', 'Close preview')}
-                    className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#86868B] hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A]"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -526,14 +526,14 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     />
                   </ResponsiveA4Preview>
                 </div>
-                <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 bg-white dark:bg-[#111A29] border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-end gap-2">
+                <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 bg-white dark:bg-[#2C2C2E] border-t border-black/[0.07] dark:border-white/[0.08] flex flex-wrap items-center justify-end gap-2">
                   {onDuplicateQuotation && (
                     <button
                       type="button"
                       onClick={() =>
                         setCopyModalState({ mode: 'duplicate', record: previewRecord })
                       }
-                      className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 whitespace-nowrap"
+                      className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-50 dark:bg-[#0A84FF]/18 border border-sky-200 dark:border-[#0A84FF]/30 text-sky-700 dark:text-[#409CFF] hover:bg-sky-100 dark:hover:bg-sky-900/60 whitespace-nowrap"
                     >
                       <Copy className="w-3.5 h-3.5 shrink-0" />
                       <span>{t('คัดลอกใบเดิม', 'Duplicate')}</span>
@@ -554,7 +554,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setExportModalOpen(true)}
-                    className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
+                    className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] text-[#1D1D1F]/85 dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-[#48484A] whitespace-nowrap"
                   >
                     <FileImage className="w-3.5 h-3.5 shrink-0" />
                     <span>{t('รูปภาพ', 'Image')}</span>
@@ -564,7 +564,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     onClick={() =>
                       printWithQuotationTitle(previewRecord.quoteNumber, previewRecord.customerName)
                     }
-                    className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap"
+                    className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] text-[#1D1D1F]/85 dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-[#48484A] whitespace-nowrap"
                   >
                     <Printer className="w-3.5 h-3.5 shrink-0" />
                     <span>{t('พิมพ์/PDF', 'Print/PDF')}</span>
@@ -576,7 +576,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       setPreviewRecord(null);
                       onEditQuotation(rec);
                     }}
-                    className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white whitespace-nowrap"
+                    className="flex-1 sm:flex-none min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white whitespace-nowrap"
                   >
                     <Pencil className="w-3.5 h-3.5 shrink-0" />
                     <span>{t('แก้ไขใบนี้', 'Edit Quote')}</span>

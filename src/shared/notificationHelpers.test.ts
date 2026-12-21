@@ -262,7 +262,7 @@ test('isSuperAdminNotificationActor matches Super Admin only and stripLeadingAct
   const users = [
     { username: 'root', name: 'สมศักดิ์ ผู้ดูแลสูงสุด', role: 'Super Admin' },
     { username: 'admin1', name: 'สุดา ใจดี', role: 'Admin' },
-    { username: 'staff1', name: 'วิชัย ขายเก่ง', role: 'Users' },
+    { username: 'staff1', name: 'วิชัย ขายเก่ง', role: 'Sale' },
   ];
   assert.equal(isSuperAdminNotificationActor('ROOT', users), true);
   assert.equal(isSuperAdminNotificationActor('สมศักดิ์ ผู้ดูแลสูงสุด', users), true);

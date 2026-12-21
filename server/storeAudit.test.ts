@@ -66,7 +66,7 @@ test('DataStore records payment_term changes without duplicate customer+quotatio
     assert.equal(store.getAuditLogs().length, 1);
     assert.equal(store.getAuditLogs()[0].category, 'payment_term');
     assert.equal(store.getAuditLogs()[0].targetType, 'customer');
-    assert.equal(store.getAuditLogs()[0].actorRole, 'Users');
+    assert.equal(store.getAuditLogs()[0].actorRole, 'Sale');
 
     // Saving a new quotation with a different paymentTerm than customer's default logs ONCE (customer default update)
     const saveRes = store.saveQuotation(
@@ -210,4 +210,74 @@ test('DataStore supports deleteAuditLog per item and clearAuditLogs for Super Ad
     assert.equal(cleared.length, 0);
     assert.equal(store.getAuditLogs().length, 0);
   });
+});
+
+test('DataStore tombstones prevent deleted and cleared audit logs from returning on remote sync or reload', async () => {
+  await withTempStore((store, dbPath) => {
+    const product = store.getSnapshot().products[0];
+    store.updateProduct(product.id, { price: product.price + 10 }, 'staff1');
+    store.updateProduct(product.id, { price: product.price + 20 }, 'staff1');
+    const [newerEntry, olderEntry] = store.getAuditLogs();
+    assert.ok(newerEntry && olderEntry);
+
+    store.deleteAuditLog(olderEntry.id);
+    store.applyRemoteMirrorSnapshot({ auditLogs: [newerEntry, olderEntry] });
+    assert.deepEqual(
+      store.getAuditLogs().map((e) => e.id),
+      [newerEntry.id]
+    );
+
+    store.flushPersistSync();
+    const reloaded = new DataStore(dbPath);
+    reloaded.applyRemoteMirrorSnapshot({ auditLogs: [newerEntry, olderEntry] });
+    assert.deepEqual(
+      reloaded.getAuditLogs().map((e) => e.id),
+      [newerEntry.id]
+    );
+
+    reloaded.clearAuditLogs();
+    reloaded.applyRemoteMirrorSnapshot({ auditLogs: [newerEntry, olderEntry] });
+    assert.equal(reloaded.getAuditLogs().length, 0);
+
+    const futureEntry = {
+      ...newerEntry,
+      id: 'audit-future-1',
+      createdAt: new Date(Date.now() + 5000).toISOString(),
+    };
+    reloaded.applyRemoteMirrorSnapshot({ auditLogs: [newerEntry, futureEntry] });
+    assert.deepEqual(
+      reloaded.getAuditLogs().map((e) => e.id),
+      ['audit-future-1']
+    );
+    reloaded.flushPersistSync();
+  });
+});
+
+test('DataStore auto-migrates legacy Users role in db.json to Sale on load', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ssk-role-migrate-'));
+  const dbPath = path.join(dir, 'db.json');
+  try {
+    fs.writeFileSync(
+      dbPath,
+      JSON.stringify({
+        schemaVersion: 4,
+        products: [],
+        customers: [],
+        quotations: [],
+        users: [
+          { id: 'u1', username: 'user1', password: '123', role: 'Users', name: 'พนักงานขาย', status: 'Active' },
+          { id: 'u2', username: 'user2', password: '123', role: 'User', name: 'พนักงานขาย 2', status: 'Active' },
+        ],
+        notifications: [],
+        auditLogs: [],
+      }),
+      'utf8'
+    );
+    const store = new DataStore(dbPath);
+    assert.equal(store.getUserRole('user1'), 'Sale');
+    assert.equal(store.getUserRole('user2'), 'Sale');
+    store.flushPersistSync();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

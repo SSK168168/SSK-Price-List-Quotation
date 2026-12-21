@@ -143,7 +143,7 @@ export function buildPaymentTermAuditEntry(params: {
     summary: `เปลี่ยนเงื่อนไขชำระ ${beforeLabel} → ${afterLabel}${extraContext}`,
     actorUsername: params.actor.username,
     actorName: params.actor.name?.trim() || params.actor.username,
-    actorRole: params.actor.role || 'Users',
+    actorRole: params.actor.role || 'Sale',
     before: {
       paymentTerm: beforeNorm,
       paymentTermLabel: beforeLabel,

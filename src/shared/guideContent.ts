@@ -39,7 +39,7 @@ export interface GuideChapter {
   }>;
 }
 
-const ALL_ROLES: readonly UserRole[] = ['Super Admin', 'Admin', 'Users'];
+const ALL_ROLES: readonly UserRole[] = ['Super Admin', 'Admin', 'Sale'];
 const ADMIN_ROLES: readonly UserRole[] = ['Super Admin', 'Admin'];
 const SUPER_ADMIN_ONLY: readonly UserRole[] = ['Super Admin'];
 
@@ -679,11 +679,11 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
     notes: [
       {
         text: {
-          th: 'บัญชีสิทธิ์ Users สามารถค้นหา คลิกดูรายละเอียด และขยายดูรูปภาพค้างส่งได้แบบอ่านอย่างเดียว (ไม่สามารถเพิ่ม/ลบรูปภาพ หรือแก้ไข/ลบรายการ)',
-          en: 'Users accounts have read-only access to browse records, inspect details, and zoom images (cannot upload, edit, or delete).',
+          th: 'บัญชีสิทธิ์ Sale สามารถค้นหา คลิกดูรายละเอียด และขยายดูรูปภาพค้างส่งได้แบบอ่านอย่างเดียว (ไม่สามารถเพิ่ม/ลบรูปภาพ หรือแก้ไข/ลบรายการ)',
+          en: 'Sale accounts have read-only access to browse records, inspect details, and zoom images (cannot upload, edit, or delete).',
         },
         tone: 'info',
-        allowedRoles: ['Users'],
+        allowedRoles: ['Sale'],
       },
     ],
   },
@@ -736,8 +736,8 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
           en: 'Filtering & Searching Change Logs',
         },
         description: {
-          th: 'เลือกแท็บหมวดหมู่ด้านบนหรือกด F บนคีย์บอร์ดเพื่อค้นหาชื่อผู้ทำรายการ เลขเอกสาร รหัสสินค้า หรือชื่อร้านค้าได้ทันที',
-          en: 'Switch category tabs or press F on desktop to search by actor, document number, SKU, or customer name.',
+          th: 'เลือกแท็บหมวดหมู่ด้านบนหรือกด F / ด บนคีย์บอร์ดเพื่อค้นหาชื่อผู้ทำรายการ เลขเอกสาร รหัสสินค้า หรือชื่อร้านค้าได้ทันที',
+          en: 'Switch category tabs or press F (or Thai ด) on desktop to search by actor, document number, SKU, or customer name.',
         },
         details: [
           {
@@ -777,12 +777,12 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
         },
         details: [
           {
-            th: 'ระดับสิทธิ์มี 3 ระดับ: Super Admin (จัดการได้ทั้งหมดรวมผู้ใช้) · Admin (จัดการสินค้า ลูกค้า ประวัติ ค้างส่ง) · Users (งานขายและใบเสนอราคา + ดูข้อมูลค้างส่ง)',
-            en: 'Three roles: Super Admin (full control incl. users) · Admin (products, customers, history, backorders) · Users (sales quotes + view backorders).',
+            th: 'ระดับสิทธิ์มี 3 ระดับ: Super Admin (จัดการได้ทั้งหมดรวมผู้ใช้) · Admin (จัดการสินค้า ลูกค้า ประวัติ ค้างส่ง) · Sale (งานขายและใบเสนอราคา + ดูข้อมูลค้างส่ง)',
+            en: 'Three roles: Super Admin (full control incl. users) · Admin (products, customers, history, backorders) · Sale (sales quotes + view backorders).',
           },
           {
-            th: 'ข้อมูลเบอร์โทรและชื่อที่แสดงของ Admin / Users จะถูกนำไปแสดงเป็นผู้ติดต่อบนใบเสนอราคาโดยอัตโนมัติ',
-            en: 'Admin/Users display names and phone numbers populate the quotation contact block automatically.',
+            th: 'ข้อมูลเบอร์โทรและชื่อที่แสดงของ Admin / Sale จะถูกนำไปแสดงเป็นผู้ติดต่อบนใบเสนอราคาโดยอัตโนมัติ',
+            en: 'Admin/Sale display names and phone numbers populate the quotation contact block automatically.',
           },
         ],
       },

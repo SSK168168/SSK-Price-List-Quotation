@@ -36,7 +36,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<UserRole>('Users');
+  const [role, setRole] = useState<UserRole>('Sale');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [status, setStatus] = useState<UserStatus>('Active');
@@ -68,7 +68,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
     setEditingUser(null);
     setUsername('');
     setPassword('');
-    setRole('Users');
+    setRole('Sale');
     setName('');
     setPhone('');
     setStatus('Active');
@@ -155,12 +155,12 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                 ? t('คลิกเพื่อปิดการใช้งาน (Inactive)', 'Click to set Inactive')
                 : t('คลิกเพื่อเปิดการใช้งาน (Active)', 'Click to set Active')
           }
-          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400 ${
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3] dark:focus-visible:ring-[#0A84FF] ${
             isSelf || isBusy ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
           } ${
             isActive
-              ? 'bg-emerald-600 border-emerald-600'
-              : 'bg-slate-300 dark:bg-slate-700 border-slate-300 dark:border-slate-600'
+              ? 'bg-[#34C759] border-[#34C759] dark:bg-[#30D158] dark:border-[#30D158]'
+              : 'bg-[#D1D1D6] dark:bg-[#48484A] border-black/[0.10] dark:border-white/[0.14]'
           }`}
         >
           <span
@@ -172,8 +172,8 @@ export const UsersPage: React.FC<UsersPageProps> = ({
         <span
           className={`text-xs font-semibold min-w-[54px] text-left tabular-nums ${
             isActive
-              ? 'text-emerald-700 dark:text-emerald-400'
-              : 'text-slate-500 dark:text-slate-400'
+              ? 'text-[#248A3D] dark:text-[#30D158]'
+              : 'text-[#86868B] dark:text-[#98989D]'
           }`}
         >
           {u.status}
@@ -186,10 +186,10 @@ export const UsersPage: React.FC<UsersPageProps> = ({
     <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden">
       <div className="shrink-0 flex items-center justify-between gap-2 sm:gap-3">
         <div className="min-w-0">
-          <h2 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
+          <h2 className="text-base sm:text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
             {t('จัดการผู้ใช้งานระบบ', 'User Management')}
           </h2>
-          <p className="text-[11px] sm:text-sm text-slate-500 dark:text-slate-400 truncate">
+          <p className="text-[11px] sm:text-sm text-[#6E6E73] dark:text-[#98989D] truncate">
             {t(
               `ทั้งหมด ${users.length} บัญชี · เฉพาะ Super Admin`,
               `${users.length} accounts · Super Admin only`
@@ -199,18 +199,18 @@ export const UsersPage: React.FC<UsersPageProps> = ({
         <button
           type="button"
           onClick={openAdd}
-          className="shrink-0 min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white transition-colors whitespace-nowrap"
+          className="shrink-0 min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white transition-colors whitespace-nowrap shadow-xs"
         >
           <Plus className="w-4 h-4 shrink-0" />
           <span>{t('เพิ่มผู้ใช้งาน', 'Add User')}</span>
         </button>
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.08] rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden">
         {users.length === 0 ? (
           <div className="py-16 text-center space-y-2">
-            <UserCog className="w-9 h-9 text-slate-300 dark:text-slate-700 mx-auto" />
-            <p className="text-sm text-slate-500">
+            <UserCog className="w-9 h-9 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
+            <p className="text-sm text-[#6E6E73]">
               {t('ไม่พบผู้ใช้งานในระบบ', 'No user accounts found')}
             </p>
           </div>
@@ -219,7 +219,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
             <div className="hidden lg:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">
+                  <tr className="bg-[#F2F2F7] dark:bg-[#2C2C2E] border-b border-black/[0.12] dark:border-white/[0.08] text-xs font-bold text-[#1D1D1F] dark:text-[#D1D1D6]">
                     <th className="p-3.5">{t('ชื่อผู้ใช้', 'Username')}</th>
                     <th className="p-3.5">{t('สิทธิ์ (Role)', 'Role')}</th>
                     <th className="p-3.5">{t('ชื่อ-นามสกุล', 'Full Name')}</th>
@@ -228,7 +228,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                     <th className="p-3.5 text-center">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-black/[0.08] dark:divide-white/[0.08]">
                   {users.map((u, rowIdx) => {
                     const isSelf =
                       u.username.toLowerCase() === currentUsername.toLowerCase();
@@ -254,18 +254,18 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                           }
                         }}
                         onClick={() => openEdit(u)}
-                        className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400"
+                        className="cursor-pointer hover:bg-[#F5F5F7] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071E3] dark:focus-visible:ring-[#0A84FF]"
                       >
-                        <td className="p-3.5 font-mono-nums font-bold text-slate-900 dark:text-slate-100">
+                        <td className="p-3.5 font-mono-nums font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
                           {u.username}
                         </td>
-                        <td className="p-3.5 font-medium text-[#16325C] dark:text-sky-400">
+                        <td className="p-3.5 font-medium text-[#0071E3] dark:text-[#0A84FF]">
                           {u.role}
                         </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300">
+                        <td className="p-3.5 text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
                           {u.name}
                         </td>
-                        <td className="p-3.5 text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                        <td className="p-3.5 text-[#6E6E73] dark:text-[#D1D1D6] tabular-nums whitespace-nowrap">
                           {u.phone?.trim() || '-'}
                         </td>
                         <td className="p-3.5 text-center">
@@ -280,7 +280,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                                 openEdit(u);
                               }}
                               aria-label={t(`แก้ไขผู้ใช้ ${u.username}`, `Edit user ${u.username}`)}
-                              className="p-2 rounded-lg text-[#16325C] dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                              className="p-2 rounded-lg text-[#0071E3] dark:text-[#0A84FF] hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A]"
                             >
                               <Pencil className="w-4 h-4" />
                             </button>
@@ -292,7 +292,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                                   onDeleteUser(u);
                                 }}
                                 aria-label={t(`ลบผู้ใช้ ${u.username}`, `Delete user ${u.username}`)}
-                                className="p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60"
+                                className="p-2 rounded-lg text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.08] dark:hover:bg-[#FF453A]/20"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -306,7 +306,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
               </table>
             </div>
 
-            <div className="lg:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-slate-200 dark:divide-slate-800">
+            <div className="lg:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-black/[0.08] dark:divide-white/[0.08]">
               {users.map((u) => {
                 const isSelf =
                   u.username.toLowerCase() === currentUsername.toLowerCase();
@@ -334,22 +334,22 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                   >
                     <div
                       onClick={() => openEdit(u)}
-                      className="cursor-pointer p-3.5 space-y-2 bg-white dark:bg-[#111A29] hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                      className="cursor-pointer p-3.5 space-y-2 bg-white dark:bg-[#2C2C2E] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.06] transition-colors"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono-nums font-bold text-sm text-slate-900 dark:text-slate-100">
+                        <span className="font-mono-nums font-bold text-sm text-[#1D1D1F] dark:text-[#F5F5F7]">
                           {u.username}
                         </span>
                         {renderStatusSwitch(u, isSelf)}
                       </div>
-                      <div className="text-sm text-slate-700 dark:text-slate-300">
+                      <div className="text-sm text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
                         {u.name} ·{' '}
-                        <span className="font-semibold text-[#16325C] dark:text-sky-400">
+                        <span className="font-semibold text-[#0071E3] dark:text-[#0A84FF]">
                           {u.role}
                         </span>
                       </div>
                       {u.phone?.trim() && (
-                        <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        <div className="text-xs text-[#86868B] dark:text-[#98989D] tabular-nums">
                           {t('เบอร์โทร :', 'Phone :')} {u.phone.trim()}
                         </div>
                       )}
@@ -366,21 +366,21 @@ export const UsersPage: React.FC<UsersPageProps> = ({
         createPortal(
           <div
             ref={formDialogRef}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={editingUser ? t('แก้ไขผู้ใช้งาน', 'Edit User') : t('เพิ่มผู้ใช้งาน', 'Add User')}
           >
-            <div className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter">
-              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate min-w-0">
+            <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.08] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter">
+              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-black/[0.10] dark:border-white/[0.08] flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate min-w-0">
                   {editingUser ? t('แก้ไขผู้ใช้งาน', 'Edit User') : t('เพิ่มผู้ใช้งาน', 'Add User')}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setFormOpen(false)}
                   aria-label={t('ปิด', 'Close')}
-                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#6E6E73] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -388,7 +388,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
               <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
                 <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3.5 overflow-y-auto overflow-x-hidden scroll-touch">
                   <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1">
                       {t('ชื่อผู้ใช้ *', 'Username *')}
                     </label>
                     <input
@@ -397,11 +397,11 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                       autoFocus
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                      className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm"
                     />
                   </div>
                   <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1">
                       {t('รหัสผ่าน', 'Password')}{' '}
                       {editingUser ? t('(เว้นว่างหากไม่เปลี่ยน)', '(Leave blank to keep current)') : '*'}
                     </label>
@@ -410,25 +410,25 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                       required={!editingUser}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm"
                     />
                   </div>
                   <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1">
                       {t('สิทธิ์ (Role)', 'Role')}
                     </label>
                     <select
                       value={role}
                       onChange={(e) => setRole(e.target.value as UserRole)}
-                      className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl pl-3 pr-8 py-1.5 text-base sm:text-sm"
+                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl pl-3 pr-8 py-1.5 text-base sm:text-sm"
                     >
                       <option value="Super Admin">Super Admin</option>
                       <option value="Admin">Admin</option>
-                      <option value="Users">Users</option>
+                      <option value="Sale">Sale</option>
                     </select>
                   </div>
                   <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1">
                       {t('ชื่อ-นามสกุล *', 'Full Name *')}
                     </label>
                     <input
@@ -436,11 +436,11 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm"
                     />
                   </div>
                   <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1">
                       {t('เบอร์โทร', 'Phone Number')}
                     </label>
                     <input
@@ -448,15 +448,15 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder={t('เช่น 081-234-5678', 'e.g. 081-234-5678')}
-                      className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm"
                     />
                   </div>
                   <div className="min-w-0">
-                    <span className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+                    <span className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1.5">
                       {t('สถานะการใช้งาน', 'Account Status')}
                     </span>
-                    <div className="min-h-[44px] flex items-center justify-between px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl">
-                      <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    <div className="min-h-[44px] flex items-center justify-between px-3.5 py-2 bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl">
+                      <span className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                         {status === 'Active'
                           ? t('เปิดใช้งาน (Active)', 'Active')
                           : t('ระงับการใช้งาน (Inactive)', 'Inactive')}
@@ -469,8 +469,8 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                         aria-label={t('สลับสถานะ Active หรือ Inactive', 'Toggle Active or Inactive status')}
                         className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 cursor-pointer ${
                           status === 'Active'
-                            ? 'bg-emerald-600 border-emerald-600'
-                            : 'bg-slate-300 dark:bg-slate-700 border-slate-300 dark:border-slate-600'
+                            ? 'bg-[#34C759] border-[#34C759] dark:bg-[#30D158] dark:border-[#30D158]'
+                            : 'bg-[#D1D1D6] dark:bg-[#48484A] border-black/[0.10] dark:border-white/[0.14]'
                         }`}
                       >
                         <span
@@ -482,18 +482,18 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-200 dark:border-slate-800">
+                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-[#F5F5F7] dark:bg-[#1C1C1E]/65 border-t border-black/[0.10] dark:border-white/[0.08]">
                   <button
                     type="button"
                     onClick={() => setFormOpen(false)}
-                    className="min-h-[42px] px-4 py-2 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                    className="min-h-[42px] px-4 py-2 rounded-full text-xs font-semibold bg-[#E5E5EA] dark:bg-[#3A3A3C] text-[#1D1D1F] dark:text-[#F5F5F7]"
                   >
                     {t('ยกเลิก', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="min-h-[42px] px-5 py-2 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 text-white disabled:opacity-50"
+                    className="min-h-[42px] px-5 py-2 rounded-full text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white disabled:opacity-50"
                   >
                     {saving ? t('กำลังบันทึก...', 'Saving...') : t('บันทึกผู้ใช้', 'Save User')}
                   </button>

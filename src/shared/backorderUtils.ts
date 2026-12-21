@@ -19,7 +19,7 @@ export function canAccessBackorders(role?: UserRole | string | null): boolean {
 }
 
 export function canViewBackorderRecords(role?: UserRole | string | null): boolean {
-  return role === 'Super Admin' || role === 'Admin' || role === 'Users';
+  return role === 'Super Admin' || role === 'Admin' || role === 'Sale';
 }
 
 export function getTodayIsoDate(referenceDate: Date = new Date()): string {
