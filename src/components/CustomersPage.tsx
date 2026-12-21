@@ -190,35 +190,46 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
       </div>
 
       {/* Search */}
-      <div className="shrink-0 macos-panel p-2.5 sm:p-4">
-        <div className="relative">
-          <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            ref={searchInputRef}
-            type="text"
-            data-search-input="true"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (isImeComposingEvent(e)) return;
-              if (e.key === 'Escape') {
+      <div className="shrink-0 relative">
+        <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          ref={searchInputRef}
+          type="text"
+          data-search-input="true"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (isImeComposingEvent(e)) return;
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              if (searchQuery) setSearchQuery('');
+              else e.currentTarget.blur();
+            } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+              if (filtered.length > 0) {
                 e.preventDefault();
-                if (searchQuery) setSearchQuery('');
-                else e.currentTarget.blur();
-              } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-                if (filtered.length > 0) {
-                  e.preventDefault();
-                  focusRow(0);
-                }
+                focusRow(0);
               }
+            }
+          }}
+          placeholder={t(
+            'ค้นหารหัสลูกค้า, ชื่อร้าน, สาขา, เบอร์โทร หรือเลขผู้เสียภาษี...',
+            'Search by customer code, company name, branch, phone, or tax ID...'
+          )}
+          className="w-full min-h-[40px] sm:min-h-[42px] bg-[var(--macos-surface)] border border-[var(--macos-hairline)] rounded-full pl-10 pr-10 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF] transition-colors"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              searchInputRef.current?.focus();
             }}
-            placeholder={t(
-              'ค้นหารหัสลูกค้า, ชื่อร้าน, สาขา, เบอร์โทร หรือเลขผู้เสียภาษี...',
-              'Search by customer code, company name, branch, phone, or tax ID...'
-            )}
-            className="w-full min-h-[40px] sm:min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] pl-9 pr-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
-          />
-        </div>
+            className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors"
+            aria-label="Clear search"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* List */}

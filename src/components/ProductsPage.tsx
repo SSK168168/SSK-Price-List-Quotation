@@ -2,6 +2,7 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import { createPortal } from 'react-dom';
 import {
   CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -9,6 +10,7 @@ import {
   Pencil,
   Plus,
   Search,
+  SlidersHorizontal,
   Square,
   Trash2,
   X,
@@ -287,93 +289,85 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
       )}
 
       {/* Search & Filter */}
-      <div className="shrink-0 macos-panel p-2.5 sm:p-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 sm:gap-3">
-          <div className="lg:col-span-6 min-w-0">
-            <label
-              htmlFor="product-search-input"
-              className="hidden sm:block text-xs font-semibold text-[var(--macos-text-secondary)] mb-1"
-            >
-              {t('ค้นหาสินค้า', 'Search Products')}
-            </label>
-            <div className="relative">
-              <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                id="product-search-input"
-                type="text"
-                data-search-input="true"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
+      <div className="shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5">
+        <div className="relative flex-1 min-w-0">
+          <label htmlFor="product-search-input" className="sr-only">
+            {t('ค้นหาสินค้า', 'Search Products')}
+          </label>
+          <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            ref={searchInputRef}
+            id="product-search-input"
+            type="text"
+            data-search-input="true"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
+            onKeyDown={(e) => {
+              if (isImeComposingEvent(e)) return;
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                if (searchQuery) {
+                  setSearchQuery('');
                   setCurrentPage(1);
-                }}
-                onKeyDown={(e) => {
-                  if (isImeComposingEvent(e)) return;
-                  if (e.key === 'Escape') {
-                    e.preventDefault();
-                    if (searchQuery) {
-                      setSearchQuery('');
-                      setCurrentPage(1);
-                    } else {
-                      e.currentTarget.blur();
-                    }
-                  } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-                    if (pageItems.length > 0) {
-                      e.preventDefault();
-                      focusRow(0);
-                    }
-                  }
-                }}
-                placeholder={t(
-                  'พิมพ์รหัสสินค้า, ชื่อสินค้า หรือหมายเหตุ...',
-                  'Search by product code, name, or remarks...'
-                )}
-                className="w-full min-h-[40px] sm:min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] pl-9 pr-9 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setCurrentPage(1);
-                    searchInputRef.current?.focus();
-                  }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.10] transition-colors"
-                  aria-label="Clear search"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="lg:col-span-6 min-w-0">
-            <label
-              htmlFor="product-category-select"
-              className="hidden sm:block text-xs font-semibold text-[var(--macos-text-secondary)] mb-1"
-            >
-              {t('ประเภทสินค้า', 'Category')}
-            </label>
-            <select
-              id="product-category-select"
-              value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
+                } else {
+                  e.currentTarget.blur();
+                }
+              } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+                if (pageItems.length > 0) {
+                  e.preventDefault();
+                  focusRow(0);
+                }
+              }
+            }}
+            placeholder={t(
+              'พิมพ์รหัสสินค้า, ชื่อสินค้า หรือหมายเหตุ...',
+              'Search by product code, name, or remarks...'
+            )}
+            className="w-full min-h-[40px] sm:min-h-[42px] bg-[var(--macos-surface)] border border-[var(--macos-hairline)] rounded-full pl-10 pr-9 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF] transition-colors"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
                 setCurrentPage(1);
+                searchInputRef.current?.focus();
               }}
-              className="w-full min-h-[40px] sm:min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] pl-3 pr-8 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.10] transition-colors"
+              aria-label="Clear search"
             >
-              <option value="">
-                {t('ทุกประเภทสินค้า', 'All Categories')} ({products.length.toLocaleString('en-US')})
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        <div className="relative sm:w-64 lg:w-72 shrink-0">
+          <label htmlFor="product-category-select" className="sr-only">
+            {t('ประเภทสินค้า', 'Category')}
+          </label>
+          <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <select
+            id="product-category-select"
+            value={categoryFilter}
+            onChange={(e) => {
+              setCategoryFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="w-full appearance-none min-h-[40px] sm:min-h-[42px] bg-[var(--macos-surface)] border border-[var(--macos-hairline)] rounded-full pl-9 pr-9 py-1.5 text-base sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] shadow-[0_1px_2px_rgba(0,0,0,0.04)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF] transition-colors cursor-pointer"
+          >
+            <option value="">
+              {t('ทุกประเภทสินค้า', 'All Categories')} ({products.length.toLocaleString('en-US')})
+            </option>
+            {categoryCards.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.name} ({c.count.toLocaleString('en-US')})
               </option>
-              {categoryCards.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.name} ({c.count.toLocaleString('en-US')})
-                </option>
-              ))}
-            </select>
-          </div>
+            ))}
+          </select>
+          <ChevronDown className="w-4 h-4 text-[var(--macos-text-secondary)] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>
       </div>
 
