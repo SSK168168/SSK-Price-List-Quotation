@@ -132,10 +132,9 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
       },
       {
         feature: { th: 'ประวัติการแก้ไข', en: 'Audit Log / Edit History' },
-        users: { th: 'ไม่มีสิทธิ์เข้าถึง (ระบบยังบันทึกการแก้ไขของท่าน)', en: 'No access (your edits are still logged)' },
-        admin: { th: 'ตรวจสอบราคา เงื่อนไขชำระ และการลบย้อนหลัง', en: 'Inspect prices, terms & deletions' },
-        superAdmin: { th: 'ตรวจสอบราคา เงื่อนไขชำระ และการลบย้อนหลัง', en: 'Inspect prices, terms & deletions' },
-        allowedRoles: ADMIN_ROLES,
+        users: { th: 'เข้าดูประวัติย้อนหลังได้ทั้งหมด (ไม่สามารถลบข้อมูล)', en: 'View full edit history (read-only)' },
+        admin: { th: 'เข้าดูประวัติย้อนหลังได้ทั้งหมด (ไม่สามารถลบข้อมูล)', en: 'View full edit history (read-only)' },
+        superAdmin: { th: 'ตรวจสอบย้อนหลังและลบ / ล้างประวัติได้', en: 'View history & delete/clear audit logs' },
       },
       {
         feature: { th: 'จัดการผู้ใช้งานระบบ', en: 'User Management' },
@@ -701,7 +700,7 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
       th: 'ตรวจสอบย้อนหลังว่าใครเป็นผู้แก้ไขราคาสินค้า เปลี่ยนเงื่อนไขชำระ หรือลบใบเสนอราคา/ค้างส่ง เมื่อไร พร้อมเทียบค่าเดิมและค่าใหม่',
       en: 'Track who changed product prices, altered payment terms, or deleted quotations/backorders, when it happened, and inspect previous values',
     },
-    allowedRoles: ADMIN_ROLES,
+    allowedRoles: ALL_ROLES,
     kind: 'steps',
     steps: [
       {
@@ -743,6 +742,10 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
           {
             th: 'คลิกปุ่มแสดงรายการสินค้าในบันทึกการลบ เพื่อดูรายละเอียดรายการที่ถูกลบออกทั้งหมด',
             en: 'Expand the item preview button on deleted records to inspect the items that belonged to that document.',
+          },
+          {
+            th: 'ผู้ใช้งานทุกสิทธิ์สามารถเข้าดูและค้นหาประวัติย้อนหลังได้ แต่เฉพาะ Super Admin เท่านั้นที่สามารถลบหรือล้างรายการประวัติการแก้ไขได้',
+            en: 'Every role can view and search edit history, while only Super Admin can delete individual records or clear audit history.',
           },
         ],
       },

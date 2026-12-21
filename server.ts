@@ -32,7 +32,7 @@ import { GasMirrorService } from './server/gasMirror.ts';
 import { startSupabaseRealtimeListener } from './server/supabaseRealtimeListener.ts';
 import { store } from './server/store.ts';
 import { canAccessBackorders, canViewBackorderRecords } from './src/shared/backorderUtils.ts';
-import { canViewAuditLogs } from './src/shared/auditLog.ts';
+import { canDeleteAuditLogs, canViewAuditLogs } from './src/shared/auditLog.ts';
 import {
   buildExportFilename,
   buildSafeContentDisposition,
@@ -491,7 +491,7 @@ async function startServer() {
     if (!actor || !canViewAuditLogs(actor.role)) {
       res.status(403).json({
         success: false,
-        message: 'เฉพาะ Super Admin เท่านั้นที่ดูประวัติการแก้ไขได้',
+        message: 'ไม่มีสิทธิ์เข้าถึงประวัติการแก้ไข',
       });
       return;
     }
@@ -503,7 +503,7 @@ async function startServer() {
 
   app.delete('/api/audit-logs/:id', async (req, res) => {
     const actor = getActor(req);
-    if (!actor || actor.role !== 'Super Admin') {
+    if (!actor || !canDeleteAuditLogs(actor.role)) {
       res.status(403).json({
         success: false,
         message: 'เฉพาะ Super Admin เท่านั้นที่สามารถลบประวัติการแก้ไขได้',
@@ -512,7 +512,7 @@ async function startServer() {
     }
     const { id } = req.params;
     const auditLogs = store.deleteAuditLog(id);
-    broadcast({ type: 'auditLogs:updated', payload: auditLogs });
+    broadcastToAuditRoles(auditLogs);
     gasMirror.enqueueMutation({
       method: 'DELETE',
       path: `/api/audit-logs/${encodeURIComponent(id)}`,
@@ -528,7 +528,7 @@ async function startServer() {
 
   app.delete('/api/audit-logs', async (req, res) => {
     const actor = getActor(req);
-    if (!actor || actor.role !== 'Super Admin') {
+    if (!actor || !canDeleteAuditLogs(actor.role)) {
       res.status(403).json({
         success: false,
         message: 'เฉพาะ Super Admin เท่านั้นที่สามารถลบประวัติการแก้ไขได้',
@@ -537,7 +537,7 @@ async function startServer() {
     }
     const targetId = typeof req.query.id === 'string' && req.query.id ? req.query.id : undefined;
     const auditLogs = targetId ? store.deleteAuditLog(targetId) : store.clearAuditLogs();
-    broadcast({ type: 'auditLogs:updated', payload: auditLogs });
+    broadcastToAuditRoles(auditLogs);
     gasMirror.enqueueMutation({
       method: 'DELETE',
       path: targetId ? `/api/audit-logs/${encodeURIComponent(targetId)}` : '/api/audit-logs',

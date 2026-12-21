@@ -6,6 +6,7 @@ import {
   buildPaymentTermAuditEntry,
   buildProductPriceAuditEntry,
   buildQuotationDeleteAuditEntry,
+  canDeleteAuditLogs,
   canViewAuditLogs,
   filterAuditLogs,
   mergeAuditLogs,
@@ -26,11 +27,17 @@ const baseProduct: Product = {
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
-test('canViewAuditLogs restricts access strictly to Super Admin', () => {
+test('canViewAuditLogs allows all authenticated roles while canDeleteAuditLogs restricts deletion to Super Admin', () => {
   assert.equal(canViewAuditLogs('Super Admin'), true);
-  assert.equal(canViewAuditLogs('Admin'), false);
-  assert.equal(canViewAuditLogs('Sale'), false);
+  assert.equal(canViewAuditLogs('Admin'), true);
+  assert.equal(canViewAuditLogs('Sale'), true);
   assert.equal(canViewAuditLogs(undefined), false);
+  assert.equal(canViewAuditLogs(''), false);
+
+  assert.equal(canDeleteAuditLogs('Super Admin'), true);
+  assert.equal(canDeleteAuditLogs('Admin'), false);
+  assert.equal(canDeleteAuditLogs('Sale'), false);
+  assert.equal(canDeleteAuditLogs(undefined), false);
 });
 
 test('buildProductPriceAuditEntry captures previous & new price/discount values and skips non-price edits', () => {

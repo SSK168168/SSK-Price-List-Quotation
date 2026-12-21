@@ -795,10 +795,10 @@ function gasApiDispatch(request) {
       return handleDeleteUser_(ss, mapping, actor, clientId, targetUserId);
     }
 
-    // Audit Logs (Super Admin only)
+    // Audit Logs (All roles can view, Super Admin only can delete)
     if (method === 'GET' && path === '/api/audit-logs') {
       if (!canViewAuditLogsGas_(actor.role)) {
-        return errRes_(403, 'เฉพาะ Super Admin เท่านั้นที่ดูประวัติการแก้ไขได้');
+        return errRes_(403, 'ไม่มีสิทธิ์เข้าถึงประวัติการแก้ไข');
       }
       return {
         success: true,
@@ -3032,7 +3032,7 @@ function saveMetaBatch_(ss, mapping, direction, summary, category, action, title
 }
 
 function canViewAuditLogsGas_(role) {
-  return role === 'Super Admin';
+  return role === 'Super Admin' || role === 'Admin' || role === 'Sale';
 }
 
 function getAuditLogsMeta_() {

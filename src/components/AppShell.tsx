@@ -237,15 +237,15 @@ export const AppShell: React.FC<AppShellProps> = ({
       label: t('ประวัติการแก้ไข', 'Audit Log'),
       shortLabel: t('ประวัติแก้ไข', 'Audit Log'),
       icon: <ShieldCheck className="w-5 h-5" />,
-      adminOrSuperAdminOnly: true,
     },
   ];
 
   const visibleNavItems = navItems.filter(
     (item) =>
       (!item.superAdminOnly || user.role === 'Super Admin') &&
-      (!item.adminOrSuperAdminOnly || canAccessBackorders(user.role) || (item.id === 'audit-log' && canViewAuditLogs(user.role))) &&
-      (!item.backorderViewOnly || canViewBackorderRecords(user.role))
+      (!item.adminOrSuperAdminOnly || canAccessBackorders(user.role)) &&
+      (!item.backorderViewOnly || canViewBackorderRecords(user.role)) &&
+      (item.id !== 'audit-log' || canViewAuditLogs(user.role))
   );
 
   const activeTitle =

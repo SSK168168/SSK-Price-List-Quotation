@@ -133,7 +133,7 @@ import {
   getTodayIsoDate,
   toIsoDateInputValue,
 } from './shared/backorderUtils';
-import { canViewAuditLogs } from './shared/auditLog';
+import { canDeleteAuditLogs, canViewAuditLogs } from './shared/auditLog';
 import { resolvePublicAssetUrl } from './shared/gasRemoteHelpers';
 import { getLocale, type Language } from './shared/i18n';
 import {
@@ -4570,7 +4570,7 @@ export default function App({
                     setAuditLogs(filterClientAuditLogs(res.auditLogs || []));
                   }}
                   onDeleteEntry={
-                    user.role === 'Super Admin'
+                    canDeleteAuditLogs(user.role)
                       ? async (id: string) => {
                           if (!user) return;
                           deletedAuditLogIdsRef.current.add(id);
@@ -4589,7 +4589,7 @@ export default function App({
                       : undefined
                   }
                   onDeleteAll={
-                    user.role === 'Super Admin'
+                    canDeleteAuditLogs(user.role)
                       ? async () => {
                           if (!user) return;
                           let maxMs = Date.now();
