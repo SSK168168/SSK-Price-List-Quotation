@@ -152,20 +152,20 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
       <div className="shrink-0 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-[#0071E3] dark:text-[#0A84FF] shrink-0" />
-            <h2 className="text-lg sm:text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+            <BookOpen className="w-5 h-5 text-[#007AFF] dark:text-[#0A84FF] shrink-0" />
+            <h2 className="text-lg sm:text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
               {t('คู่มือการใช้งานระบบ', 'System User Guide')}
             </h2>
           </div>
-          <p className="text-xs sm:text-sm text-[#86868B] dark:text-[#98989D] mt-0.5 flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <p className="text-xs sm:text-sm text-[var(--macos-text-secondary)] mt-0.5 flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-[#248A3D] dark:text-[#30D158] shrink-0" />
             <span>{roleDescription}</span>
           </p>
         </div>
 
         {/* Manual Search Box with Clear X */}
         <div className="relative w-full lg:w-72 shrink-0">
-          <Search className="w-4 h-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -179,14 +179,14 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
             data-search-input="true"
             placeholder={t('ค้นหาหัวข้อในคู่มือ...', 'Search guide topics...')}
             aria-label={t('ค้นหาคู่มือการใช้งาน', 'Search user guide')}
-            className="w-full min-h-[40px] pl-9 pr-9 py-1.5 rounded-lg bg-white dark:bg-[#2C2C2E] border border-black/[0.10] dark:border-white/[0.10] text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] focus:outline-none focus:ring-2 focus:ring-[#0071E3]/30 dark:focus:ring-[#0A84FF]/30"
+            className="w-full min-h-[40px] pl-10 pr-9 py-1.5 rounded-full bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
               aria-label={t('ล้างคำค้นหา', 'Clear search')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-[#86868B] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A] cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -204,7 +204,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
               if (idx >= 0) goToChapterIndex(idx);
             }}
             aria-label={t('เลือกหน้าคู่มือ', 'Select guide page')}
-            className="flex-1 min-w-0 min-h-[42px] rounded-lg bg-white dark:bg-[#2C2C2E] border border-black/[0.10] dark:border-white/[0.10] px-3 py-2 text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]"
+            className="flex-1 min-w-0 min-h-[42px] rounded-xl bg-[var(--macos-surface)] border border-[var(--macos-hairline)] px-3 py-2 text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]"
           >
             {filteredChapters.map((chapter, idx) => (
               <option key={chapter.id} value={chapter.id}>
@@ -212,7 +212,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
               </option>
             ))}
           </select>
-          <span className="shrink-0 text-xs font-semibold text-[#86868B] dark:text-[#98989D] tabular-nums px-2">
+          <span className="shrink-0 text-xs font-semibold text-[var(--macos-text-secondary)] tabular-nums px-2">
             {activeIndex + 1}/{filteredChapters.length}
           </span>
         </div>
@@ -223,13 +223,13 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
         {/* Desktop Chapter Index Rail */}
         <nav
           aria-label={t('สารบัญคู่มือการใช้งาน', 'Guide Table of Contents')}
-          className="hidden lg:flex flex-col w-72 shrink-0 bg-white dark:bg-[#2C2C2E] border border-black/[0.07] dark:border-white/[0.08] rounded-xl overflow-hidden"
+          className="hidden lg:flex flex-col w-72 shrink-0 macos-panel overflow-hidden"
         >
-          <div className="shrink-0 px-4 py-3 border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between">
+          <div className="shrink-0 px-4 py-3 border-b border-[var(--macos-hairline)] flex items-center justify-between">
             <span className="text-xs font-bold text-[#1D1D1F]/85 dark:text-[#F5F5F7] uppercase tracking-wide">
               {t('สารบัญคู่มือ', 'Contents')}
             </span>
-            <span className="text-xs font-semibold text-[#86868B] dark:text-[#98989D] tabular-nums">
+            <span className="text-xs font-semibold text-[var(--macos-text-secondary)] tabular-nums">
               {filteredChapters.length} {t('หน้า', 'pages')}
             </span>
           </div>
@@ -241,17 +241,17 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                   key={chapter.id}
                   type="button"
                   onClick={() => goToChapterIndex(idx)}
-                  className={`w-full text-left px-3 py-2.5 rounded-lg transition-colors flex items-start gap-2.5 cursor-pointer ${
+                  className={`w-full text-left px-3 py-2.5 rounded-[10px] transition-colors flex items-start gap-2.5 cursor-pointer ${
                     isActive
-                      ? 'bg-[#0071E3] text-white dark:bg-[#0A84FF]'
-                      : 'text-[#1D1D1F]/85 dark:text-[#D1D1D6] hover:bg-[#E5E5EA]/70 dark:hover:bg-white/[0.08]'
+                      ? 'bg-[#007AFF] text-white dark:bg-[#0A84FF] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]'
+                      : 'text-[#1D1D1F]/85 dark:text-[#D1D1D6] hover:bg-[#F2F2F7] dark:hover:bg-white/[0.08]'
                   }`}
                 >
                   <span
                     className={`shrink-0 text-xs font-bold tabular-nums mt-0.5 ${
                       isActive
-                        ? 'text-sky-200 dark:text-sky-100'
-                        : 'text-[#0071E3] dark:text-[#0A84FF]'
+                        ? 'text-white/85'
+                        : 'text-[#007AFF] dark:text-[#0A84FF]'
                     }`}
                   >
                     {String(idx + 1).padStart(2, '0')}
@@ -263,7 +263,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
               );
             })}
             {filteredChapters.length === 0 && (
-              <div className="px-3 py-6 text-center text-xs text-[#86868B] dark:text-[#98989D]">
+              <div className="px-3 py-6 text-center text-xs text-[var(--macos-text-secondary)]">
                 {t('ไม่พบหัวข้อที่ค้นหา', 'No matching topics')}
               </div>
             )}
@@ -271,7 +271,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
         </nav>
 
         {/* Active Guide Page Panel */}
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-white dark:bg-[#2C2C2E] border border-black/[0.07] dark:border-white/[0.08] rounded-xl overflow-hidden">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col macos-panel overflow-hidden">
           {!activeChapter ? (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-2">
               <Search className="w-8 h-8 text-[#C7C7CC] dark:text-[#636366]" />
@@ -281,7 +281,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="mt-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#0071E3] text-white hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] cursor-pointer"
+                className="mt-1 px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] text-white hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] cursor-pointer transition-colors"
               >
                 {t('แสดงคู่มือทั้งหมด', 'Show all sections')}
               </button>
@@ -294,17 +294,17 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                 className="flex-1 min-h-0 overflow-y-auto scroll-touch p-4 sm:p-6 space-y-5"
               >
                 {/* Chapter Header */}
-                <div className="pb-4 border-b border-black/[0.07] dark:border-white/[0.08] space-y-1">
-                  <div className="text-xs font-bold text-[#0071E3] dark:text-[#0A84FF] tabular-nums">
+                <div className="pb-4 border-b border-[var(--macos-hairline)] space-y-1">
+                  <div className="text-xs font-bold text-[#007AFF] dark:text-[#0A84FF] tabular-nums">
                     {t(
                       `หน้าที่ ${activeIndex + 1} จาก ${filteredChapters.length}`,
                       `Page ${activeIndex + 1} of ${filteredChapters.length}`
                     )}
                   </div>
-                  <h3 className="text-lg sm:text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  <h3 className="text-lg sm:text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7]">
                     {pickText(activeChapter.title, lang)}
                   </h3>
-                  <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-[#98989D] leading-relaxed">
+                  <p className="text-xs sm:text-sm text-[var(--macos-text-secondary)] leading-relaxed">
                     {pickText(activeChapter.summary, lang)}
                   </p>
                 </div>
@@ -319,10 +319,10 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                           'Access Permissions Summary'
                         )}
                       </h4>
-                      <div className="overflow-x-auto rounded-lg border border-black/[0.07] dark:border-white/[0.08]">
+                      <div className="overflow-x-auto macos-inset-group">
                         <table className="w-full text-left border-collapse text-xs sm:text-sm">
                           <thead>
-                            <tr className="bg-[#F5F5F7] dark:bg-[#2C2C2E]/85 border-b border-black/[0.07] dark:border-white/[0.08] text-[#1D1D1F]/85 dark:text-[#F5F5F7]">
+                            <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 border-b border-[var(--macos-hairline)] text-[#1D1D1F]/85 dark:text-[#F5F5F7]">
                               <th className="py-2.5 px-3 font-bold whitespace-nowrap">
                                 {t('ฟีเจอร์ / เมนู', 'Feature / Menu')}
                               </th>
@@ -347,27 +347,27 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                               )}
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-black/[0.05] dark:divide-white/[0.07]">
+                          <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
                             {activeChapter.permissionTable.map((row, rowIdx) => (
                               <tr
                                 key={rowIdx}
-                                className="hover:bg-[#F5F5F7]/70 dark:hover:bg-white/[0.05]"
+                                className="hover:bg-[#007AFF]/[0.04] dark:hover:bg-[#0A84FF]/[0.08]"
                               >
                                 <td className="py-2.5 px-3 font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] whitespace-nowrap">
                                   {pickText(row.feature, lang)}
                                 </td>
                                 {showUsersCol && (
-                                  <td className="py-2.5 px-3 text-[#6E6E73] dark:text-[#D1D1D6]">
+                                  <td className="py-2.5 px-3 text-[var(--macos-text-secondary)]">
                                     {pickText(row.users, lang)}
                                   </td>
                                 )}
                                 {showAdminCol && (
-                                  <td className="py-2.5 px-3 text-[#6E6E73] dark:text-[#D1D1D6]">
+                                  <td className="py-2.5 px-3 text-[var(--macos-text-secondary)]">
                                     {pickText(row.admin, lang)}
                                   </td>
                                 )}
                                 {showSuperAdminCol && (
-                                  <td className="py-2.5 px-3 text-[#6E6E73] dark:text-[#D1D1D6]">
+                                  <td className="py-2.5 px-3 text-[var(--macos-text-secondary)]">
                                     {pickText(row.superAdmin, lang)}
                                   </td>
                                 )}
@@ -381,14 +381,14 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
 
                 {/* Step-by-step Cards */}
                 {activeChapter.kind === 'steps' && (
-                  <div className="space-y-4">
+                  <div className="macos-inset-group divide-y divide-[var(--macos-hairline)]">
                     {activeChapter.steps.map((step, sIdx) => (
                       <section
                         key={step.id}
-                        className="rounded-xl border border-black/[0.07] dark:border-white/[0.08] bg-[#F5F5F7]/70 dark:bg-[#1C1C1E] p-4 sm:p-5 space-y-3"
+                        className="p-4 sm:p-5 space-y-3"
                       >
                         <div className="flex items-start gap-3">
-                          <div className="shrink-0 w-8 h-8 rounded-lg bg-[#0071E3] dark:bg-[#0A84FF] text-white text-sm font-bold flex items-center justify-center tabular-nums">
+                          <div className="shrink-0 w-8 h-8 rounded-[10px] bg-[#007AFF] dark:bg-[#0A84FF] text-white text-sm font-bold flex items-center justify-center tabular-nums shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]">
                             {sIdx + 1}
                           </div>
                           <div className="min-w-0 flex-1 space-y-1">
@@ -396,7 +396,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                               {t(`ขั้นตอนที่ ${sIdx + 1}: `, `Step ${sIdx + 1}: `)}
                               {pickText(step.title, lang)}
                             </h4>
-                            <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-[#98989D] leading-relaxed">
+                            <p className="text-xs sm:text-sm text-[var(--macos-text-secondary)] leading-relaxed">
                               {pickText(step.description, lang)}
                             </p>
                           </div>
@@ -405,14 +405,14 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                         <ul className="space-y-2 pl-2 sm:pl-11 text-xs sm:text-sm text-[#1D1D1F]/85 dark:text-[#D1D1D6] leading-relaxed">
                           {step.details.map((detail, dIdx) => (
                             <li key={dIdx} className="flex items-start gap-2">
-                              <span className="mt-2 w-1.5 h-1.5 rounded-full bg-[#0071E3] dark:bg-sky-400 shrink-0" />
+                              <span className="mt-2 w-1.5 h-1.5 rounded-full bg-[#007AFF] dark:bg-[#0A84FF] shrink-0" />
                               <span>{pickText(detail, lang)}</span>
                             </li>
                           ))}
                         </ul>
 
                         {step.tip && (
-                          <div className="sm:ml-11 flex items-start gap-2 rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+                          <div className="sm:ml-11 flex items-start gap-2 rounded-xl border border-amber-500/25 dark:border-amber-400/25 bg-amber-500/[0.08] dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
                             <Lightbulb className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                             <span>
                               <strong>{t('คำแนะนำ:', 'Tip:')}</strong>{' '}
@@ -431,10 +431,10 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                     {activeChapter.notes.map((note, nIdx) => (
                       <div
                         key={nIdx}
-                        className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-xs sm:text-sm ${
+                        className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm ${
                           note.tone === 'warning'
-                            ? 'border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
-                            : 'border-sky-200 dark:border-[#0A84FF]/30 bg-sky-50 dark:bg-[#0A84FF]/12 text-sky-900 dark:text-sky-200'
+                            ? 'border-amber-500/25 dark:border-amber-400/25 bg-amber-500/[0.08] dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
+                            : 'border-[#007AFF]/20 dark:border-[#0A84FF]/30 bg-[#007AFF]/[0.07] dark:bg-[#0A84FF]/12 text-[#0055B3] dark:text-sky-200'
                         }`}
                       >
                         <Info className="w-4 h-4 shrink-0 mt-0.5" />
@@ -455,7 +455,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                           'เลือกเงื่อนไขชำระเงินตัวอย่าง',
                           'Select sample payment terms'
                         )}
-                        className="col-span-2 sm:col-span-1 w-full sm:w-auto min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg pl-3 pr-8 py-1.5 text-base sm:text-xs text-[#1D1D1F] dark:text-[#F5F5F7]"
+                        className="col-span-2 sm:col-span-1 w-full sm:w-auto min-h-[38px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-full pl-3.5 pr-8 py-1.5 text-base sm:text-xs font-medium text-[#1D1D1F] dark:text-[#F5F5F7]"
                       >
                         <option value="เงินสด">{t('เงินสด', 'Cash')}</option>
                         <option value="30">{t('30 วัน', '30 Days')}</option>
@@ -463,28 +463,28 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                         <option value="90">{t('90 วัน', '90 Days')}</option>
                       </select>
 
-                      <label className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-1.5 rounded-lg border border-black/[0.10] dark:border-white/[0.10] bg-[#F5F5F7] dark:bg-[#3A3A3C] cursor-pointer">
+                      <label className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-[#F2F2F7] dark:bg-[#323236] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={sampleIncludeFree}
                           onChange={(e) => setSampleIncludeFree(e.target.checked)}
-                          className="rounded text-[#0071E3]"
+                          className="rounded text-[#007AFF]"
                         />
                         <span>{t('มีสินค้าแถม', 'Free Item')}</span>
                       </label>
 
-                      <label className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-1.5 rounded-lg border border-black/[0.10] dark:border-white/[0.10] bg-[#F5F5F7] dark:bg-[#3A3A3C] cursor-pointer">
+                      <label className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-[#F2F2F7] dark:bg-[#323236] cursor-pointer">
                         <input
                           type="checkbox"
                           checked={sampleIncludeVat}
                           onChange={(e) => setSampleIncludeVat(e.target.checked)}
-                          className="rounded text-[#0071E3]"
+                          className="rounded text-[#007AFF]"
                         />
                         <span>VAT 7%</span>
                       </label>
                     </div>
 
-                    <div className="bg-[#F2F2F7] dark:bg-[#1C1C1E] rounded-2xl p-3 sm:p-5 border border-black/[0.07] dark:border-white/[0.08]">
+                    <div className="bg-[#E5E5EA]/75 dark:bg-[#161618]/80 rounded-2xl p-3 sm:p-5 border border-[var(--macos-hairline)]">
                       <ResponsiveA4Preview>
                         <QuotationA4Sheet
                           quoteNumber="QT6911001"
@@ -519,18 +519,18 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
               </div>
 
               {/* Multi-Page Pagination Bar */}
-              <div className="shrink-0 px-4 py-3 border-t border-black/[0.07] dark:border-white/[0.08] bg-[#F5F5F7]/85 dark:bg-[#1C1C1E] flex items-center justify-between gap-2">
+              <div className="shrink-0 px-4 py-3 border-t border-[var(--macos-hairline)] macos-toolbar flex items-center justify-between gap-2">
                 <button
                   type="button"
                   disabled={activeIndex <= 0}
                   onClick={() => goToChapterIndex(activeIndex - 1)}
-                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-lg border border-black/[0.10] dark:border-white/[0.10] bg-white dark:bg-[#3A3A3C] text-xs sm:text-sm font-semibold text-[#1D1D1F]/85 dark:text-[#F5F5F7] hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-[var(--macos-surface)] text-xs sm:text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
                 >
                   <ChevronLeft className="w-4 h-4 shrink-0" />
                   <span>{t('หน้าก่อนหน้า', 'Previous')}</span>
                 </button>
 
-                <span className="text-xs font-bold text-[#6E6E73] dark:text-[#D1D1D6] tabular-nums">
+                <span className="text-xs font-bold text-[var(--macos-text-secondary)] tabular-nums">
                   {t(
                     `หน้า ${activeIndex + 1} / ${filteredChapters.length}`,
                     `Page ${activeIndex + 1} / ${filteredChapters.length}`
@@ -541,7 +541,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                   type="button"
                   disabled={activeIndex >= filteredChapters.length - 1}
                   onClick={() => goToChapterIndex(activeIndex + 1)}
-                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-lg bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-xs sm:text-sm font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-full bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-xs sm:text-sm font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
                 >
                   <span>{t('หน้าถัดไป', 'Next')}</span>
                   <ChevronRight className="w-4 h-4 shrink-0" />

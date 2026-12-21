@@ -27,7 +27,7 @@ export const UndoToastStack: React.FC<UndoToastStackProps> = ({ toasts, onDismis
           <div
             key={toast.id}
             role="status"
-            className="pointer-events-auto relative overflow-hidden rounded-2xl bg-[#1D1D1F]/92 dark:bg-[#2C2C2E]/95 backdrop-blur-xl text-white shadow-2xl border border-white/[0.12] px-4 py-2.5 flex items-center gap-3 animate-toast-enter"
+            className="pointer-events-auto relative overflow-hidden rounded-2xl bg-[#242428]/92 dark:bg-[#242428]/95 backdrop-blur-2xl text-white border border-[var(--macos-hairline)] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.12),0_12px_32px_rgba(0,0,0,0.35)] px-4 py-2.5 flex items-center gap-3 animate-toast-enter"
           >
             <div className="flex-1 min-w-0">
               <p className="text-xs sm:text-[13px] font-medium text-[#F5F5F7] leading-snug line-clamp-2">
@@ -47,7 +47,7 @@ export const UndoToastStack: React.FC<UndoToastStackProps> = ({ toasts, onDismis
                   onDismiss(toast.id);
                 }
               }}
-              className="shrink-0 min-h-[34px] px-3 py-1.5 rounded-xl bg-[#0A84FF]/20 hover:bg-[#0A84FF]/30 active:scale-[0.97] text-[#409CFF] font-semibold text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+              className="shrink-0 min-h-[34px] px-3.5 py-1.5 rounded-full bg-[#0A84FF]/22 hover:bg-[#0A84FF]/32 active:scale-[0.97] text-[#409CFF] font-semibold text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0A84FF]/40"
             >
               <RotateCcw size={13} className={isBusy ? 'animate-spin' : ''} />
               {resolved.actionLabel}
@@ -62,7 +62,7 @@ export const UndoToastStack: React.FC<UndoToastStackProps> = ({ toasts, onDismis
               }}
               aria-label={t('ปิดและดำเนินการตามคำสั่งล่าสุด', 'Dismiss and keep latest change')}
               title={t('ปิดและดำเนินการทันที', 'Dismiss and keep change')}
-              className="shrink-0 min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-xl text-[#98989D] hover:text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50"
+              className="shrink-0 min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-full text-[#98989D] hover:text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-[#0A84FF]/40"
             >
               <X size={14} />
             </button>

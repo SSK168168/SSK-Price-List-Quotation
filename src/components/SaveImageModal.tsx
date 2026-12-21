@@ -480,16 +480,16 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
   return createPortal(
     <div
       ref={dialogRef}
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={t('บันทึกรูปภาพ', 'Save Quotation Image')}
     >
-      <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.07] dark:border-white/[0.08] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-full flex flex-col animate-modal-enter">
-        <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-2">
+      <div className="macos-sheet w-full max-w-lg overflow-hidden max-h-full flex flex-col animate-modal-enter">
+        <div className="shrink-0 macos-toolbar px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--macos-hairline)] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <FolderOpen className="w-4 h-4 text-[#0071E3] dark:text-[#0A84FF] shrink-0" />
-            <h3 className="text-sm sm:text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+            <FolderOpen className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0" />
+            <h3 className="text-sm sm:text-base font-semibold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
               {t('บันทึกรูปภาพ', 'Save Image')}
             </h3>
           </div>
@@ -498,7 +498,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
             onClick={onClose}
             disabled={exporting}
             aria-label={t('ปิดหน้าต่างบันทึกรูปภาพ', 'Close Save Image dialog')}
-            className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#86868B] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] disabled:opacity-50"
+            className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] disabled:opacity-50 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -515,11 +515,11 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
             <div>
               <label
                 htmlFor="qt-export-filename"
-                className="block text-xs font-semibold text-[#1D1D1F]/85 dark:text-[#D1D1D6] mb-1.5"
+                className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] mb-1.5"
               >
                 {t('ชื่อไฟล์ (File Name)', 'File Name')}
               </label>
-              <div className="flex items-center rounded-lg border border-black/[0.10] dark:border-white/[0.10] bg-[#F5F5F7] dark:bg-[#3A3A3C] overflow-hidden focus-within:border-[#0071E3] dark:focus-within:border-sky-400">
+              <div className="flex items-center rounded-[10px] border border-[var(--macos-hairline)] bg-[#F2F2F7] dark:bg-[#323236] overflow-hidden focus-within:border-[#007AFF] dark:focus-within:border-[#0A84FF] focus-within:ring-[3px] focus-within:ring-[var(--macos-focus-ring)]">
                 <input
                   id="qt-export-filename"
                   type="text"
@@ -529,23 +529,23 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
                   placeholder={defaultFilename || 'QT'}
                   className="flex-1 min-w-0 min-h-[42px] bg-transparent px-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
                 />
-                <span className="px-3 py-2 text-xs font-mono font-semibold text-[#86868B] dark:text-[#98989D] bg-[#F2F2F7] dark:bg-white/[0.09] border-l border-black/[0.07] dark:border-white/[0.10] shrink-0">
+                <span className="px-3 py-2 text-xs font-mono font-semibold text-[var(--macos-text-secondary)] bg-black/[0.04] dark:bg-white/[0.06] border-l border-[var(--macos-hairline-subtle)] shrink-0">
                   .{format === 'png' ? 'png' : 'jpg'}
                 </span>
               </div>
-              <p className="mt-1 text-[11px] text-[#86868B] dark:text-[#98989D] truncate">
+              <p className="mt-1.5 text-[11px] text-[var(--macos-text-secondary)] truncate">
                 {t('ไฟล์ที่จะบันทึก:', 'Output file:')}{' '}
-                <strong className="text-[#1D1D1F]/85 dark:text-[#F5F5F7]">
+                <strong className="text-[#1D1D1F] dark:text-[#F5F5F7]">
                   {finalPreviewName}
                 </strong>
               </p>
             </div>
 
             <div>
-              <span className="block text-xs font-semibold text-[#1D1D1F]/85 dark:text-[#D1D1D6] mb-1.5">
+              <span className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] mb-1.5">
                 {t('รูปแบบไฟล์รูปภาพ (Format)', 'Image Format')}
               </span>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 divide-x divide-[var(--macos-hairline-subtle)] macos-inset-group overflow-hidden">
                 {(
                   [
                     {
@@ -567,22 +567,22 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
                       type="button"
                       onClick={() => setFormat(opt.id)}
                       aria-pressed={active}
-                      className={`text-left px-3 py-2.5 rounded-lg border transition-colors ${
+                      className={`text-left px-3.5 py-2.5 transition-colors ${
                         active
-                          ? 'border-[#0071E3] dark:border-sky-500 bg-[#0071E3]/5 dark:bg-[#0A84FF]/14'
-                          : 'border-black/[0.07] dark:border-white/[0.10] bg-white dark:bg-white/[0.05] hover:bg-[#F5F5F7] dark:hover:bg-[#48484A]'
+                          ? 'bg-[#007AFF]/[0.09] dark:bg-[#0A84FF]/[0.16]'
+                          : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
                       }`}
                     >
                       <div
-                        className={`text-xs font-bold ${
+                        className={`text-xs font-semibold ${
                           active
-                            ? 'text-[#0071E3] dark:text-[#409CFF]'
+                            ? 'text-[#007AFF] dark:text-[#409CFF]'
                             : 'text-[#1D1D1F] dark:text-[#F5F5F7]'
                         }`}
                       >
                         {opt.label}
                       </div>
-                      <div className="text-[11px] text-[#86868B] dark:text-[#98989D] mt-0.5">
+                      <div className="text-[11px] text-[var(--macos-text-secondary)] mt-0.5">
                         {opt.desc}
                       </div>
                     </button>
@@ -592,8 +592,8 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
             </div>
 
             {previewFallbackUrl && (
-              <div className="rounded-lg border border-black/[0.07] dark:border-white/[0.10] bg-[#F5F5F7] dark:bg-[#2C2C2E]/65 p-3 space-y-2">
-                <p className="text-[11px] font-medium text-[#6E6E73] dark:text-[#D1D1D6]">
+              <div className="macos-inset-group bg-[#F5F5F7] dark:bg-[#1E1E22] p-3 space-y-2">
+                <p className="text-[11px] font-medium text-[var(--macos-text-secondary)]">
                   {t(
                     'แตะค้างที่รูปภาพด้านล่างแล้วเลือก "บันทึกรูปภาพ" หากอุปกรณ์จำกัดการดาวน์โหลดไฟล์:',
                     'Press and hold the image below to save if your device restricts file downloads:'
@@ -602,15 +602,15 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
                 <img
                   src={previewFallbackUrl}
                   alt={finalPreviewName}
-                  className="w-full max-h-60 object-contain rounded border border-black/[0.07] dark:border-white/[0.10] bg-white"
+                  className="w-full max-h-60 object-contain rounded-lg border border-[var(--macos-hairline)] bg-white"
                 />
               </div>
             )}
 
             {blockedReason && (
-              <div className="rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 p-3 space-y-2 text-[11px] text-amber-900 dark:text-amber-200">
+              <div className="rounded-xl bg-[#FF9500]/[0.09] dark:bg-[#FF9F0A]/[0.14] border border-[#FF9500]/25 dark:border-[#FF9F0A]/30 p-3 space-y-2 text-[11px] text-amber-900 dark:text-amber-200">
                 <div className="flex items-start gap-2 font-semibold">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-4 h-4 text-[#FF9500] dark:text-[#FF9F0A] shrink-0 mt-0.5" />
                   <span>
                     {blockedReason === 'iframe-restricted'
                       ? t(
@@ -635,7 +635,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
                       href={window.location.href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0071E3] hover:bg-[#0077ED] text-white font-semibold transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#007AFF] hover:bg-[#006BE0] text-white font-semibold transition-colors"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>{t('เปิดแท็บใหม่เพื่อเลือกโฟลเดอร์', 'Open in New Tab')}</span>
@@ -645,7 +645,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
                     type="button"
                     disabled={exporting}
                     onClick={() => void handleSave('download')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-[#3A3A3C] border border-amber-400 dark:border-amber-600 text-amber-900 dark:text-amber-200 font-semibold hover:bg-amber-100/70 dark:hover:bg-[#48484A] disabled:opacity-50 transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-[#323236] border border-[#FF9500]/40 text-amber-900 dark:text-amber-200 font-semibold hover:bg-amber-100/70 dark:hover:bg-white/10 disabled:opacity-50 transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>{t('ดาวน์โหลดไฟล์เลย', 'Download Now')}</span>
@@ -655,12 +655,12 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
             )}
           </div>
 
-          <div className="shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 sm:px-5 py-3 bg-[#F5F5F7] dark:bg-[#1C1C1E]/65 border-t border-black/[0.07] dark:border-white/[0.08]">
+          <div className="shrink-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 sm:px-5 py-3 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)]">
             <button
               type="button"
               onClick={onClose}
               disabled={exporting}
-              className="min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold bg-[#E5E5EA] hover:bg-[#D1D1D6] dark:bg-[#3A3A3C] dark:hover:bg-[#48484A] text-[#1D1D1F]/85 dark:text-[#F5F5F7] order-3 sm:order-1 disabled:opacity-50 whitespace-nowrap"
+              className="min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] order-3 sm:order-1 disabled:opacity-50 whitespace-nowrap transition-colors"
             >
               {t('ยกเลิก', 'Cancel')}
             </button>
@@ -670,7 +670,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
                   type="button"
                   disabled={exporting}
                   onClick={() => void handleNativeShare()}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-white/[0.09] border border-black/[0.10] dark:border-white/[0.10] text-[#1D1D1F]/85 dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-[#48484A] disabled:opacity-50 transition-colors order-3 sm:order-1 whitespace-nowrap"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] disabled:opacity-50 transition-colors order-3 sm:order-1 whitespace-nowrap"
                 >
                   <Share2 className="w-3.5 h-3.5 shrink-0" />
                   <span>{t('แชร์ / บันทึกรูป', 'Share / Photos')}</span>
@@ -680,7 +680,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
                 type="button"
                 disabled={exporting}
                 onClick={() => void handleSave('download')}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-white/[0.09] border border-black/[0.10] dark:border-white/[0.10] text-[#1D1D1F]/85 dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-[#48484A] disabled:opacity-50 transition-colors order-2 sm:order-2 whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] disabled:opacity-50 transition-colors order-2 sm:order-2 whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('ดาวน์โหลดเลย', 'Download')}</span>
@@ -688,7 +688,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
               <button
                 type="submit"
                 disabled={exporting}
-                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] disabled:opacity-50 text-white transition-colors order-1 sm:order-3 whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] disabled:opacity-50 text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] transition-colors order-1 sm:order-3 whitespace-nowrap"
               >
                 <Save className="w-3.5 h-3.5 shrink-0" />
                 <span>

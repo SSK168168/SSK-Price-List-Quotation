@@ -642,12 +642,12 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
       {/* Top Toolbar */}
       <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3">
         <div>
-          <h2 className="text-lg sm:text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+          <h2 className="text-lg sm:text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7]">
             {isEditingMode
               ? t(`แก้ไขรายการค้างส่ง (${draft.id || ''})`, `Edit Backorder (${draft.id || ''})`)
               : t('รายการค้างส่ง', 'Backorders / Pending Deliveries')}
           </h2>
-          <p className="text-xs sm:text-sm text-[#6E6E73] dark:text-[#98989D]">
+          <p className="text-xs sm:text-sm text-[var(--macos-text-secondary)]">
             {draft.items.length} {t('รายการสินค้า', 'items')} · {t('ยอดรวม', 'Total')}{' '}
             <strong className="text-[#1D1D1F] dark:text-white tabular-nums">
               {formatPrice(grandTotal)} ฿
@@ -660,7 +660,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] disabled:opacity-50 text-white shadow-[0_1px_4px_rgba(0,113,227,0.28)] transition-colors whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] disabled:opacity-50 text-white shadow-[0_1px_4px_rgba(0,122,255,0.28)] transition-colors whitespace-nowrap"
           >
             <Save className="w-4 h-4 shrink-0" />
             <span>
@@ -677,9 +677,9 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
       {/* Scrollable Body */}
       <div className="space-y-4 flex-1 min-h-0 overflow-y-auto scroll-touch pr-0.5 sm:pr-1 pb-4">
         {isEditingMode && (
-          <div className="bg-[#ECECF1] dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.10] rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#1D1D1F] dark:text-[#F5F5F7]">
+          <div className="macos-inset-group px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#1D1D1F] dark:text-[#F5F5F7]">
             <div className="flex items-center gap-2 font-medium">
-              <Lock className="w-4 h-4 shrink-0 text-[#0071E3] dark:text-[#0A84FF]" />
+              <Lock className="w-4 h-4 shrink-0 text-[#007AFF] dark:text-[#0A84FF]" />
               <span>
                 {t('กำลังแก้ไขรายการค้างส่งรหัส', 'Editing Backorder')}{' '}
                 <strong className="font-mono-nums">{draft.id}</strong>
@@ -688,7 +688,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
             <button
               type="button"
               onClick={onExitEditMode}
-              className="px-3 py-1.5 rounded-full bg-white dark:bg-[#3A3A3C] border border-black/[0.14] dark:border-white/[0.14] font-semibold text-[#0071E3] dark:text-[#409CFF] hover:bg-[#F5F5F7] dark:hover:bg-[#48484A]"
+              className="px-3.5 py-1.5 rounded-full bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] font-semibold text-[#007AFF] dark:text-[#409CFF] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] transition-colors"
             >
               {t('ยกเลิกการแก้ไข / สร้างรายการใหม่', 'Exit Edit / New Backorder')}
             </button>
@@ -698,340 +698,344 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
         {/* Customer (ONLY 4 fields) & Order Info */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Customer Information - Strictly ONLY รหัสลูกค้า, ชื่อลูกค้า *, ที่อยู่, การขนส่ง */}
-          <div className="lg:col-span-7 bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.10] rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)] space-y-3">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-black/[0.09] dark:border-white/[0.08]">
+          <div className="lg:col-span-7 macos-panel flex flex-col overflow-visible">
+            <div className="px-4 py-2.5 border-b border-[var(--macos-hairline)] flex items-center justify-between gap-2">
               <h3 className="text-[13px] font-bold tracking-[-0.01em] text-[#1D1D1F] dark:text-[#F5F5F7]">
                 {t('ข้อมูลลูกค้า', 'Customer Information')}
               </h3>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="relative">
-                <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] mb-1">
-                  {t('รหัสลูกค้า', 'Customer ID')}
-                </label>
-                <input
-                  type="text"
-                  value={draft.customerId}
-                  onFocus={() => setCustIdSuggestionsOpen(true)}
-                  onBlur={() => setTimeout(() => setCustIdSuggestionsOpen(false), 180)}
-                  onChange={(e) => {
-                    onUpdateDraft((p) => ({ ...p, customerId: e.target.value }));
-                    setCustIdSuggestionsOpen(true);
-                    setCustIdActiveIdx(-1);
-                  }}
-                  onKeyDown={(e) => {
-                    if (isImeComposingEvent(e)) return;
-                    if (e.key === 'Escape') {
-                      if (custIdSuggestionsOpen) {
-                        e.preventDefault();
-                        setCustIdSuggestionsOpen(false);
-                        setCustIdActiveIdx(-1);
-                      }
-                      return;
-                    }
-                    if (!custIdSuggestionsOpen || matchingCustById.length === 0) return;
-                    if (e.key === 'ArrowDown') {
-                      e.preventDefault();
-                      setCustIdActiveIdx((prev) => {
-                        const next = moveListIndex(prev, 1, matchingCustById.length);
-                        requestAnimationFrame(() =>
-                          custIdItemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-                        );
-                        return next;
-                      });
-                    } else if (e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      setCustIdActiveIdx((prev) => {
-                        const next = moveListIndex(prev, -1, matchingCustById.length);
-                        requestAnimationFrame(() =>
-                          custIdItemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-                        );
-                        return next;
-                      });
-                    } else if (
-                      e.key === 'Enter' &&
-                      custIdActiveIdx >= 0 &&
-                      matchingCustById[custIdActiveIdx]
-                    ) {
-                      e.preventDefault();
-                      selectCustomer(matchingCustById[custIdActiveIdx]);
-                    }
-                  }}
-                  placeholder={t('พิมพ์หรือเลือกรหัสลูกค้า...', 'Type or select customer ID...')}
-                  className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#6E6E73] dark:placeholder:text-[#98989D] focus:outline-none focus:border-[#0071E3] dark:focus:border-[#0A84FF]"
-                />
-                {custIdSuggestionsOpen && matchingCustById.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-[#2C2C2E] border border-black/[0.14] dark:border-white/[0.12] rounded-xl shadow-xl max-h-52 overflow-y-auto scroll-touch z-30">
-                    {matchingCustById.map((c, idx) => (
-                      <button
-                        key={c.id}
-                        ref={(el) => {
-                          custIdItemRefs.current[idx] = el;
-                        }}
-                        type="button"
-                        onMouseDown={(e) => {
+            <div className="divide-y divide-[var(--macos-hairline)]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--macos-hairline)]">
+                <div className="relative px-4 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                  <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                    {t('รหัสลูกค้า', 'Customer ID')}
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.customerId}
+                    onFocus={() => setCustIdSuggestionsOpen(true)}
+                    onBlur={() => setTimeout(() => setCustIdSuggestionsOpen(false), 180)}
+                    onChange={(e) => {
+                      onUpdateDraft((p) => ({ ...p, customerId: e.target.value }));
+                      setCustIdSuggestionsOpen(true);
+                      setCustIdActiveIdx(-1);
+                    }}
+                    onKeyDown={(e) => {
+                      if (isImeComposingEvent(e)) return;
+                      if (e.key === 'Escape') {
+                        if (custIdSuggestionsOpen) {
                           e.preventDefault();
-                          selectCustomer(c);
-                        }}
-                        onClick={() => selectCustomer(c)}
-                        className={`w-full min-h-[44px] text-left px-3 py-2 text-xs hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A] border-b border-black/[0.08] dark:border-white/[0.08] last:border-b-0 ${
-                          custIdActiveIdx === idx ? 'bg-sky-50 dark:bg-sky-950/50' : ''
-                        }`}
-                      >
-                        <div className="font-bold text-[#0071E3] dark:text-[#0A84FF]">
-                          {c.code} · {c.name}
-                          {c.branch ? ` (${c.branch})` : ''}
-                        </div>
-                        <div className="text-[11px] text-[#6E6E73] dark:text-[#98989D] truncate">
-                          {c.address || '-'} {c.shipping ? `· ${c.shipping}` : ''}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="relative">
-                <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] mb-1">
-                  {t('ชื่อลูกค้า *', 'Customer Name *')}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={draft.customerName}
-                  onFocus={() => setCustNameSuggestionsOpen(true)}
-                  onBlur={() => setTimeout(() => setCustNameSuggestionsOpen(false), 180)}
-                  onChange={(e) => {
-                    onUpdateDraft((p) => ({ ...p, customerName: e.target.value }));
-                    setCustNameSuggestionsOpen(true);
-                    setCustNameActiveIdx(-1);
-                  }}
-                  onKeyDown={(e) => {
-                    if (isImeComposingEvent(e)) return;
-                    if (e.key === 'Escape') {
-                      if (custNameSuggestionsOpen) {
-                        e.preventDefault();
-                        setCustNameSuggestionsOpen(false);
-                        setCustNameActiveIdx(-1);
+                          setCustIdSuggestionsOpen(false);
+                          setCustIdActiveIdx(-1);
+                        }
+                        return;
                       }
-                      return;
-                    }
-                    if (!custNameSuggestionsOpen || matchingCustByName.length === 0) return;
-                    if (e.key === 'ArrowDown') {
-                      e.preventDefault();
-                      setCustNameActiveIdx((prev) => {
-                        const next = moveListIndex(prev, 1, matchingCustByName.length);
-                        requestAnimationFrame(() =>
-                          custNameItemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-                        );
-                        return next;
-                      });
-                    } else if (e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      setCustNameActiveIdx((prev) => {
-                        const next = moveListIndex(prev, -1, matchingCustByName.length);
-                        requestAnimationFrame(() =>
-                          custNameItemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
-                        );
-                        return next;
-                      });
-                    } else if (
-                      e.key === 'Enter' &&
-                      custNameActiveIdx >= 0 &&
-                      matchingCustByName[custNameActiveIdx]
-                    ) {
-                      e.preventDefault();
-                      selectCustomer(matchingCustByName[custNameActiveIdx]);
-                    }
-                  }}
-                  placeholder={t('ระบุชื่อร้าน / ลูกค้า *...', 'Enter store / customer name *...')}
-                  className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#6E6E73] dark:placeholder:text-[#98989D] focus:outline-none focus:border-[#0071E3] dark:focus:border-[#0A84FF]"
-                />
-                {custNameSuggestionsOpen && matchingCustByName.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-[#2C2C2E] border border-black/[0.14] dark:border-white/[0.12] rounded-xl shadow-xl max-h-52 overflow-y-auto scroll-touch z-30">
-                    {matchingCustByName.map((c, idx) => (
-                      <button
-                        key={c.id}
-                        ref={(el) => {
-                          custNameItemRefs.current[idx] = el;
-                        }}
-                        type="button"
-                        onMouseDown={(e) => {
+                      if (!custIdSuggestionsOpen || matchingCustById.length === 0) return;
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setCustIdActiveIdx((prev) => {
+                          const next = moveListIndex(prev, 1, matchingCustById.length);
+                          requestAnimationFrame(() =>
+                            custIdItemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+                          );
+                          return next;
+                        });
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setCustIdActiveIdx((prev) => {
+                          const next = moveListIndex(prev, -1, matchingCustById.length);
+                          requestAnimationFrame(() =>
+                            custIdItemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+                          );
+                          return next;
+                        });
+                      } else if (
+                        e.key === 'Enter' &&
+                        custIdActiveIdx >= 0 &&
+                        matchingCustById[custIdActiveIdx]
+                      ) {
+                        e.preventDefault();
+                        selectCustomer(matchingCustById[custIdActiveIdx]);
+                      }
+                    }}
+                    placeholder={t('พิมพ์หรือเลือกรหัสลูกค้า...', 'Type or select customer ID...')}
+                    className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] focus:outline-none"
+                  />
+                  {custIdSuggestionsOpen && matchingCustById.length > 0 && (
+                    <div className="absolute left-0 right-0 top-full mt-1 macos-sheet max-h-52 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)] z-30">
+                      {matchingCustById.map((c, idx) => (
+                        <button
+                          key={c.id}
+                          ref={(el) => {
+                            custIdItemRefs.current[idx] = el;
+                          }}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            selectCustomer(c);
+                          }}
+                          onClick={() => selectCustomer(c)}
+                          className={`w-full min-h-[44px] text-left px-3.5 py-2 text-xs hover:bg-[#F2F2F7] dark:hover:bg-[#323236] transition-colors ${
+                            custIdActiveIdx === idx ? 'bg-[#007AFF]/10 dark:bg-[#0A84FF]/18' : ''
+                          }`}
+                        >
+                          <div className="font-bold text-[#007AFF] dark:text-[#0A84FF]">
+                            {c.code} · {c.name}
+                            {c.branch ? ` (${c.branch})` : ''}
+                          </div>
+                          <div className="text-[11px] text-[var(--macos-text-secondary)] truncate">
+                            {c.address || '-'} {c.shipping ? `· ${c.shipping}` : ''}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="relative px-4 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                  <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                    {t('ชื่อลูกค้า *', 'Customer Name *')}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={draft.customerName}
+                    onFocus={() => setCustNameSuggestionsOpen(true)}
+                    onBlur={() => setTimeout(() => setCustNameSuggestionsOpen(false), 180)}
+                    onChange={(e) => {
+                      onUpdateDraft((p) => ({ ...p, customerName: e.target.value }));
+                      setCustNameSuggestionsOpen(true);
+                      setCustNameActiveIdx(-1);
+                    }}
+                    onKeyDown={(e) => {
+                      if (isImeComposingEvent(e)) return;
+                      if (e.key === 'Escape') {
+                        if (custNameSuggestionsOpen) {
                           e.preventDefault();
-                          selectCustomer(c);
-                        }}
-                        onClick={() => selectCustomer(c)}
-                        className={`w-full min-h-[44px] text-left px-3 py-2 text-xs hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A] border-b border-black/[0.08] dark:border-white/[0.08] last:border-b-0 ${
-                          custNameActiveIdx === idx ? 'bg-sky-50 dark:bg-sky-950/50' : ''
-                        }`}
-                      >
-                        <div className="font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                          [{c.code}] {c.name}
-                          {c.branch ? ` (${c.branch})` : ''}
-                        </div>
-                        <div className="text-[11px] text-[#6E6E73] dark:text-[#98989D] truncate">
-                          {c.address || '-'} {c.shipping ? `· ${c.shipping}` : ''}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
+                          setCustNameSuggestionsOpen(false);
+                          setCustNameActiveIdx(-1);
+                        }
+                        return;
+                      }
+                      if (!custNameSuggestionsOpen || matchingCustByName.length === 0) return;
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setCustNameActiveIdx((prev) => {
+                          const next = moveListIndex(prev, 1, matchingCustByName.length);
+                          requestAnimationFrame(() =>
+                            custNameItemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+                          );
+                          return next;
+                        });
+                      } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setCustNameActiveIdx((prev) => {
+                          const next = moveListIndex(prev, -1, matchingCustByName.length);
+                          requestAnimationFrame(() =>
+                            custNameItemRefs.current[next]?.scrollIntoView({ block: 'nearest' })
+                          );
+                          return next;
+                        });
+                      } else if (
+                        e.key === 'Enter' &&
+                        custNameActiveIdx >= 0 &&
+                        matchingCustByName[custNameActiveIdx]
+                      ) {
+                        e.preventDefault();
+                        selectCustomer(matchingCustByName[custNameActiveIdx]);
+                      }
+                    }}
+                    placeholder={t('ระบุชื่อร้าน / ลูกค้า *...', 'Enter store / customer name *...')}
+                    className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] focus:outline-none"
+                  />
+                  {custNameSuggestionsOpen && matchingCustByName.length > 0 && (
+                    <div className="absolute left-0 right-0 top-full mt-1 macos-sheet max-h-52 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)] z-30">
+                      {matchingCustByName.map((c, idx) => (
+                        <button
+                          key={c.id}
+                          ref={(el) => {
+                            custNameItemRefs.current[idx] = el;
+                          }}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            selectCustomer(c);
+                          }}
+                          onClick={() => selectCustomer(c)}
+                          className={`w-full min-h-[44px] text-left px-3.5 py-2 text-xs hover:bg-[#F2F2F7] dark:hover:bg-[#323236] transition-colors ${
+                            custNameActiveIdx === idx ? 'bg-[#007AFF]/10 dark:bg-[#0A84FF]/18' : ''
+                          }`}
+                        >
+                          <div className="font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                            [{c.code}] {c.name}
+                            {c.branch ? ` (${c.branch})` : ''}
+                          </div>
+                          <div className="text-[11px] text-[var(--macos-text-secondary)] truncate">
+                            {c.address || '-'} {c.shipping ? `· ${c.shipping}` : ''}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] mb-1">
-                {t('ที่อยู่', 'Address')}
-              </label>
-              <textarea
-                rows={2}
-                value={draft.customerAddress}
-                onChange={(e) =>
-                  onUpdateDraft((p) => ({ ...p, customerAddress: e.target.value }))
-                }
-                placeholder={t('ระบุที่อยู่จัดส่ง...', 'Enter customer address...')}
-                className="w-full bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#6E6E73] dark:placeholder:text-[#98989D] resize-none focus:outline-none focus:border-[#0071E3] dark:focus:border-[#0A84FF]"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] mb-1">
-                  {t('สาขา', 'Branch')}
+              <div className="px-4 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                  {t('ที่อยู่', 'Address')}
                 </label>
-                <input
-                  type="text"
-                  value={draft.customerBranch || ''}
+                <textarea
+                  rows={2}
+                  value={draft.customerAddress}
                   onChange={(e) =>
-                    onUpdateDraft((p) => ({ ...p, customerBranch: e.target.value }))
+                    onUpdateDraft((p) => ({ ...p, customerAddress: e.target.value }))
                   }
-                  placeholder={t('สำนักงานใหญ่ / ชื่อสาขา', 'Head Office / Branch Name')}
-                  className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#6E6E73] dark:placeholder:text-[#98989D] focus:outline-none focus:border-[#0071E3] dark:focus:border-[#0A84FF]"
+                  placeholder={t('ระบุที่อยู่จัดส่ง...', 'Enter customer address...')}
+                  className="w-full bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] resize-none focus:outline-none"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] mb-1">
-                  {t('การขนส่ง (สามารถแก้ไขได้)', 'Shipping (Editable)')}
-                </label>
-                <input
-                  type="text"
-                  value={draft.customerShipping}
-                  onChange={(e) =>
-                    onUpdateDraft((p) => ({ ...p, customerShipping: e.target.value }))
-                  }
-                  placeholder={t('ระบุขนส่ง / วิธีจัดส่ง...', 'Logistics / delivery method...')}
-                  className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#6E6E73] dark:placeholder:text-[#98989D] focus:outline-none focus:border-[#0071E3] dark:focus:border-[#0A84FF]"
-                />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--macos-hairline)]">
+                <div className="px-4 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                  <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                    {t('สาขา', 'Branch')}
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.customerBranch || ''}
+                    onChange={(e) =>
+                      onUpdateDraft((p) => ({ ...p, customerBranch: e.target.value }))
+                    }
+                    placeholder={t('สำนักงานใหญ่ / ชื่อสาขา', 'Head Office / Branch Name')}
+                    className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] focus:outline-none"
+                  />
+                </div>
+                <div className="px-4 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                  <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                    {t('การขนส่ง (สามารถแก้ไขได้)', 'Shipping (Editable)')}
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.customerShipping}
+                    onChange={(e) =>
+                      onUpdateDraft((p) => ({ ...p, customerShipping: e.target.value }))
+                    }
+                    placeholder={t('ระบุขนส่ง / วิธีจัดส่ง...', 'Logistics / delivery method...')}
+                    className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] focus:outline-none"
+                  />
+                </div>
               </div>
             </div>
           </div>
 
           {/* Order Date, PO Number & Note */}
-          <div className="lg:col-span-5 bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.10] rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)] space-y-3">
-            <div className="pb-2.5 border-b border-black/[0.09] dark:border-white/[0.08]">
+          <div className="lg:col-span-5 macos-panel overflow-hidden flex flex-col">
+            <div className="px-4 py-2.5 border-b border-[var(--macos-hairline)]">
               <h3 className="text-[13px] font-bold tracking-[-0.01em] text-[#1D1D1F] dark:text-[#F5F5F7]">
                 {t('รายละเอียดค้างส่ง', 'Backorder Details')}
               </h3>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label
-                  htmlFor="bo-date"
-                  className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] mb-1"
-                >
-                  {t('วันที่ *', 'Date *')}
-                </label>
-                <div className="relative">
-                  <LocalizedDatePicker
-                    id="bo-date"
-                    value={toIsoDateInputValue(draft.date) || draft.date}
-                    onChange={(nextDate) => {
-                      onUpdateDraft((p) => ({ ...p, date: nextDate }));
-                    }}
-                    ariaLabel={t('วันที่', 'Date')}
-                    className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7]"
+            <div className="divide-y divide-[var(--macos-hairline)] flex-1 flex flex-col">
+              <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--macos-hairline)]">
+                <div className="px-4 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                  <label
+                    htmlFor="bo-date"
+                    className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5"
+                  >
+                    {t('วันที่ *', 'Date *')}
+                  </label>
+                  <div className="relative">
+                    <LocalizedDatePicker
+                      id="bo-date"
+                      value={toIsoDateInputValue(draft.date) || draft.date}
+                      onChange={(nextDate) => {
+                        onUpdateDraft((p) => ({ ...p, date: nextDate }));
+                      }}
+                      ariaLabel={t('วันที่', 'Date')}
+                      className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7]"
+                    />
+                  </div>
+                  {draft.date && (
+                    <div className="mt-1 text-[11px] text-[var(--macos-text-secondary)] flex items-center gap-1.5">
+                      <Calendar className="w-3 h-3 shrink-0" />
+                      <span className="tabular-nums">{formatBackorderDateDisplay(draft.date, lang)}</span>
+                      {dayDiff !== null && (
+                        <span
+                          className={`font-semibold ${
+                            dayDiff === 0
+                              ? 'text-[#248A3D] dark:text-[#30D158]'
+                              : dayDiff > 0
+                                ? 'text-[#007AFF] dark:text-[#0A84FF]'
+                                : 'text-[#FF3B30] dark:text-[#FF453A]'
+                          }`}
+                        >
+                          ·{' '}
+                          {dayDiff === 0
+                            ? t('วันนี้', 'Today')
+                            : dayDiff > 0
+                              ? t(`อีก ${dayDiff} วัน`, `In ${dayDiff}d`)
+                              : t(`เลยกำหนด ${Math.abs(dayDiff)} วัน`, `${Math.abs(dayDiff)}d ago`)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="px-4 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                  <label
+                    htmlFor="bo-po"
+                    className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5"
+                  >
+                    {t('เลขที่ PO', 'PO Number')}
+                  </label>
+                  <input
+                    id="bo-po"
+                    type="text"
+                    value={draft.poNumber}
+                    onChange={(e) =>
+                      onUpdateDraft((p) => ({ ...p, poNumber: e.target.value }))
+                    }
+                    placeholder={t('กรอกเลขที่ PO...', 'Enter PO number...')}
+                    className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm font-mono-nums text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] focus:outline-none"
                   />
                 </div>
-                {draft.date && (
-                  <div className="mt-1 text-[11px] text-[#6E6E73] dark:text-[#98989D] flex items-center gap-1.5">
-                    <Calendar className="w-3 h-3 shrink-0" />
-                    <span className="tabular-nums">{formatBackorderDateDisplay(draft.date, lang)}</span>
-                    {dayDiff !== null && (
-                      <span
-                        className={`font-semibold ${
-                          dayDiff === 0
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : dayDiff > 0
-                              ? 'text-[#0071E3] dark:text-[#0A84FF]'
-                              : 'text-[#FF3B30] dark:text-[#FF453A]'
-                        }`}
-                      >
-                        ·{' '}
-                        {dayDiff === 0
-                          ? t('วันนี้', 'Today')
-                          : dayDiff > 0
-                            ? t(`อีก ${dayDiff} วัน`, `In ${dayDiff}d`)
-                            : t(`เลยกำหนด ${Math.abs(dayDiff)} วัน`, `${Math.abs(dayDiff)}d ago`)}
-                      </span>
-                    )}
-                  </div>
-                )}
               </div>
 
-              <div>
+              <div className="px-4 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors flex-1">
                 <label
-                  htmlFor="bo-po"
-                  className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] mb-1"
+                  htmlFor="bo-note"
+                  className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5"
                 >
-                  {t('เลขที่ PO', 'PO Number')}
+                  {t('หมายเหตุ', 'Note')}
                 </label>
-                <input
-                  id="bo-po"
-                  type="text"
-                  value={draft.poNumber}
+                <textarea
+                  id="bo-note"
+                  rows={3}
+                  value={draft.note}
                   onChange={(e) =>
-                    onUpdateDraft((p) => ({ ...p, poNumber: e.target.value }))
+                    onUpdateDraft((p) => ({ ...p, note: e.target.value }))
                   }
-                  placeholder={t('กรอกเลขที่ PO...', 'Enter PO number...')}
-                  className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm font-mono-nums text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#6E6E73] dark:placeholder:text-[#98989D] focus:outline-none focus:border-[#0071E3] dark:focus:border-[#0A84FF]"
+                  placeholder={t('ระบุหมายเหตุเพิ่มเติม...', 'Add delivery or item remarks...')}
+                  className="w-full bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] resize-none focus:outline-none"
                 />
               </div>
-            </div>
 
-            <div>
-              <label
-                htmlFor="bo-note"
-                className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] mb-1"
-              >
-                {t('หมายเหตุ', 'Note')}
-              </label>
-              <textarea
-                id="bo-note"
-                rows={3}
-                value={draft.note}
-                onChange={(e) =>
-                  onUpdateDraft((p) => ({ ...p, note: e.target.value }))
-                }
-                placeholder={t('ระบุหมายเหตุเพิ่มเติม...', 'Add delivery or item remarks...')}
-                className="w-full bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#6E6E73] dark:placeholder:text-[#98989D] resize-none focus:outline-none focus:border-[#0071E3] dark:focus:border-[#0A84FF]"
-              />
-            </div>
-
-            <div className="text-[11px] text-[#6E6E73] dark:text-[#98989D] leading-relaxed pt-2 border-t border-black/[0.09] dark:border-white/[0.08]">
-              {t(
-                'ร้านค้าเดียวกันสามารถเพิ่มสินค้าหลายวันส่งได้ โดยปรับ "วันส่ง" ในแต่ละรายการสินค้า หรือบันทึกแยกตามเลขที่ PO/วันที่ได้',
-                'You can assign different delivery dates per item row below or save separate records for the same store.'
-              )}
+              <div className="px-4 py-2.5 bg-[#F2F2F7]/55 dark:bg-[#1E1E22]/55 text-[11px] text-[var(--macos-text-secondary)] leading-relaxed">
+                {t(
+                  'ร้านค้าเดียวกันสามารถเพิ่มสินค้าหลายวันส่งได้ โดยปรับ "วันส่ง" ในแต่ละรายการสินค้า หรือบันทึกแยกตามเลขที่ PO/วันที่ได้',
+                  'You can assign different delivery dates per item row below or save separate records for the same store.'
+                )}
+              </div>
             </div>
           </div>
         </div>
 
         {/* Add Product Bar (identical to QuotationPage) */}
-        <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.10] rounded-2xl p-3.5 sm:p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)] flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="macos-panel p-3.5 sm:p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3 overflow-visible">
           <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-[#6E6E73] dark:text-[#98989D] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               data-search-input="true"
@@ -1086,7 +1090,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                 'พิมพ์รหัสหรือชื่อสินค้าเพื่อดึงจากรายการสินค้า...',
                 'Search product code or name from catalog...'
               )}
-              className="w-full min-h-[44px] sm:min-h-[40px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-full pl-10 pr-10 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#6E6E73] dark:placeholder:text-[#98989D] focus:outline-none focus:border-[#0071E3] dark:focus:border-[#0A84FF]"
+              className="w-full min-h-[44px] sm:min-h-[38px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-full pl-10 pr-10 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
             />
             {productSearchQuery && (
               <button
@@ -1096,16 +1100,16 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                   setProductSearchOpen(false);
                   setQuickAddIdx(-1);
                 }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#6E6E73] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] rounded-full hover:bg-[#E5E5EA] dark:hover:bg-[#48484A] transition-colors"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors"
                 aria-label="Clear search"
               >
                 <X className="w-4 h-4" />
               </button>
             )}
             {productSearchOpen && productSearchQuery.trim() && (
-              <div className="absolute left-0 right-0 top-full mt-1 bg-white dark:bg-[#2C2C2E] border border-black/[0.14] dark:border-white/[0.12] rounded-2xl shadow-xl max-h-72 overflow-y-auto scroll-touch z-30">
+              <div className="absolute left-0 right-0 top-full mt-1 macos-sheet max-h-72 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)] z-30">
                 {productSearchMatches.length === 0 ? (
-                  <div className="p-4 text-xs text-[#6E6E73] dark:text-[#98989D] text-center">
+                  <div className="p-4 text-xs text-[var(--macos-text-secondary)] text-center">
                     {t('ไม่พบสินค้าที่ตรงกับคำค้นหา', 'No matching products found')}
                   </div>
                 ) : (
@@ -1121,14 +1125,14 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                         handleAddProduct(p);
                       }}
                       onClick={() => handleAddProduct(p)}
-                      className={`w-full min-h-[44px] text-left px-3.5 py-2.5 hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A] border-b border-black/[0.08] dark:border-white/[0.08] last:border-b-0 ${
-                        quickAddIdx === idx ? 'bg-sky-50 dark:bg-sky-950/50' : ''
+                      className={`w-full min-h-[44px] text-left px-3.5 py-2.5 hover:bg-[#F2F2F7] dark:hover:bg-[#323236] transition-colors ${
+                        quickAddIdx === idx ? 'bg-[#007AFF]/10 dark:bg-[#0A84FF]/18' : ''
                       }`}
                     >
-                      <div className="text-xs font-bold text-[#0071E3] dark:text-[#0A84FF]">
+                      <div className="text-xs font-bold text-[#007AFF] dark:text-[#0A84FF]">
                         [{p.code}] {p.name}
                       </div>
-                      <div className="text-[11px] text-[#6E6E73] dark:text-[#98989D] tabular-nums">
+                      <div className="text-[11px] text-[var(--macos-text-secondary)] tabular-nums">
                         {t('ราคา:', 'Price:')} {formatPrice(p.price)} ฿ / {p.unit} ·{' '}
                         {t('ส่วนลด:', 'Disc:')} {p.discount} · {t('เงินสด:', 'Cash:')}{' '}
                         {p.cashPercent}
@@ -1148,7 +1152,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                 setPickerActiveIdx(0);
                 setAllPickerOpen(true);
               }}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#1D1D1F] hover:bg-black dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[0_1px_3px_rgba(0,0,0,0.14)] transition-colors whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#1D1D1F] hover:bg-black dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[0_1px_3px_rgba(0,0,0,0.14)] transition-colors whitespace-nowrap"
             >
               <Search className="w-3.5 h-3.5 shrink-0" />
               <span>{t('ค้นหาสินค้าทั้งหมด', 'Browse Catalog')}</span>
@@ -1156,7 +1160,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
             <button
               type="button"
               onClick={handleOpenCustomModal}
-              className="flex-1 sm:flex-initial min-w-fit min-h-[42px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold bg-white dark:bg-white/[0.09] border border-black/[0.14] dark:border-white/[0.12] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-[#48484A] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap"
+              className="flex-1 sm:flex-initial min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>{t('เพิ่มสินค้าเอง', 'Custom Item')}</span>
@@ -1164,7 +1168,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
             <button
               type="button"
               onClick={onClearBackorder}
-              className="flex-1 sm:flex-initial min-w-fit min-h-[42px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[#FF3B30]/[0.10] dark:bg-[#FF453A]/[0.16] border border-[#FF3B30]/20 dark:border-[#FF453A]/25 text-[#D70015] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.16] dark:hover:bg-rose-900/60 transition-colors whitespace-nowrap"
+              className="flex-1 sm:flex-initial min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[#FF3B30]/[0.10] dark:bg-[#FF453A]/[0.16] border border-[#FF3B30]/20 dark:border-[#FF453A]/25 text-[#D70015] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.16] dark:hover:bg-[#FF453A]/[0.24] transition-colors whitespace-nowrap"
             >
               <Trash2 className="w-3.5 h-3.5 shrink-0" />
               <span>{t('ล้างรายการ', 'Clear Items')}</span>
@@ -1173,9 +1177,9 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
         </div>
 
         {/* Editable Items Table (Desktop) + Mobile Cards */}
-        <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.10] rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden">
+        <div className="macos-panel overflow-hidden">
           {draft.items.length === 0 ? (
-            <div className="py-12 text-center text-sm font-medium text-[#6E6E73] dark:text-[#98989D] px-4">
+            <div className="py-12 text-center text-sm font-medium text-[var(--macos-text-secondary)] px-4">
               {t(
                 'ยังไม่มีรายการสินค้าค้างส่ง · ค้นหาจากช่องด้านบน หรือกด "เพิ่มสินค้าเอง"',
                 'No backorder items yet · Search catalog above or click "Custom Item"'
@@ -1186,7 +1190,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#F2F2F7] dark:bg-[#1C1C1E]/75 border-b border-black/[0.11] dark:border-white/[0.10] font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                    <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 border-b border-[var(--macos-hairline)] font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
                       <th className="p-3 text-center w-10 whitespace-nowrap">No.</th>
                       <th className="p-3 whitespace-nowrap">{t('รหัสสินค้า', 'Code')}</th>
                       <th className="p-3 min-w-[200px]">{t('รายละเอียดสินค้า', 'Description')}</th>
@@ -1202,7 +1206,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                       <th className="p-3 text-center w-24 whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-black/[0.08] dark:divide-white/[0.08]">
+                  <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
                     {draft.items.map((item, idx) => {
                       const calc = calculateQuotationLine(item);
                       const disabled = item.statusMode !== 'normal';
@@ -1218,11 +1222,11 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                             : item.customPrice;
 
                       return (
-                        <tr key={item.id} className="align-middle">
-                          <td className="p-2.5 text-center font-medium tabular-nums">
+                        <tr key={item.id} className="align-middle hover:bg-[#007AFF]/[0.025] dark:hover:bg-[#0A84FF]/[0.05] transition-colors">
+                          <td className="p-2.5 text-center font-medium tabular-nums text-[var(--macos-text-secondary)]">
                             {idx + 1}
                           </td>
-                          <td className="p-2.5 font-mono-nums font-semibold text-[#0071E3] dark:text-[#0A84FF] whitespace-nowrap">
+                          <td className="p-2.5 font-mono-nums font-semibold text-[#007AFF] dark:text-[#0A84FF] whitespace-nowrap">
                             {item.code}
                           </td>
                           <td className="p-2.5">
@@ -1233,7 +1237,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                               value={item.name}
                               onChange={(e) => updateItem(item.id, { name: e.target.value })}
                               onKeyDown={(e) => handleTableCellKeyDown(e, idx, 0)}
-                              className="w-full bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2 py-1 text-xs text-[#1D1D1F] dark:text-[#F5F5F7]"
+                              className="w-full bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-lg px-2 py-1 text-xs text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                             />
                           </td>
                           <td className="p-2.5">
@@ -1251,7 +1255,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                               }
                               onKeyDown={(e) => handleTableCellKeyDown(e, idx, 1)}
                               ariaLabel={t(`วันส่ง ${item.name}`, `Delivery date ${item.name}`)}
-                              className="w-full bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2 py-1 text-xs text-[#1D1D1F] dark:text-[#F5F5F7]"
+                              className="w-full bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-lg px-2 py-1 text-xs text-[#1D1D1F] dark:text-[#F5F5F7]"
                             />
                           </td>
                           <td className="p-2.5">
@@ -1264,7 +1268,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                               onKeyDown={(e) => handleTableCellKeyDown(e, idx, 2)}
                               normalizeOnBlur={(raw) => parseQtyValue(raw)}
                               onCommit={(val) => updateItem(item.id, { qty: val })}
-                              className="w-full text-center bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2 py-1 text-xs font-bold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7]"
+                              className="w-full text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-lg px-2 py-1 text-xs font-bold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                             />
                           </td>
                           <td className="p-2.5">
@@ -1275,7 +1279,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                               value={item.unit}
                               onChange={(e) => updateItem(item.id, { unit: e.target.value })}
                               onKeyDown={(e) => handleTableCellKeyDown(e, idx, 3)}
-                              className="w-full text-center bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2 py-1 text-xs text-[#1D1D1F] dark:text-[#F5F5F7]"
+                              className="w-full text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-lg px-2 py-1 text-xs text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                             />
                           </td>
                           <td className="p-2.5">
@@ -1292,7 +1296,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                                 return Number.isFinite(n) ? Math.max(0, n) : 0;
                               }}
                               onCommit={(val) => updateItem(item.id, { customPrice: val })}
-                              className="w-full text-right bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2 py-1 text-xs font-bold tabular-nums disabled:opacity-50 text-[#1D1D1F] dark:text-[#F5F5F7]"
+                              className="w-full text-right bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-lg px-2 py-1 text-xs font-bold tabular-nums disabled:opacity-50 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                             />
                           </td>
                           <td className="p-2.5">
@@ -1312,7 +1316,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                                 updateItem(item.id, { customDiscount: e.target.value })
                               }
                               onKeyDown={(e) => handleTableCellKeyDown(e, idx, 5)}
-                              className="w-full text-center bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2 py-1 text-xs disabled:opacity-50 text-[#1D1D1F] dark:text-[#F5F5F7]"
+                              className="w-full text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-lg px-2 py-1 text-xs disabled:opacity-50 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                             />
                           </td>
                           <td className="p-2.5">
@@ -1334,7 +1338,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                                   : 0;
                               }}
                               onCommit={(val) => updateItem(item.id, { itemDiscVal: val })}
-                              className="w-full text-center bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2 py-1 text-xs tabular-nums disabled:opacity-50 text-[#1D1D1F] dark:text-[#F5F5F7]"
+                              className="w-full text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-lg px-2 py-1 text-xs tabular-nums disabled:opacity-50 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                             />
                           </td>
                           <td className="p-2.5 text-center">
@@ -1344,12 +1348,12 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                               data-bo-col={7}
                               onClick={() => toggleItemStatus(item)}
                               onKeyDown={(e) => handleTableCellKeyDown(e, idx, 7)}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
                                 item.statusMode === 'free'
-                                  ? 'bg-emerald-600 text-white'
+                                  ? 'bg-[#34C759] dark:bg-[#30D158] text-white'
                                   : item.statusMode === 'dash'
-                                    ? 'bg-amber-500 text-white'
-                                    : 'bg-[#F2F2F7] dark:bg-[#3A3A3C] text-[#1D1D1F]/85 dark:text-[#F5F5F7]'
+                                    ? 'bg-[#FF9500] text-white'
+                                    : 'bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F]/85 dark:text-[#F5F5F7]'
                               }`}
                             >
                               {item.statusMode === 'free'
@@ -1371,7 +1375,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                               }
                               onKeyDown={(e) => handleTableCellKeyDown(e, idx, 8)}
                               aria-label={t(`คิดส่วนลดเงินสด ${item.name}`, `Cash discount ${item.name}`)}
-                              className="w-4 h-4 rounded text-emerald-600 disabled:opacity-40"
+                              className="w-4 h-4 rounded text-[#34C759] disabled:opacity-40"
                             />
                           </td>
                           <td className="p-2.5 text-right font-bold tabular-nums whitespace-nowrap text-[#1D1D1F] dark:text-[#F5F5F7]">
@@ -1385,7 +1389,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                                 onClick={() => moveItem(idx, -1)}
                                 title={t('ย้ายขึ้น', 'Move up')}
                                 aria-label={t(`ย้าย ${item.name} ขึ้น`, `Move ${item.name} up`)}
-                                className="p-1 rounded-md text-[#86868B] hover:text-[#1D1D1F] hover:bg-[#E5E5EA]/70 dark:hover:text-[#F5F5F7] dark:hover:bg-[#48484A] disabled:opacity-25 cursor-pointer"
+                                className="p-1.5 rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] hover:bg-black/[0.06] dark:hover:text-[#F5F5F7] dark:hover:bg-white/[0.1] disabled:opacity-25 cursor-pointer"
                               >
                                 <ArrowUp className="w-3.5 h-3.5" />
                               </button>
@@ -1395,7 +1399,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                                 onClick={() => moveItem(idx, 1)}
                                 title={t('ย้ายลง', 'Move down')}
                                 aria-label={t(`ย้าย ${item.name} ลง`, `Move ${item.name} down`)}
-                                className="p-1 rounded-md text-[#86868B] hover:text-[#1D1D1F] hover:bg-[#E5E5EA]/70 dark:hover:text-[#F5F5F7] dark:hover:bg-[#48484A] disabled:opacity-25 cursor-pointer"
+                                className="p-1.5 rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] hover:bg-black/[0.06] dark:hover:text-[#F5F5F7] dark:hover:bg-white/[0.1] disabled:opacity-25 cursor-pointer"
                               >
                                 <ArrowDown className="w-3.5 h-3.5" />
                               </button>
@@ -1406,7 +1410,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                                 onClick={() => removeItem(item.id)}
                                 onKeyDown={(e) => handleTableCellKeyDown(e, idx, 9)}
                                 aria-label={t(`ลบ ${item.name}`, `Remove ${item.name}`)}
-                                className="p-1.5 rounded-lg text-rose-500 hover:bg-[#FF3B30]/[0.08] dark:hover:bg-[#FF453A]/20 cursor-pointer"
+                                className="p-1.5 rounded-full text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.10] dark:hover:bg-[#FF453A]/20 cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1420,7 +1424,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
               </div>
 
               {/* Mobile Cards */}
-              <div className="md:hidden divide-y divide-black/[0.07] dark:divide-white/[0.08]">
+              <div className="md:hidden divide-y divide-[var(--macos-hairline-subtle)]">
                 {draft.items.map((item, idx) => {
                   const calc = calculateQuotationLine(item);
                   const disabled = item.statusMode !== 'normal';
@@ -1457,9 +1461,9 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                         },
                       ]}
                     >
-                    <div className="p-3.5 space-y-2.5 bg-white dark:bg-[#2C2C2E]">
+                    <div className="p-3.5 space-y-2.5 bg-[var(--macos-surface)]">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-mono-nums font-bold text-[#0071E3] dark:text-[#0A84FF]">
+                        <span className="text-xs font-mono-nums font-bold text-[#007AFF] dark:text-[#0A84FF]">
                           #{idx + 1} · {item.code}
                         </span>
                         <div className="flex items-center gap-2">
@@ -1470,7 +1474,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                             type="button"
                             onClick={() => removeItem(item.id)}
                             aria-label={t(`ลบ ${item.name}`, `Remove ${item.name}`)}
-                            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-[#FF3B30] bg-[#FF3B30]/[0.08] dark:bg-[#FF453A]/[0.14]"
+                            className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full text-[#FF3B30] dark:text-[#FF453A] bg-[#FF3B30]/[0.09] dark:bg-[#FF453A]/[0.14]"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1481,11 +1485,11 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                         type="text"
                         value={item.name}
                         onChange={(e) => updateItem(item.id, { name: e.target.value })}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-3 py-2 text-base sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]"
+                        className="w-full min-h-[40px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-[10px] px-3 py-1.5 text-base sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7]"
                       />
 
                       <div>
-                        <label className="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-0.5">
+                        <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
                           {t('วันส่งรายการนี้', 'Item Delivery Date')}
                         </label>
                         <LocalizedDatePicker
@@ -1498,13 +1502,13 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                             updateItem(item.id, { deliveryDate: nextDate })
                           }
                           ariaLabel={t(`วันส่ง ${item.name}`, `Delivery date ${item.name}`)}
-                          className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7]"
+                          className="w-full min-h-[40px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-[10px] px-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7]"
                         />
                       </div>
 
                       <div className="grid grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-0.5">
+                          <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
                             {t('จำนวน', 'Qty')}
                           </label>
                           <NumericInputCell
@@ -1513,22 +1517,22 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                             ariaLabel={t(`จำนวน ${item.name}`, `Quantity ${item.name}`)}
                             normalizeOnBlur={(raw) => parseQtyValue(raw)}
                             onCommit={(val) => updateItem(item.id, { qty: val })}
-                            className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2 py-1.5 text-base sm:text-sm text-center font-bold tabular-nums"
+                            className="w-full min-h-[40px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-[10px] px-2 py-1.5 text-base sm:text-sm text-center font-bold tabular-nums"
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-0.5">
+                          <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
                             {t('หน่วย', 'Unit')}
                           </label>
                           <input
                             type="text"
                             value={item.unit}
                             onChange={(e) => updateItem(item.id, { unit: e.target.value })}
-                            className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2 py-1.5 text-base sm:text-sm text-center"
+                            className="w-full min-h-[40px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-[10px] px-2 py-1.5 text-base sm:text-sm text-center"
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-0.5">
+                          <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
                             {t('ราคา', 'Price')}
                           </label>
                           <NumericInputCell
@@ -1541,14 +1545,14 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                               return Number.isFinite(n) ? Math.max(0, n) : 0;
                             }}
                             onCommit={(val) => updateItem(item.id, { customPrice: val })}
-                            className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2 py-1.5 text-base sm:text-sm text-right font-bold tabular-nums disabled:opacity-50"
+                            className="w-full min-h-[40px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-[10px] px-2 py-1.5 text-base sm:text-sm text-right font-bold tabular-nums disabled:opacity-50"
                           />
                         </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2.5">
                         <div>
-                          <label className="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-0.5">
+                          <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
                             {t('ส่วนลด', 'Discount')}
                           </label>
                           <input
@@ -1564,11 +1568,11 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                             onChange={(e) =>
                               updateItem(item.id, { customDiscount: e.target.value })
                             }
-                            className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-center disabled:opacity-50"
+                            className="w-full min-h-[40px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-[10px] px-2.5 py-1.5 text-base sm:text-xs text-center disabled:opacity-50"
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-0.5">
+                          <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
                             {t('ลดพิเศษ %', 'Extra %')}
                           </label>
                           <NumericInputCell
@@ -1586,7 +1590,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                                 : 0;
                             }}
                             onCommit={(val) => updateItem(item.id, { itemDiscVal: val })}
-                            className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.10] rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-center tabular-nums disabled:opacity-50"
+                            className="w-full min-h-[40px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline-subtle)] rounded-[10px] px-2.5 py-1.5 text-base sm:text-xs text-center tabular-nums disabled:opacity-50"
                           />
                         </div>
                       </div>
@@ -1595,12 +1599,12 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                         <button
                           type="button"
                           onClick={() => toggleItemStatus(item)}
-                          className={`min-h-[42px] px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                          className={`min-h-[40px] px-3 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 ${
                             item.statusMode === 'free'
-                              ? 'bg-emerald-600 text-white'
+                              ? 'bg-[#34C759] dark:bg-[#30D158] text-white'
                               : item.statusMode === 'dash'
-                                ? 'bg-amber-500 text-white'
-                                : 'bg-[#F2F2F7] dark:bg-[#3A3A3C] text-[#1D1D1F]/85 dark:text-[#F5F5F7]'
+                                ? 'bg-[#FF9500] text-white'
+                                : 'bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F]/85 dark:text-[#F5F5F7]'
                           }`}
                         >
                           <span className="opacity-75">{t('สถานะ:', 'Status:')}</span>
@@ -1613,7 +1617,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                           </span>
                         </button>
                         <label
-                          className={`min-h-[42px] flex items-center justify-between gap-2 px-3 rounded-lg border border-black/[0.07] dark:border-white/[0.10] bg-[#F5F5F7] dark:bg-[#3A3A3C] ${
+                          className={`min-h-[40px] flex items-center justify-between gap-2 px-3 rounded-full border border-[var(--macos-hairline-subtle)] bg-[#F2F2F7] dark:bg-[#323236] ${
                             disabled || cashRate <= 0
                               ? 'opacity-50 cursor-not-allowed'
                               : 'cursor-pointer'
@@ -1631,7 +1635,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                             onChange={(e) =>
                               updateItem(item.id, { includeCash: e.target.checked })
                             }
-                            className="w-4 h-4 rounded text-emerald-600"
+                            className="w-4 h-4 rounded text-[#34C759]"
                           />
                         </label>
                       </div>
@@ -1645,8 +1649,8 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
         </div>
 
         {/* Summary Footer Card */}
-        <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.10] rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-[#48484A] dark:text-[#98989D]">
+        <div className="macos-panel p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-[var(--macos-text-secondary)]">
             {t('จำนวนรายการทั้งหมด', 'Total Line Items')}:{' '}
             <strong className="text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
               {draft.items.length}
@@ -1656,7 +1660,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
             <span className="text-sm font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
               {t('มูลค่าค้างส่งสุทธิ', 'Net Backorder Total')}
             </span>
-            <span className="text-lg font-bold tabular-nums text-[#0071E3] dark:text-[#0A84FF]">
+            <span className="text-lg font-bold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
               {formatPrice(grandTotal)} ฿
             </span>
           </div>
@@ -1667,7 +1671,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
       {allPickerOpen &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={t('ค้นหาสินค้าทั้งหมด', 'Browse All Products')}
@@ -1675,15 +1679,15 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-white dark:bg-[#2C2C2E] border border-black/[0.07] dark:border-white/[0.08] rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter"
+              className="macos-sheet rounded-2xl w-full max-w-3xl overflow-hidden flex flex-col max-h-full animate-modal-enter"
             >
-              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-2">
+              <div className="macos-toolbar shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--macos-hairline)] flex items-center justify-between gap-2">
                 <div className="flex items-center flex-wrap gap-2 min-w-0">
                   <h3 className="text-sm sm:text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
                     {t('เลือกสินค้าจากรายการสินค้า', 'Select Product from Catalog')}
                   </h3>
                   {draft.items.length > 0 && (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-100 dark:bg-sky-900/50 text-[#0071E3] dark:text-[#409CFF] tabular-nums shrink-0">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#007AFF]/10 dark:bg-[#0A84FF]/20 text-[#007AFF] dark:text-[#409CFF] tabular-nums shrink-0">
                       {t(`ในรายการ ${draft.items.length} รายการ`, `${draft.items.length} selected`)}
                     </span>
                   )}
@@ -1692,12 +1696,12 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                   type="button"
                   onClick={() => setAllPickerOpen(false)}
                   aria-label={t('ปิด', 'Close')}
-                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#86868B] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] cursor-pointer"
+                  className="shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <div className="shrink-0 p-3 sm:p-4 border-b border-black/[0.07] dark:border-white/[0.08]">
+              <div className="shrink-0 p-3 sm:p-4 border-b border-[var(--macos-hairline)] bg-[var(--macos-surface)]">
                 <input
                   type="text"
                   autoFocus
@@ -1710,10 +1714,10 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                     'พิมพ์ค้นหารหัส หรือรายละเอียดสินค้า...',
                     'Search by code or description...'
                   )}
-                  className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-3.5 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7]"
+                  className="w-full min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-full px-4 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[var(--macos-text-secondary)] focus:outline-none"
                 />
               </div>
-              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch divide-y divide-black/[0.05] dark:divide-white/[0.08] p-2">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch divide-y divide-[var(--macos-hairline-subtle)] p-2">
                 {pickerMatches.map((p, idx) => {
                   const isRecentlyPicked = Boolean(recentlyPickedIds[p.id]);
                   const inDraftCount = draftCountByCode.get(p.code) || 0;
@@ -1724,21 +1728,21 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                         pickerItemRefs.current[idx] = el;
                       }}
                       onClick={() => handleAddProduct(p, { fromCatalogModal: true })}
-                      className={`p-2.5 sm:p-3 flex items-center justify-between gap-2.5 sm:gap-3 rounded-lg transition-all duration-150 cursor-pointer ${
+                      className={`p-2.5 sm:p-3 flex items-center justify-between gap-2.5 sm:gap-3 rounded-xl transition-all duration-150 cursor-pointer ${
                         isRecentlyPicked
-                          ? 'bg-emerald-50/90 dark:bg-emerald-950/40 ring-1 ring-inset ring-emerald-400/70'
+                          ? 'bg-[#34C759]/10 dark:bg-[#30D158]/16 ring-1 ring-inset ring-[#34C759]/50'
                           : pickerActiveIdx === idx
-                            ? 'bg-sky-50/90 dark:bg-[#0A84FF]/14 ring-1 ring-inset ring-[#0071E3]/40 dark:ring-sky-400/50'
-                            : 'hover:bg-[#F5F5F7] dark:hover:bg-white/[0.08]'
+                            ? 'bg-[#007AFF]/[0.08] dark:bg-[#0A84FF]/[0.16] ring-1 ring-inset ring-[#007AFF]/35 dark:ring-[#0A84FF]/45'
+                            : 'hover:bg-[#F2F2F7]/80 dark:hover:bg-white/[0.06]'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center flex-wrap gap-1.5">
-                          <span className="text-xs font-bold text-[#0071E3] dark:text-[#0A84FF]">
+                          <span className="text-xs font-bold font-mono-nums text-[#007AFF] dark:text-[#0A84FF]">
                             {p.code} · {p.unit}
                           </span>
                           {inDraftCount > 0 && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold tabular-nums">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#34C759]/15 dark:bg-[#30D158]/20 text-[#1D8F3A] dark:text-[#30D158] text-[11px] font-semibold tabular-nums">
                               <Check className="w-3 h-3" />
                               {t(`ในใบนี้ x${inDraftCount}`, `In draft x${inDraftCount}`)}
                             </span>
@@ -1747,7 +1751,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                         <div className="text-xs sm:text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] break-words leading-snug">
                           {p.name}
                         </div>
-                        <div className="text-[11px] sm:text-xs text-[#86868B] dark:text-[#98989D] tabular-nums break-words">
+                        <div className="text-[11px] sm:text-xs text-[var(--macos-text-secondary)] tabular-nums break-words">
                           {t('ราคา:', 'Price:')} {formatPrice(p.price)} ฿ · {t('ส่วนลด:', 'Disc:')}{' '}
                           {p.discount} · {t('เงินสด:', 'Cash:')} {p.cashPercent}
                         </div>
@@ -1758,10 +1762,10 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                           e.stopPropagation();
                           handleAddProduct(p, { fromCatalogModal: true });
                         }}
-                        className={`min-h-[40px] min-w-[74px] sm:min-w-[88px] px-2.5 sm:px-3.5 py-2 rounded-lg text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1 transition-all duration-150 active:scale-[0.95] cursor-pointer ${
+                        className={`min-h-[38px] min-w-[74px] sm:min-w-[88px] px-3 sm:px-4 py-1.5 rounded-full text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-1 transition-all duration-150 active:scale-[0.95] cursor-pointer shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] ${
                           isRecentlyPicked
-                            ? 'bg-emerald-600 text-white shadow-sm'
-                            : 'bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white'
+                            ? 'bg-[#34C759] dark:bg-[#30D158] text-white'
+                            : 'bg-[#007AFF] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white'
                         }`}
                       >
                         {isRecentlyPicked ? (
@@ -1780,14 +1784,14 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                   );
                 })}
               </div>
-              <div className="shrink-0 px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-black/[0.07] dark:border-white/[0.08] bg-[#F5F5F7] dark:bg-[#2C2C2E]/75 flex items-center justify-between gap-2">
-                <span className="text-[11px] sm:text-xs text-[#86868B] dark:text-[#98989D] truncate min-w-0">
+              <div className="macos-toolbar shrink-0 px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-[var(--macos-hairline)] flex items-center justify-between gap-2">
+                <span className="text-[11px] sm:text-xs text-[var(--macos-text-secondary)] truncate min-w-0">
                   {t('คลิกเลือกสินค้าได้หลายรายการต่อเนื่อง', 'Click items to add continuously')}
                 </span>
                 <button
                   type="button"
                   onClick={() => setAllPickerOpen(false)}
-                  className="shrink-0 min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white transition-colors cursor-pointer whitespace-nowrap"
+                  className="shrink-0 min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {t('เสร็จสิ้น', 'Done')} ({draft.items.length})
                 </button>
@@ -1801,13 +1805,13 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
       {customModalOpen &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={t('เพิ่มสินค้าเอง', 'Add Custom Item')}
           >
-            <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.07] dark:border-white/[0.08] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter">
-              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-2">
+            <div className="macos-sheet rounded-2xl w-full max-w-md overflow-hidden flex flex-col max-h-full animate-modal-enter">
+              <div className="macos-toolbar shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--macos-hairline)] flex items-center justify-between gap-2">
                 <h3 className="text-sm sm:text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate min-w-0">
                   {t('เพิ่มสินค้าเอง (กำหนดเอง)', 'Add Custom Item')}
                 </h3>
@@ -1815,7 +1819,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                   type="button"
                   onClick={() => setCustomModalOpen(false)}
                   aria-label={t('ปิด', 'Close')}
-                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#86868B] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]"
+                  className="shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1824,152 +1828,154 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                 onSubmit={handleSaveCustomItem}
                 className="flex flex-col flex-1 min-h-0 overflow-hidden"
               >
-                <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto overflow-x-hidden scroll-touch">
-                  <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                      {t('รหัสสินค้า', 'Product Code')}
-                    </label>
-                    <input
-                      type="text"
-                      value={cCode}
-                      onChange={(e) => setCCode(e.target.value)}
-                      placeholder={t('เช่น 01-01-9999 (เว้นว่างได้)', 'e.g. 01-01-9999 (optional)')}
-                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                      {t('รายละเอียดสินค้า *', 'Description *')}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={cName}
-                      onChange={(e) => setCName(e.target.value)}
-                      placeholder={t('ชื่อสินค้าหรือรายละเอียด', 'Product name or specification')}
-                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-3 py-1.5 text-base sm:text-sm"
-                    />
-                  </div>
-                  <div className="text-xs text-[#86868B] dark:text-[#98989D] break-words">
-                    {t('หมวดหมู่อัตโนมัติ:', 'Auto-detected Category:')}{' '}
-                    <strong className="text-[#0071E3] dark:text-[#0A84FF]">
-                      {getCategoryLabel(detectCategoryCode(cCode, cName), lang).label}
-                    </strong>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('วันส่งรายการนี้', 'Item Delivery Date')}
+                <div className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto overflow-x-hidden scroll-touch bg-[#F5F5F7]/55 dark:bg-[#161618]/45">
+                  <div className="macos-inset-group divide-y divide-[var(--macos-hairline)]">
+                    <div className="min-w-0 px-3.5 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05]">
+                      <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('รหัสสินค้า', 'Product Code')}
                       </label>
-                      <LocalizedDatePicker
-                        value={cDeliveryDate}
-                        onChange={(nextDate) => setCDeliveryDate(nextDate)}
-                        ariaLabel={t('วันส่งรายการนี้', 'Item Delivery Date')}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
+                      <input
+                        type="text"
+                        value={cCode}
+                        onChange={(e) => setCCode(e.target.value)}
+                        placeholder={t('เช่น 01-01-9999 (เว้นว่างได้)', 'e.g. 01-01-9999 (optional)')}
+                        className="w-full bg-transparent px-1 -mx-1 py-0.5 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[var(--macos-text-secondary)] focus:outline-none"
                       />
                     </div>
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('หน่วยนับ *', 'Unit *')}
+                    <div className="min-w-0 px-3.5 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05]">
+                      <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('รายละเอียดสินค้า *', 'Description *')}
                       </label>
                       <input
                         type="text"
                         required
-                        value={cUnit}
-                        onChange={(e) => setCUnit(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-3 py-1.5 text-base sm:text-sm"
+                        value={cName}
+                        onChange={(e) => setCName(e.target.value)}
+                        placeholder={t('ชื่อสินค้าหรือรายละเอียด', 'Product name or specification')}
+                        className="w-full bg-transparent px-1 -mx-1 py-0.5 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[var(--macos-text-secondary)] focus:outline-none"
                       />
                     </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('จำนวน *', 'Qty *')}
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        required
-                        value={cQty}
-                        onChange={(e) => setCQty(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
-                      />
+                    <div className="px-3.5 py-2 bg-[#F2F2F7]/55 dark:bg-white/[0.02] text-xs text-[var(--macos-text-secondary)] break-words">
+                      {t('หมวดหมู่อัตโนมัติ:', 'Auto-detected Category:')}{' '}
+                      <strong className="text-[#007AFF] dark:text-[#0A84FF]">
+                        {getCategoryLabel(detectCategoryCode(cCode, cName), lang).label}
+                      </strong>
                     </div>
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('ราคา *', 'Price *')}
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        required
-                        value={cPrice}
-                        onChange={(e) => setCPrice(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--macos-hairline)]">
+                      <div className="min-w-0 px-3.5 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05]">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                          {t('วันส่งรายการนี้', 'Item Delivery Date')}
+                        </label>
+                        <LocalizedDatePicker
+                          value={cDeliveryDate}
+                          onChange={(nextDate) => setCDeliveryDate(nextDate)}
+                          ariaLabel={t('วันส่งรายการนี้', 'Item Delivery Date')}
+                          className="w-full bg-transparent px-1 -mx-1 py-0.5 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7]"
+                        />
+                      </div>
+                      <div className="min-w-0 px-3.5 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05]">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                          {t('หน่วยนับ *', 'Unit *')}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={cUnit}
+                          onChange={(e) => setCUnit(e.target.value)}
+                          className="w-full bg-transparent px-1 -mx-1 py-0.5 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('ส่วนลด', 'Discount')}
-                      </label>
-                      <input
-                        type="text"
-                        value={cDiscount}
-                        onChange={(e) => setCDiscount(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
-                      />
+                    <div className="grid grid-cols-3 divide-x divide-[var(--macos-hairline)]">
+                      <div className="min-w-0 px-3 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05]">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                          {t('จำนวน *', 'Qty *')}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          required
+                          value={cQty}
+                          onChange={(e) => setCQty(e.target.value)}
+                          className="w-full bg-transparent px-1 -mx-1 py-0.5 rounded-md text-base sm:text-sm tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
+                      <div className="min-w-0 px-3 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05]">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                          {t('ราคา *', 'Price *')}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          required
+                          value={cPrice}
+                          onChange={(e) => setCPrice(e.target.value)}
+                          className="w-full bg-transparent px-1 -mx-1 py-0.5 rounded-md text-base sm:text-sm tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
+                      <div className="min-w-0 px-3 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05]">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                          {t('ส่วนลด', 'Discount')}
+                        </label>
+                        <input
+                          type="text"
+                          value={cDiscount}
+                          onChange={(e) => setCDiscount(e.target.value)}
+                          className="w-full bg-transparent px-1 -mx-1 py-0.5 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
                     </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('บรรจุ/ลัง', 'Packing')}
-                      </label>
-                      <input
-                        type="text"
-                        value={cPkg}
-                        onChange={(e) => setCPkg(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('เงินสด (%)', 'Cash (%)')}
-                      </label>
-                      <input
-                        type="text"
-                        value={cCash}
-                        onChange={(e) => setCCash(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('หมายเหตุ', 'Notes')}
-                      </label>
-                      <input
-                        type="text"
-                        value={cNote}
-                        onChange={(e) => setCNote(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-lg px-2.5 py-1.5 text-base sm:text-sm"
-                      />
+                    <div className="grid grid-cols-3 divide-x divide-[var(--macos-hairline)]">
+                      <div className="min-w-0 px-3 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05]">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                          {t('บรรจุ/ลัง', 'Packing')}
+                        </label>
+                        <input
+                          type="text"
+                          value={cPkg}
+                          onChange={(e) => setCPkg(e.target.value)}
+                          className="w-full bg-transparent px-1 -mx-1 py-0.5 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
+                      <div className="min-w-0 px-3 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05]">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                          {t('เงินสด (%)', 'Cash (%)')}
+                        </label>
+                        <input
+                          type="text"
+                          value={cCash}
+                          onChange={(e) => setCCash(e.target.value)}
+                          className="w-full bg-transparent px-1 -mx-1 py-0.5 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
+                      <div className="min-w-0 px-3 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05]">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                          {t('หมายเหตุ', 'Notes')}
+                        </label>
+                        <input
+                          type="text"
+                          value={cNote}
+                          onChange={(e) => setCNote(e.target.value)}
+                          className="w-full bg-transparent px-1 -mx-1 py-0.5 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-[#F5F5F7] dark:bg-[#1C1C1E]/65 border-t border-black/[0.07] dark:border-white/[0.08]">
+                <div className="macos-toolbar shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 border-t border-[var(--macos-hairline)]">
                   <button
                     type="button"
                     onClick={() => setCustomModalOpen(false)}
-                    className="min-h-[42px] px-4 py-2 rounded-lg text-xs font-semibold bg-[#E5E5EA] dark:bg-[#3A3A3C] text-[#1D1D1F]/85 dark:text-[#F5F5F7]"
+                    className="min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                   >
                     {t('ยกเลิก', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={savingCustom}
-                    className="min-h-[42px] px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
+                    className="min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold bg-[#34C759] hover:bg-[#2EB850] dark:bg-[#30D158] dark:hover:bg-[#3AE065] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] disabled:opacity-50 transition-colors cursor-pointer"
                   >
                     {savingCustom ? t('กำลังเพิ่ม...', 'Adding...') : t('เพิ่มรายการ', 'Add Item')}
                   </button>

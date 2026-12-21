@@ -259,12 +259,12 @@ export const AppShell: React.FC<AppShellProps> = ({
   };
 
   return (
-    <div className="h-dvh w-screen overflow-hidden flex flex-col md:flex-row bg-[#F5F5F7] dark:bg-[#1C1C1E] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
-      {/* Frosted Glass Apple Sidebar (Desktop & Tablet) */}
+    <div className="h-dvh w-screen overflow-hidden flex flex-col md:flex-row bg-[#F5F5F7] dark:bg-[#161618] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
+      {/* Frosted Glass macOS Sidebar (Desktop & Tablet) */}
       <aside
         ref={sidebarRef}
         onKeyDown={handleSidebarKeyDown}
-        className="hidden md:flex flex-col justify-between w-20 lg:w-64 shrink-0 apple-glass-sidebar text-[#1D1D1F] dark:text-[#F5F5F7] border-r border-black/[0.11] dark:border-white/[0.08] h-full overflow-hidden print:hidden"
+        className="hidden md:flex flex-col justify-between w-20 lg:w-64 shrink-0 macos-sidebar text-[#1D1D1F] dark:text-[#F5F5F7] border-r border-[var(--macos-hairline)] h-full overflow-hidden print:hidden"
       >
         {/* Corporate Brand (Click to go Home) */}
         <button
@@ -276,9 +276,9 @@ export const AppShell: React.FC<AppShellProps> = ({
           }}
           title={t('กลับหน้าหลัก', 'Go to Home')}
           aria-label={t('ห.จ.ก.ศรีสองสกุลโลหะกิจ กลับหน้าหลัก', 'Srisongsakul Lohakit - Go to Home')}
-          className="shrink-0 w-full min-h-[56px] py-2 px-4 flex items-center justify-center lg:justify-start gap-3 border-b border-black/[0.10] dark:border-white/[0.08] hover:bg-black/[0.03] dark:hover:bg-white/[0.04] active:bg-black/[0.06] dark:active:bg-white/[0.08] transition-colors cursor-pointer text-left"
+          className="shrink-0 w-full min-h-[56px] py-2 px-4 flex items-center justify-center lg:justify-start gap-3 border-b border-[var(--macos-hairline)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04] active:bg-black/[0.06] dark:active:bg-white/[0.08] transition-colors cursor-pointer text-left"
         >
-          <div className="w-9 h-9 rounded-full bg-[#18191B] ring-1 ring-black/10 dark:ring-white/15 shadow-xs overflow-hidden shrink-0">
+          <div className="w-9 h-9 rounded-full bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 shadow-xs overflow-hidden shrink-0">
             <img
               src={resolvePublicAssetUrl('/assets/aistudio/2022-09-10_12-11-12_b7b4b146.jpg', import.meta.env.BASE_URL)}
               alt="SSK โลโก้ ห.จ.ก.ศรีสองสกุลโลหะกิจ"
@@ -286,7 +286,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             />
           </div>
           <div className="hidden lg:block min-w-0">
-            <div className="text-[13px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tracking-[-0.01em] leading-tight truncate whitespace-nowrap">
+            <div className="text-[13px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tracking-[-0.015em] leading-tight truncate whitespace-nowrap">
               {t('ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'Srisongsakul Lohakit')}
             </div>
           </div>
@@ -306,10 +306,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => onNavigate(item.id)}
                 title={item.label}
                 aria-current={isActive ? 'page' : undefined}
-                className={`w-full min-h-[44px] flex items-center justify-center lg:justify-between gap-3 px-3 py-2.5 rounded-xl text-[13.5px] font-medium transition-colors ${
+                className={`w-full min-h-[44px] lg:min-h-[38px] flex items-center justify-center lg:justify-between gap-3 px-3 py-2 rounded-[9px] text-[13.5px] font-medium transition-colors ${
                   isActive
-                    ? 'bg-[#0071E3] text-white shadow-[0_2px_8px_rgba(0,113,227,0.28)] dark:bg-[#0A84FF] dark:text-white font-semibold'
-                    : 'text-[#1D1D1F] dark:text-[#F5F5F7]/80 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
+                    ? 'bg-[#007AFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_2px_6px_rgba(0,122,255,0.28)] dark:bg-[#0A84FF] dark:text-white font-semibold'
+                    : 'text-[#1D1D1F] dark:text-[#F5F5F7]/85 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
                 }`}
               >
                 <span className="flex items-center gap-3 min-w-0">
@@ -319,8 +319,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                       <span
                         className={`lg:hidden absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-semibold flex items-center justify-center tabular-nums ${
                           isActive
-                            ? 'bg-white text-[#0071E3] dark:text-[#0A84FF]'
-                            : 'bg-[#0071E3] dark:bg-[#0A84FF] text-white'
+                            ? 'bg-white text-[#007AFF] dark:text-[#0A84FF]'
+                            : 'bg-[#007AFF] dark:bg-[#0A84FF] text-white'
                         }`}
                       >
                         {item.badge}
@@ -336,7 +336,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     className={`hidden lg:inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-semibold tabular-nums ${
                       isActive
                         ? 'bg-white/25 text-white'
-                        : 'bg-black/[0.09] dark:bg-white/[0.12] text-[#1D1D1F] dark:text-[#F5F5F7]'
+                        : 'bg-black/[0.08] dark:bg-white/[0.12] text-[#1D1D1F] dark:text-[#F5F5F7]'
                     }`}
                   >
                     {item.badge}
@@ -348,8 +348,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         </nav>
 
         {/* User Footer */}
-        <div className="shrink-0 p-2.5 lg:p-3 border-t border-black/[0.10] dark:border-white/[0.08] space-y-1">
-          <div className="hidden lg:block px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.05] border border-black/[0.09] dark:border-white/[0.08]">
+        <div className="shrink-0 p-2.5 lg:p-3 border-t border-[var(--macos-hairline)] space-y-1">
+          <div className="hidden lg:block px-3 py-2 rounded-[10px] bg-black/[0.035] dark:bg-white/[0.05] border border-[var(--macos-hairline)]">
             <div className="text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
               {user.name}
             </div>
@@ -360,10 +360,10 @@ export const AppShell: React.FC<AppShellProps> = ({
             title={t('คู่มือและตัวอย่าง', 'Guide & Samples')}
             aria-label={t('คู่มือและตัวอย่าง', 'Guide & Samples')}
             aria-current={activePage === 'guide' ? 'page' : undefined}
-            className={`w-full min-h-[40px] flex items-center justify-center lg:justify-start gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
+            className={`w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-center lg:justify-start gap-2.5 px-3 py-2 rounded-[9px] text-xs font-medium transition-colors ${
               activePage === 'guide'
-                ? 'bg-[#0071E3] text-white shadow-[0_2px_8px_rgba(0,113,227,0.28)] dark:bg-[#0A84FF] dark:text-white font-semibold'
-                : 'text-[#48484A] dark:text-[#98989D] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
+                ? 'bg-[#007AFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_2px_6px_rgba(0,122,255,0.28)] dark:bg-[#0A84FF] dark:text-white font-semibold'
+                : 'text-[#48484A] dark:text-[#98989D] hover:bg-black/[0.045] dark:hover:bg-white/[0.06] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
             }`}
           >
             <BookOpen className="w-4 h-4 shrink-0" />
@@ -376,7 +376,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             onClick={onLogout}
             title={t('ออกจากระบบ', 'Sign Out')}
             aria-label={t('ออกจากระบบ', 'Sign Out')}
-            className="w-full min-h-[40px] flex items-center justify-center lg:justify-start gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.08] dark:hover:bg-[#FF453A]/[0.14] transition-colors"
+            className="w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-center lg:justify-start gap-2.5 px-3 py-2 rounded-[9px] text-xs font-medium text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.08] dark:hover:bg-[#FF453A]/[0.14] transition-colors"
           >
             <LogOut className="w-4 h-4 shrink-0" />
             <span className="hidden lg:inline whitespace-nowrap">
@@ -388,14 +388,14 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden print:block print:h-auto print:overflow-visible">
-        {/* Top Bar (Translucent Frosted Glass Header) */}
-        <header className="shrink-0 relative z-30 h-[52px] md:h-14 apple-glass border-b border-black/[0.11] dark:border-white/[0.08] px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 print:hidden">
+        {/* Top Bar (Translucent macOS Toolbar) */}
+        <header className="shrink-0 relative z-30 h-[52px] md:h-14 macos-toolbar border-b border-[var(--macos-hairline)] px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 print:hidden">
           {(syncing || sheetsSyncing) && (
             <div
               aria-hidden="true"
               className="pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] overflow-hidden bg-black/[0.06] dark:bg-white/[0.08]"
             >
-              <div className="h-full w-1/3 bg-[#0071E3] dark:bg-[#0A84FF] animate-sync-bar" />
+              <div className="h-full w-1/3 bg-[#007AFF] dark:bg-[#0A84FF] animate-sync-bar" />
             </div>
           )}
           <div className="flex items-center gap-2 min-w-0">
@@ -416,7 +416,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 className="w-full h-full object-cover scale-[1.14]"
               />
             </button>
-            <h1 className="text-[15px] sm:text-[17px] font-semibold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+            <h1 className="text-[15px] sm:text-[17px] font-semibold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
               {activeTitle}
             </h1>
           </div>
@@ -429,17 +429,17 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => setSyncInfoOpen((prev) => !prev)}
                 aria-expanded={syncInfoOpen}
                 aria-label={t('ข้อมูลการซิงค์และเวลาอัปเดตล่าสุด', 'Sync status and last updated time')}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs text-[#6E6E73] dark:text-[#98989D] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-colors"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-[9px] text-xs text-[var(--macos-text-secondary)] hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-colors"
               >
                 <span className="whitespace-nowrap tabular-nums">
-                  <span className="text-[#6E6E73] dark:text-[#98989D]">
+                  <span className="text-[var(--macos-text-secondary)]">
                     {t('อัปเดตล่าสุด : ', 'Last updated: ')}
                   </span>
                   <strong className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                     {syncDisplay.timeLabel}
                   </strong>
                 </span>
-                <ChevronDown className="w-3.5 h-3.5 text-[#6E6E73] dark:text-[#98989D] shrink-0" />
+                <ChevronDown className="w-3.5 h-3.5 text-[var(--macos-text-secondary)] shrink-0" />
               </button>
             </div>
 
@@ -448,7 +448,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onManualSync}
               aria-label={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
               title={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
-              className="hidden sm:inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full border border-black/[0.13] dark:border-white/[0.12] bg-white dark:bg-white/[0.08] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.12] transition-colors shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+              className="hidden sm:inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-white/90 dark:bg-white/[0.08] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.12] transition-colors shadow-[inset_0_0.5px_0_rgba(255,255,255,0.5),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.28)]"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing || sheetsSyncing ? 'animate-spin' : ''}`} />
               <span className="hidden lg:inline whitespace-nowrap">{t('ซิงค์', 'Sync')}</span>
@@ -465,11 +465,11 @@ export const AppShell: React.FC<AppShellProps> = ({
                 `การแจ้งเตือน (${unreadNotifications} ใหม่)`,
                 `Notifications (${unreadNotifications} unread)`
               )}
-              className="relative min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full border border-black/[0.13] dark:border-white/[0.12] bg-white dark:bg-white/[0.08] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.12] transition-colors shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+              className="relative min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full border border-[var(--macos-hairline)] bg-white/90 dark:bg-white/[0.08] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.12] transition-colors shadow-[inset_0_0.5px_0_rgba(255,255,255,0.5),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.28)]"
             >
               <Bell className="w-4 h-4" />
               {unreadNotifications > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF3B30] dark:bg-[#FF453A] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF3B30] dark:bg-[#FF453A] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums shadow-xs">
                   {unreadNotifications > 99 ? '99+' : unreadNotifications}
                 </span>
               )}
@@ -484,12 +484,12 @@ export const AppShell: React.FC<AppShellProps> = ({
                   : t('สลับเป็นโหมดมืด', 'Switch to Dark Mode')
               }
               title={isDark ? t('โหมดสว่าง', 'Light Mode') : t('โหมดมืด', 'Dark Mode')}
-              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full border border-black/[0.13] dark:border-white/[0.12] bg-white dark:bg-white/[0.08] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.12] transition-colors shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-white/90 dark:bg-white/[0.08] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.12] transition-colors shadow-[inset_0_0.5px_0_rgba(255,255,255,0.5),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.28)]"
             >
               {isDark ? (
                 <Sun className="w-4 h-4 text-[#FFD60A]" />
               ) : (
-                <Moon className="w-4 h-4 text-[#0071E3]" />
+                <Moon className="w-4 h-4 text-[#007AFF]" />
               )}
               <span className="hidden lg:inline whitespace-nowrap">
                 {isDark ? t('โหมดสว่าง', 'Light') : t('โหมดมืด', 'Dark')}
@@ -513,13 +513,13 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => setSyncInfoOpen(false)}
                 aria-hidden="true"
               />
-              <div className="relative z-10 w-full max-w-sm max-h-full overflow-hidden flex flex-col bg-white dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.10] rounded-2xl shadow-2xl text-xs animate-modal-enter">
-                <div className="shrink-0 px-4 pt-4 pb-2.5 border-b border-black/[0.06] dark:border-white/[0.08] flex items-start justify-between gap-2">
+              <div className="relative z-10 w-full max-w-sm max-h-full overflow-hidden flex flex-col macos-sheet text-xs animate-modal-enter">
+                <div className="shrink-0 px-4 pt-4 pb-2.5 border-b border-[var(--macos-hairline)] flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
                       {t('ข้อมูลการซิงค์ระบบ', 'System Sync Information')}
                     </h3>
-                    <p className="text-[11px] text-[#86868B] dark:text-[#98989D] tabular-nums mt-0.5 break-words">
+                    <p className="text-[11px] text-[var(--macos-text-secondary)] tabular-nums mt-0.5 break-words">
                       {t('อัปเดตล่าสุด : ', 'Last updated: ')}
                       {syncDisplay.fullDateTimeLabel}
                     </p>
@@ -528,58 +528,60 @@ export const AppShell: React.FC<AppShellProps> = ({
                     type="button"
                     onClick={() => setSyncInfoOpen(false)}
                     aria-label={t('ปิดข้อมูลการซิงค์', 'Close sync information')}
-                    className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#86868B] hover:text-[#1D1D1F] hover:bg-black/[0.04] dark:text-[#98989D] dark:hover:text-[#F5F5F7] dark:hover:bg-white/[0.06]"
+                    className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] hover:bg-black/[0.05] dark:hover:text-[#F5F5F7] dark:hover:bg-white/[0.08]"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
-                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch px-4 py-3 space-y-2.5 text-[#1D1D1F] dark:text-[#F5F5F7]">
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="text-[#86868B] dark:text-[#98989D] shrink-0">
-                      {t('สถานะการเชื่อมต่อ', 'Connection Status')}
-                    </span>
-                    <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] text-right min-w-0 break-words">
-                      {wsConnected
-                        ? t('เชื่อมต่อฐานข้อมูลปกติ', 'Connected')
-                        : t('ออฟไลน์', 'Offline')}
-                    </span>
-                  </div>
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="text-[#86868B] dark:text-[#98989D] shrink-0">
-                      {t('แหล่งซิงค์ข้อมูล', 'Sync Source')}
-                    </span>
-                    <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] text-right min-w-0 break-words">
-                      {syncDisplay.directionLabel}
-                    </span>
-                  </div>
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="text-[#86868B] dark:text-[#98989D] shrink-0">
-                      {t('โหมดการซิงค์กลาง', 'Central Sync Mode')}
-                    </span>
-                    <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] text-right min-w-0 break-words">
-                      {serviceAccountMode === 'gas'
-                        ? t('Apps Script ซิงค์ตรง (ทุกสิทธิ์)', 'Apps Script Direct Sync (All Roles)')
-                        : serviceAccountConfigured
-                          ? t('การซิงค์กลางอัตโนมัติ (ทุกสิทธิ์)', 'Central Auto-Sync (All Roles)')
-                          : t('ซิงค์ผ่านบัญชี Google ผู้ดูแล', 'Admin Google OAuth')}
-                    </span>
-                  </div>
-                  <div className="flex items-start justify-between gap-3 tabular-nums">
-                    <span className="text-[#86868B] dark:text-[#98989D] shrink-0">
-                      {t('ข้อมูลปัจจุบัน', 'Current Records')}
-                    </span>
-                    <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] text-right min-w-0 break-words">
-                      {t(
-                        `${syncCounts.products.toLocaleString('en-US')} สินค้า · ${syncCounts.customers} ลูกค้า · ${syncCounts.quotations} ใบเสนอราคา${canViewBackorderRecords(user.role) && typeof syncCounts.backorders === 'number' ? ` · ${syncCounts.backorders} ค้างส่ง` : ''}`,
-                        `${syncCounts.products.toLocaleString('en-US')} Products · ${syncCounts.customers} Customers · ${syncCounts.quotations} Quotes${canViewBackorderRecords(user.role) && typeof syncCounts.backorders === 'number' ? ` · ${syncCounts.backorders} Backorders` : ''}`
-                      )}
-                    </span>
+                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-3.5 space-y-2.5 text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  <div className="rounded-xl border border-[var(--macos-hairline)] bg-[#F5F5F7]/75 dark:bg-white/[0.04] divide-y divide-[var(--macos-hairline-subtle)] px-3">
+                    <div className="py-2.5 flex items-start justify-between gap-3">
+                      <span className="text-[var(--macos-text-secondary)] shrink-0">
+                        {t('สถานะการเชื่อมต่อ', 'Connection Status')}
+                      </span>
+                      <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] text-right min-w-0 break-words">
+                        {wsConnected
+                          ? t('เชื่อมต่อฐานข้อมูลปกติ', 'Connected')
+                          : t('ออฟไลน์', 'Offline')}
+                      </span>
+                    </div>
+                    <div className="py-2.5 flex items-start justify-between gap-3">
+                      <span className="text-[var(--macos-text-secondary)] shrink-0">
+                        {t('แหล่งซิงค์ข้อมูล', 'Sync Source')}
+                      </span>
+                      <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] text-right min-w-0 break-words">
+                        {syncDisplay.directionLabel}
+                      </span>
+                    </div>
+                    <div className="py-2.5 flex items-start justify-between gap-3">
+                      <span className="text-[var(--macos-text-secondary)] shrink-0">
+                        {t('โหมดการซิงค์กลาง', 'Central Sync Mode')}
+                      </span>
+                      <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] text-right min-w-0 break-words">
+                        {serviceAccountMode === 'gas'
+                          ? t('Apps Script ซิงค์ตรง (ทุกสิทธิ์)', 'Apps Script Direct Sync (All Roles)')
+                          : serviceAccountConfigured
+                            ? t('การซิงค์กลางอัตโนมัติ (ทุกสิทธิ์)', 'Central Auto-Sync (All Roles)')
+                            : t('ซิงค์ผ่านบัญชี Google ผู้ดูแล', 'Admin Google OAuth')}
+                      </span>
+                    </div>
+                    <div className="py-2.5 flex items-start justify-between gap-3 tabular-nums">
+                      <span className="text-[var(--macos-text-secondary)] shrink-0">
+                        {t('ข้อมูลปัจจุบัน', 'Current Records')}
+                      </span>
+                      <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] text-right min-w-0 break-words">
+                        {t(
+                          `${syncCounts.products.toLocaleString('en-US')} สินค้า · ${syncCounts.customers} ลูกค้า · ${syncCounts.quotations} ใบเสนอราคา${canViewBackorderRecords(user.role) && typeof syncCounts.backorders === 'number' ? ` · ${syncCounts.backorders} ค้างส่ง` : ''}`,
+                          `${syncCounts.products.toLocaleString('en-US')} Products · ${syncCounts.customers} Customers · ${syncCounts.quotations} Quotes${canViewBackorderRecords(user.role) && typeof syncCounts.backorders === 'number' ? ` · ${syncCounts.backorders} Backorders` : ''}`
+                        )}
+                      </span>
+                    </div>
                   </div>
                   {sheetsConfig && (
-                    <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] space-y-1">
+                    <div className="rounded-xl border border-[var(--macos-hairline)] bg-[#F5F5F7]/75 dark:bg-white/[0.04] p-3 space-y-1">
                       <div className="flex items-start justify-between gap-3">
-                        <span className="text-[#86868B] dark:text-[#98989D] shrink-0">
+                        <span className="text-[var(--macos-text-secondary)] shrink-0">
                           {t('ไฟล์สเปรดชีต', 'Spreadsheet')}
                         </span>
                         <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] text-right min-w-0 break-words">
@@ -587,7 +589,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                         </span>
                       </div>
                       {sheetsConfig.lastSyncSummary && (
-                        <p className="text-[11px] text-[#86868B] dark:text-[#98989D] leading-relaxed break-words">
+                        <p className="text-[11px] text-[var(--macos-text-secondary)] leading-relaxed break-words">
                           {sheetsConfig.lastSyncSummary}
                         </p>
                       )}
@@ -600,7 +602,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   )}
                 </div>
 
-                <div className="shrink-0 px-4 py-3 border-t border-black/[0.06] dark:border-white/[0.08] bg-[#F5F5F7]/70 dark:bg-[#1C1C1E]/60 flex items-center justify-between gap-2">
+                <div className="shrink-0 px-4 py-3 border-t border-[var(--macos-hairline)] bg-[#F5F5F7]/75 dark:bg-[#1E1E22]/75 flex items-center justify-between gap-2">
                   {canManageSync ? (
                     <button
                       type="button"
@@ -608,7 +610,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                         setSyncInfoOpen(false);
                         onOpenSheetsModal();
                       }}
-                      className="text-xs font-semibold text-[#0071E3] dark:text-[#0A84FF] hover:underline"
+                      className="text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:underline"
                     >
                       {t('ตั้งค่าการซิงค์ภายนอก', 'External Sync Settings')}
                     </button>
@@ -620,7 +622,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     onClick={() => {
                       onManualSync();
                     }}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white transition-colors whitespace-nowrap"
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white transition-colors whitespace-nowrap shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_1px_2px_rgba(0,122,255,0.25)]"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
                     <span>{t('ซิงค์ตอนนี้', 'Sync Now')}</span>
@@ -639,12 +641,12 @@ export const AppShell: React.FC<AppShellProps> = ({
             className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden print:block print:overflow-visible"
           >
             {/* Mobile Compact Sync Readout */}
-            <div className="sm:hidden shrink-0 mb-2 flex items-center justify-between gap-2 pb-2 border-b border-black/[0.10] dark:border-white/[0.08] text-xs print:hidden">
+            <div className="sm:hidden shrink-0 mb-2 flex items-center justify-between gap-2 pb-2 border-b border-[var(--macos-hairline)] text-xs print:hidden">
               <button
                 type="button"
                 onClick={() => setSyncInfoOpen(true)}
                 aria-label={t('ข้อมูลการซิงค์และเวลาอัปเดตล่าสุด', 'Sync status and last updated time')}
-                className="text-left min-w-0 flex-1 min-h-[36px] flex flex-col justify-center text-[#6E6E73] dark:text-[#98989D]"
+                className="text-left min-w-0 flex-1 min-h-[36px] flex flex-col justify-center text-[var(--macos-text-secondary)]"
               >
                 <span className="tabular-nums truncate">
                   {t('อัปเดตล่าสุด : ', 'Last updated: ')}
@@ -657,7 +659,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="button"
                 onClick={onManualSync}
                 aria-label={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
-                className="shrink-0 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full border border-black/[0.13] dark:border-white/[0.10] bg-white dark:bg-[#2C2C2E] text-[#1D1D1F] dark:text-[#F5F5F7]"
+                className="shrink-0 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full border border-[var(--macos-hairline)] bg-white dark:bg-[#242428] text-[#1D1D1F] dark:text-[#F5F5F7] shadow-[var(--macos-inner-highlight),0_1px_2px_rgba(0,0,0,0.05)]"
               >
                 <RefreshCw className={`w-4 h-4 ${syncing || sheetsSyncing ? 'animate-spin' : ''}`} />
               </button>
@@ -673,18 +675,18 @@ export const AppShell: React.FC<AppShellProps> = ({
         </main>
       </div>
 
-      {/* Mobile Bottom Tab Bar (Frosted Glass Apple Tab Bar) */}
+      {/* Mobile Bottom Tab Bar (Translucent macOS Bar) */}
       <nav
         aria-label={t('แถบนำทางมือถือ', 'Mobile navigation')}
-        className="md:hidden shrink-0 relative z-30 min-h-[54px] apple-glass border-t border-black/[0.11] dark:border-white/[0.08] grid grid-cols-5 items-center pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] print:hidden"
+        className="md:hidden shrink-0 relative z-30 min-h-[54px] macos-toolbar border-t border-[var(--macos-hairline)] grid grid-cols-5 items-center pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] print:hidden"
       >
         <button
           type="button"
           onClick={() => handleMobileNavClick('home')}
           className={`min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
             activePage === 'home'
-              ? 'text-[#0071E3] dark:text-[#0A84FF] font-semibold'
-              : 'text-[#86868B] dark:text-[#98989D]'
+              ? 'text-[#007AFF] dark:text-[#0A84FF] font-semibold'
+              : 'text-[var(--macos-text-secondary)]'
           }`}
         >
           <Home className="w-5 h-5" />
@@ -696,8 +698,8 @@ export const AppShell: React.FC<AppShellProps> = ({
           onClick={() => handleMobileNavClick('products')}
           className={`min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
             activePage === 'products'
-              ? 'text-[#0071E3] dark:text-[#0A84FF] font-semibold'
-              : 'text-[#86868B] dark:text-[#98989D]'
+              ? 'text-[#007AFF] dark:text-[#0A84FF] font-semibold'
+              : 'text-[var(--macos-text-secondary)]'
           }`}
         >
           <Package className="w-5 h-5" />
@@ -709,14 +711,14 @@ export const AppShell: React.FC<AppShellProps> = ({
           onClick={() => handleMobileNavClick('quotation')}
           className={`relative min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
             activePage === 'quotation'
-              ? 'text-[#0071E3] dark:text-[#0A84FF] font-semibold'
-              : 'text-[#86868B] dark:text-[#98989D]'
+              ? 'text-[#007AFF] dark:text-[#0A84FF] font-semibold'
+              : 'text-[var(--macos-text-secondary)]'
           }`}
         >
           <div className="relative">
             <FileText className="w-5 h-5" />
             {cartCount > 0 && (
-              <span className="absolute -top-1 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#0071E3] dark:bg-[#0A84FF] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+              <span className="absolute -top-1 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#007AFF] dark:bg-[#0A84FF] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                 {cartCount}
               </span>
             )}
@@ -729,8 +731,8 @@ export const AppShell: React.FC<AppShellProps> = ({
           onClick={() => handleMobileNavClick('history')}
           className={`min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
             activePage === 'history'
-              ? 'text-[#0071E3] dark:text-[#0A84FF] font-semibold'
-              : 'text-[#86868B] dark:text-[#98989D]'
+              ? 'text-[#007AFF] dark:text-[#0A84FF] font-semibold'
+              : 'text-[var(--macos-text-secondary)]'
           }`}
         >
           <Clock className="w-5 h-5" />
@@ -742,8 +744,8 @@ export const AppShell: React.FC<AppShellProps> = ({
           onClick={() => setMobileMoreOpen(true)}
           className={`min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
             ['customers', 'backorders', 'backorder-records', 'users', 'audit-log', 'guide'].includes(activePage)
-              ? 'text-[#0071E3] dark:text-[#0A84FF] font-semibold'
-              : 'text-[#86868B] dark:text-[#98989D]'
+              ? 'text-[#007AFF] dark:text-[#0A84FF] font-semibold'
+              : 'text-[var(--macos-text-secondary)]'
           }`}
         >
           <Menu className="w-5 h-5" />
@@ -751,12 +753,12 @@ export const AppShell: React.FC<AppShellProps> = ({
         </button>
       </nav>
 
-      {/* Mobile More Drawer */}
+      {/* Mobile More Drawer (Frosted macOS Inset Sheet) */}
       {mobileMoreOpen &&
         createPortal(
           <div
             ref={mobileMoreDialogRef}
-            className="md:hidden fixed inset-0 z-50 flex items-end bg-black/40 backdrop-blur-xs"
+            className="md:hidden fixed inset-0 z-50 flex items-end bg-black/40 dark:bg-black/60 backdrop-blur-sm"
             role="dialog"
             aria-modal="true"
             aria-label={t('เมนูเพิ่มเติม', 'More options')}
@@ -766,113 +768,114 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={() => setMobileMoreOpen(false)}
               aria-hidden="true"
             />
-            <div className="relative z-10 w-full max-h-[85dvh] overflow-y-auto overflow-x-hidden scroll-touch bg-white dark:bg-[#2C2C2E] rounded-t-3xl border-t border-black/[0.08] dark:border-white/[0.10] p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3">
-              <div className="w-10 h-1 bg-black/15 dark:bg-white/20 rounded-full mx-auto" />
-            <div className="flex items-center justify-between pb-2 border-b border-black/[0.06] dark:border-white/[0.08]">
-              <div>
-                <div className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                  {user.name}
+            <div className="relative z-10 w-full max-h-[85dvh] overflow-y-auto overflow-x-hidden scroll-touch bg-[#F5F5F7] dark:bg-[#1E1E22] rounded-t-3xl border-t border-[var(--macos-hairline)] shadow-[var(--macos-inner-highlight),var(--macos-shadow-sheet)] p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3">
+              <div className="w-10 h-1 bg-black/15 dark:bg-white/25 rounded-full mx-auto" />
+              <div className="flex items-center justify-between pb-2.5 border-b border-[var(--macos-hairline)]">
+                <div>
+                  <div className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                    {user.name}
+                  </div>
+                  <div className="text-xs text-[#007AFF] dark:text-[#0A84FF] font-medium tabular-nums">
+                    {t('อัปเดตล่าสุด', 'Last updated')} {syncDisplay.timeLabel}
+                  </div>
                 </div>
-                <div className="text-xs text-[#0071E3] dark:text-[#0A84FF] font-medium tabular-nums">
-                  {t('อัปเดตล่าสุด', 'Last updated')} {syncDisplay.timeLabel}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileMoreOpen(false)}
+                  aria-label={t('ปิดเมนู', 'Close menu')}
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setMobileMoreOpen(false)}
-                aria-label={t('ปิดเมนู', 'Close menu')}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#86868B] dark:text-[#98989D] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            <div className="grid grid-cols-1 gap-1.5">
-              <button
-                type="button"
-                onClick={() => handleMobileNavClick('customers')}
-                className="min-h-[46px] flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#F5F5F7] dark:bg-[#3A3A3C] text-[#1D1D1F] dark:text-[#F5F5F7]"
-              >
-                <Users className="w-5 h-5 text-[#0071E3] dark:text-[#0A84FF]" />
-                <span>{t('ฐานข้อมูลลูกค้า', 'Customers')}</span>
-              </button>
-
-              {canAccessBackorders(user.role) && (
+              <div className="macos-inset-group divide-y divide-[var(--macos-hairline-subtle)] overflow-hidden">
                 <button
                   type="button"
-                  onClick={() => handleMobileNavClick('backorders')}
-                  className="min-h-[46px] flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#F5F5F7] dark:bg-[#3A3A3C] text-[#1D1D1F] dark:text-[#F5F5F7]"
+                  onClick={() => handleMobileNavClick('customers')}
+                  className="w-full min-h-[46px] flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] active:bg-black/[0.04] dark:active:bg-white/[0.06]"
                 >
-                  <Truck className="w-5 h-5 text-[#0071E3] dark:text-[#0A84FF]" />
-                  <span>{t('รายการค้างส่ง', 'Backorders')}</span>
+                  <Users className="w-5 h-5 text-[#007AFF] dark:text-[#0A84FF]" />
+                  <span>{t('ฐานข้อมูลลูกค้า', 'Customers')}</span>
                 </button>
-              )}
 
-              {canViewBackorderRecords(user.role) && (
-                <button
-                  type="button"
-                  onClick={() => handleMobileNavClick('backorder-records')}
-                  className="min-h-[46px] flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#F5F5F7] dark:bg-[#3A3A3C] text-[#1D1D1F] dark:text-[#F5F5F7]"
-                >
-                  <span className="flex items-center gap-3">
-                    <ClipboardList className="w-5 h-5 text-[#0071E3] dark:text-[#0A84FF]" />
-                    <span>{t('ข้อมูลค้างส่ง', 'Backorder Records')}</span>
-                  </span>
-                  {backordersCount > 0 && (
-                    <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-[#0071E3] dark:bg-[#0A84FF] text-white text-xs font-semibold flex items-center justify-center tabular-nums">
-                      {backordersCount}
+                {canAccessBackorders(user.role) && (
+                  <button
+                    type="button"
+                    onClick={() => handleMobileNavClick('backorders')}
+                    className="w-full min-h-[46px] flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] active:bg-black/[0.04] dark:active:bg-white/[0.06]"
+                  >
+                    <Truck className="w-5 h-5 text-[#007AFF] dark:text-[#0A84FF]" />
+                    <span>{t('รายการค้างส่ง', 'Backorders')}</span>
+                  </button>
+                )}
+
+                {canViewBackorderRecords(user.role) && (
+                  <button
+                    type="button"
+                    onClick={() => handleMobileNavClick('backorder-records')}
+                    className="w-full min-h-[46px] flex items-center justify-between gap-3 px-4 py-2.5 text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] active:bg-black/[0.04] dark:active:bg-white/[0.06]"
+                  >
+                    <span className="flex items-center gap-3">
+                      <ClipboardList className="w-5 h-5 text-[#007AFF] dark:text-[#0A84FF]" />
+                      <span>{t('ข้อมูลค้างส่ง', 'Backorder Records')}</span>
                     </span>
-                  )}
-                </button>
-              )}
+                    {backordersCount > 0 && (
+                      <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-[#007AFF] dark:bg-[#0A84FF] text-white text-xs font-semibold flex items-center justify-center tabular-nums">
+                        {backordersCount}
+                      </span>
+                    )}
+                  </button>
+                )}
 
-              {user.role === 'Super Admin' && (
+                {user.role === 'Super Admin' && (
+                  <button
+                    type="button"
+                    onClick={() => handleMobileNavClick('users')}
+                    className="w-full min-h-[46px] flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] active:bg-black/[0.04] dark:active:bg-white/[0.06]"
+                  >
+                    <UserCog className="w-5 h-5 text-[#007AFF] dark:text-[#0A84FF]" />
+                    <span>{t('จัดการผู้ใช้งาน', 'User Management')}</span>
+                  </button>
+                )}
+
+                {canViewAuditLogs(user.role) && (
+                  <button
+                    type="button"
+                    onClick={() => handleMobileNavClick('audit-log')}
+                    className="w-full min-h-[46px] flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] active:bg-black/[0.04] dark:active:bg-white/[0.06]"
+                  >
+                    <ShieldCheck className="w-5 h-5 text-[#007AFF] dark:text-[#0A84FF]" />
+                    <span>{t('ประวัติการแก้ไข', 'Audit Log')}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => handleMobileNavClick('users')}
-                  className="min-h-[46px] flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#F5F5F7] dark:bg-[#3A3A3C] text-[#1D1D1F] dark:text-[#F5F5F7]"
+                  onClick={() => {
+                    setMobileMoreOpen(false);
+                    onManualSync();
+                  }}
+                  className="w-full min-h-[46px] flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] active:bg-black/[0.04] dark:active:bg-white/[0.06]"
                 >
-                  <UserCog className="w-5 h-5 text-[#0071E3] dark:text-[#0A84FF]" />
-                  <span>{t('จัดการผู้ใช้งาน', 'User Management')}</span>
+                  <RefreshCw className="w-5 h-5 text-[#007AFF] dark:text-[#0A84FF]" />
+                  <span>{t('ซิงค์ข้อมูลล่าสุด', 'Sync Latest Data')}</span>
                 </button>
-              )}
 
-              {canViewAuditLogs(user.role) && (
+                <PWAInstallButton
+                  variant="menu-item"
+                  onActionTaken={() => setMobileMoreOpen(false)}
+                />
+
                 <button
                   type="button"
-                  onClick={() => handleMobileNavClick('audit-log')}
-                  className="min-h-[46px] flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#F5F5F7] dark:bg-[#3A3A3C] text-[#1D1D1F] dark:text-[#F5F5F7]"
+                  onClick={() => handleMobileNavClick('guide')}
+                  className="w-full min-h-[46px] flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] active:bg-black/[0.04] dark:active:bg-white/[0.06]"
                 >
-                  <ShieldCheck className="w-5 h-5 text-[#0071E3] dark:text-[#0A84FF]" />
-                  <span>{t('ประวัติการแก้ไข', 'Audit Log')}</span>
+                  <BookOpen className="w-5 h-5 text-[#007AFF] dark:text-[#0A84FF]" />
+                  <span>{t('คู่มือและตัวอย่าง', 'Guide & Samples')}</span>
                 </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  onManualSync();
-                }}
-                className="min-h-[46px] flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#F5F5F7] dark:bg-[#3A3A3C] text-[#1D1D1F] dark:text-[#F5F5F7]"
-              >
-                <RefreshCw className="w-5 h-5 text-[#0071E3] dark:text-[#0A84FF]" />
-                <span>{t('ซิงค์ข้อมูลล่าสุด', 'Sync Latest Data')}</span>
-              </button>
-
-              <PWAInstallButton
-                variant="menu-item"
-                onActionTaken={() => setMobileMoreOpen(false)}
-              />
-
-              <button
-                type="button"
-                onClick={() => handleMobileNavClick('guide')}
-                className="min-h-[46px] flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#F5F5F7] dark:bg-[#3A3A3C] text-[#1D1D1F] dark:text-[#F5F5F7]"
-              >
-                <BookOpen className="w-5 h-5 text-[#0071E3] dark:text-[#0A84FF]" />
-                <span>{t('คู่มือและตัวอย่าง', 'Guide & Samples')}</span>
-              </button>
+              </div>
 
               <button
                 type="button"
@@ -880,14 +883,13 @@ export const AppShell: React.FC<AppShellProps> = ({
                   setMobileMoreOpen(false);
                   onLogout();
                 }}
-                className="min-h-[46px] flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-semibold bg-[#FF3B30]/[0.10] dark:bg-[#FF453A]/[0.16] text-[#FF3B30] dark:text-[#FF453A]"
+                className="w-full min-h-[46px] flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl text-sm font-semibold bg-[#FF3B30]/[0.10] dark:bg-[#FF453A]/[0.16] border border-[#FF3B30]/20 dark:border-[#FF453A]/25 text-[#FF3B30] dark:text-[#FF453A] active:bg-[#FF3B30]/[0.16]"
               >
                 <LogOut className="w-5 h-5" />
                 <span>{t('ออกจากระบบ', 'Sign Out')}</span>
               </button>
             </div>
-          </div>
-        </div>,
+          </div>,
           document.body
         )}
     </div>

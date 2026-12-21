@@ -12,7 +12,7 @@ export const LanguageToggle: React.FC<LanguageToggleProps> = ({ compact = false 
     <div
       role="group"
       aria-label={lang === 'en' ? 'Language selector' : 'ตัวเลือกภาษา'}
-      className={`inline-flex items-center rounded-full bg-black/[0.07] dark:bg-white/[0.10] border border-black/[0.10] dark:border-white/[0.10] p-0.5 shrink-0 ${
+      className={`inline-flex items-center rounded-full bg-black/[0.06] dark:bg-white/[0.09] border border-[var(--macos-hairline)] p-0.5 shrink-0 ${
         compact ? 'min-h-[36px]' : 'min-h-[38px]'
       }`}
     >
@@ -25,8 +25,8 @@ export const LanguageToggle: React.FC<LanguageToggleProps> = ({ compact = false 
           compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-1.5 text-[11px]'
         } ${
           lang === 'th'
-            ? 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:bg-[#636366] dark:text-[#F5F5F7]'
-            : 'text-[#6E6E73] dark:text-[#98989D] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
+            ? 'bg-white text-[#1D1D1F] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.5),0_1px_2px_rgba(0,0,0,0.14)] dark:bg-[#48484E] dark:text-[#F5F5F7] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.3)]'
+            : 'text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
         }`}
       >
         TH
@@ -40,8 +40,8 @@ export const LanguageToggle: React.FC<LanguageToggleProps> = ({ compact = false 
           compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-1.5 text-[11px]'
         } ${
           lang === 'en'
-            ? 'bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.14)] dark:bg-[#636366] dark:text-[#F5F5F7]'
-            : 'text-[#6E6E73] dark:text-[#98989D] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
+            ? 'bg-white text-[#1D1D1F] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.5),0_1px_2px_rgba(0,0,0,0.14)] dark:bg-[#48484E] dark:text-[#F5F5F7] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.3)]'
+            : 'text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
         }`}
       >
         EN

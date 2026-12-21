@@ -233,10 +233,10 @@ export const PullToRefreshContainer: React.FC<PullToRefreshContainerProps> = ({
         }}
       >
         <div
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-full shadow-lg border text-xs font-semibold whitespace-nowrap ${
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-semibold whitespace-nowrap ${
             phase === 'ready' || phase === 'refreshing'
-              ? 'bg-[#0071E3] dark:bg-[#0A84FF] text-white border-[#0077ED] dark:border-sky-500'
-              : 'bg-white dark:bg-[#2C2C2E] text-[#1D1D1F]/85 dark:text-[#F5F5F7] border-black/[0.07] dark:border-white/[0.10]'
+              ? 'bg-[#007AFF] dark:bg-[#0A84FF] text-white border-white/25 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.3),0_8px_24px_rgba(0,122,255,0.3)]'
+              : 'macos-toolbar text-[#1D1D1F] dark:text-[#F5F5F7] border-[var(--macos-hairline)] shadow-[var(--macos-inner-highlight),var(--macos-shadow-card)]'
           }`}
         >
           {activeSpin ? (

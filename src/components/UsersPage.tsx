@@ -186,10 +186,10 @@ export const UsersPage: React.FC<UsersPageProps> = ({
     <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden">
       <div className="shrink-0 flex items-center justify-between gap-2 sm:gap-3">
         <div className="min-w-0">
-          <h2 className="text-base sm:text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+          <h2 className="text-base sm:text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
             {t('จัดการผู้ใช้งานระบบ', 'User Management')}
           </h2>
-          <p className="text-[11px] sm:text-sm text-[#6E6E73] dark:text-[#98989D] truncate">
+          <p className="text-[11px] sm:text-sm text-[var(--macos-text-secondary)] truncate tabular-nums">
             {t(
               `ทั้งหมด ${users.length} บัญชี · เฉพาะ Super Admin`,
               `${users.length} accounts · Super Admin only`
@@ -199,18 +199,18 @@ export const UsersPage: React.FC<UsersPageProps> = ({
         <button
           type="button"
           onClick={openAdd}
-          className="shrink-0 min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white transition-colors whitespace-nowrap shadow-xs"
+          className="shrink-0 min-h-[38px] sm:min-h-[38px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] transition-colors whitespace-nowrap"
         >
           <Plus className="w-4 h-4 shrink-0" />
           <span>{t('เพิ่มผู้ใช้งาน', 'Add User')}</span>
         </button>
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.08] rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
         {users.length === 0 ? (
           <div className="py-16 text-center space-y-2">
             <UserCog className="w-9 h-9 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
-            <p className="text-sm text-[#6E6E73]">
+            <p className="text-sm text-[var(--macos-text-secondary)]">
               {t('ไม่พบผู้ใช้งานในระบบ', 'No user accounts found')}
             </p>
           </div>
@@ -219,7 +219,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
             <div className="hidden lg:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-[#F2F2F7] dark:bg-[#2C2C2E] border-b border-black/[0.12] dark:border-white/[0.08] text-xs font-bold text-[#1D1D1F] dark:text-[#D1D1D6]">
+                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
                     <th className="p-3.5">{t('ชื่อผู้ใช้', 'Username')}</th>
                     <th className="p-3.5">{t('สิทธิ์ (Role)', 'Role')}</th>
                     <th className="p-3.5">{t('ชื่อ-นามสกุล', 'Full Name')}</th>
@@ -228,7 +228,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                     <th className="p-3.5 text-center">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-black/[0.08] dark:divide-white/[0.08]">
+                <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
                   {users.map((u, rowIdx) => {
                     const isSelf =
                       u.username.toLowerCase() === currentUsername.toLowerCase();
@@ -254,12 +254,12 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                           }
                         }}
                         onClick={() => openEdit(u)}
-                        className="cursor-pointer hover:bg-[#F5F5F7] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071E3] dark:focus-visible:ring-[#0A84FF]"
+                        className="cursor-pointer hover:bg-[#007AFF]/[0.04] dark:hover:bg-[#0A84FF]/[0.08] transition-colors focus:outline-none focus-visible:bg-[#007AFF]/10 dark:focus-visible:bg-[#0A84FF]/18 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#007AFF] dark:focus-visible:ring-[#0A84FF]"
                       >
                         <td className="p-3.5 font-mono-nums font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
                           {u.username}
                         </td>
-                        <td className="p-3.5 font-medium text-[#0071E3] dark:text-[#0A84FF]">
+                        <td className="p-3.5 font-medium text-[#007AFF] dark:text-[#0A84FF]">
                           {u.role}
                         </td>
                         <td className="p-3.5 text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
@@ -273,40 +273,40 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                         </td>
                         <td className="p-3.5 text-center whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openEdit(u);
-                              }}
-                              aria-label={t(`แก้ไขผู้ใช้ ${u.username}`, `Edit user ${u.username}`)}
-                              className="p-2 rounded-lg text-[#0071E3] dark:text-[#0A84FF] hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A]"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            {!isSelf && (
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onDeleteUser(u);
+                                  openEdit(u);
                                 }}
-                                aria-label={t(`ลบผู้ใช้ ${u.username}`, `Delete user ${u.username}`)}
-                                className="p-2 rounded-lg text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.08] dark:hover:bg-[#FF453A]/20"
+                                aria-label={t(`แก้ไขผู้ใช้ ${u.username}`, `Edit user ${u.username}`)}
+                                className="p-2 rounded-full text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#007AFF]/10 dark:hover:bg-[#0A84FF]/18 transition-colors"
                               >
-                                <Trash2 className="w-4 h-4" />
+                                <Pencil className="w-4 h-4" />
                               </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
+                              {!isSelf && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDeleteUser(u);
+                                  }}
+                                  aria-label={t(`ลบผู้ใช้ ${u.username}`, `Delete user ${u.username}`)}
+                                  className="p-2 rounded-full text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.10] dark:hover:bg-[#FF453A]/20 transition-colors"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
 
-            <div className="lg:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-black/[0.08] dark:divide-white/[0.08]">
+            <div className="lg:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]">
               {users.map((u) => {
                 const isSelf =
                   u.username.toLowerCase() === currentUsername.toLowerCase();
@@ -334,7 +334,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                   >
                     <div
                       onClick={() => openEdit(u)}
-                      className="cursor-pointer p-3.5 space-y-2 bg-white dark:bg-[#2C2C2E] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.06] transition-colors"
+                      className="cursor-pointer p-3.5 space-y-2 bg-[var(--macos-surface)] hover:bg-[#F2F2F7]/75 dark:hover:bg-[#323236]/75 transition-colors"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono-nums font-bold text-sm text-[#1D1D1F] dark:text-[#F5F5F7]">
@@ -344,12 +344,12 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                       </div>
                       <div className="text-sm text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
                         {u.name} ·{' '}
-                        <span className="font-semibold text-[#0071E3] dark:text-[#0A84FF]">
+                        <span className="font-semibold text-[#007AFF] dark:text-[#0A84FF]">
                           {u.role}
                         </span>
                       </div>
                       {u.phone?.trim() && (
-                        <div className="text-xs text-[#86868B] dark:text-[#98989D] tabular-nums">
+                        <div className="text-xs text-[var(--macos-text-secondary)] tabular-nums">
                           {t('เบอร์โทร :', 'Phone :')} {u.phone.trim()}
                         </div>
                       )}
@@ -366,101 +366,103 @@ export const UsersPage: React.FC<UsersPageProps> = ({
         createPortal(
           <div
             ref={formDialogRef}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={editingUser ? t('แก้ไขผู้ใช้งาน', 'Edit User') : t('เพิ่มผู้ใช้งาน', 'Add User')}
           >
-            <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.08] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter">
-              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-black/[0.10] dark:border-white/[0.08] flex items-center justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate min-w-0">
+            <div className="macos-sheet w-full max-w-md overflow-hidden flex flex-col max-h-full animate-modal-enter">
+              <div className="shrink-0 px-4 sm:px-5 py-3 macos-toolbar border-b border-[var(--macos-hairline)] flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-bold tracking-[-0.01em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate min-w-0">
                   {editingUser ? t('แก้ไขผู้ใช้งาน', 'Edit User') : t('เพิ่มผู้ใช้งาน', 'Add User')}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setFormOpen(false)}
                   aria-label={t('ปิด', 'Close')}
-                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#6E6E73] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]"
+                  className="shrink-0 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-                <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3.5 overflow-y-auto overflow-x-hidden scroll-touch">
-                  <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1">
-                      {t('ชื่อผู้ใช้ *', 'Username *')}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      autoFocus
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1">
-                      {t('รหัสผ่าน', 'Password')}{' '}
-                      {editingUser ? t('(เว้นว่างหากไม่เปลี่ยน)', '(Leave blank to keep current)') : '*'}
-                    </label>
-                    <input
-                      type="text"
-                      required={!editingUser}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1">
-                      {t('สิทธิ์ (Role)', 'Role')}
-                    </label>
-                    <select
-                      value={role}
-                      onChange={(e) => setRole(e.target.value as UserRole)}
-                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl pl-3 pr-8 py-1.5 text-base sm:text-sm"
-                    >
-                      <option value="Super Admin">Super Admin</option>
-                      <option value="Admin">Admin</option>
-                      <option value="Sale">Sale</option>
-                    </select>
-                  </div>
-                  <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1">
-                      {t('ชื่อ-นามสกุล *', 'Full Name *')}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1">
-                      {t('เบอร์โทร', 'Phone Number')}
-                    </label>
-                    <input
-                      type="tel"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder={t('เช่น 081-234-5678', 'e.g. 081-234-5678')}
-                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#98989D] mb-1.5">
-                      {t('สถานะการใช้งาน', 'Account Status')}
-                    </span>
-                    <div className="min-h-[44px] flex items-center justify-between px-3.5 py-2 bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl">
-                      <span className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                        {status === 'Active'
-                          ? t('เปิดใช้งาน (Active)', 'Active')
-                          : t('ระงับการใช้งาน (Inactive)', 'Inactive')}
-                      </span>
+                <div className="flex-1 min-h-0 p-4 sm:p-5 bg-[#F5F5F7]/55 dark:bg-[#161618]/45 overflow-y-auto overflow-x-hidden scroll-touch">
+                  <div className="macos-inset-group divide-y divide-[var(--macos-hairline)]">
+                    <div className="min-w-0 px-3.5 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                      <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('ชื่อผู้ใช้ *', 'Username *')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        autoFocus
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                      />
+                    </div>
+                    <div className="min-w-0 px-3.5 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                      <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('รหัสผ่าน', 'Password')}{' '}
+                        {editingUser ? t('(เว้นว่างหากไม่เปลี่ยน)', '(Leave blank to keep current)') : '*'}
+                      </label>
+                      <input
+                        type="text"
+                        required={!editingUser}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                      />
+                    </div>
+                    <div className="min-w-0 px-3.5 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                      <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('สิทธิ์ (Role)', 'Role')}
+                      </label>
+                      <select
+                        value={role}
+                        onChange={(e) => setRole(e.target.value as UserRole)}
+                        className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                      >
+                        <option value="Super Admin">Super Admin</option>
+                        <option value="Admin">Admin</option>
+                        <option value="Sale">Sale</option>
+                      </select>
+                    </div>
+                    <div className="min-w-0 px-3.5 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                      <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('ชื่อ-นามสกุล *', 'Full Name *')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                      />
+                    </div>
+                    <div className="min-w-0 px-3.5 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
+                      <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('เบอร์โทร', 'Phone Number')}
+                      </label>
+                      <input
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder={t('เช่น 081-234-5678', 'e.g. 081-234-5678')}
+                        className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                      />
+                    </div>
+                    <div className="min-w-0 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="block text-[11px] font-semibold text-[var(--macos-text-secondary)]">
+                          {t('สถานะการใช้งาน', 'Account Status')}
+                        </span>
+                        <span className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                          {status === 'Active'
+                            ? t('เปิดใช้งาน (Active)', 'Active')
+                            : t('ระงับการใช้งาน (Inactive)', 'Inactive')}
+                        </span>
+                      </div>
                       <button
                         type="button"
                         role="switch"
@@ -482,18 +484,18 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-[#F5F5F7] dark:bg-[#1C1C1E]/65 border-t border-black/[0.10] dark:border-white/[0.08]">
+                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 macos-toolbar border-t border-[var(--macos-hairline)]">
                   <button
                     type="button"
                     onClick={() => setFormOpen(false)}
-                    className="min-h-[42px] px-4 py-2 rounded-full text-xs font-semibold bg-[#E5E5EA] dark:bg-[#3A3A3C] text-[#1D1D1F] dark:text-[#F5F5F7]"
+                    className="min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] transition-colors"
                   >
                     {t('ยกเลิก', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="min-h-[42px] px-5 py-2 rounded-full text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white disabled:opacity-50"
+                    className="min-h-[38px] px-5 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] disabled:opacity-50 transition-colors"
                   >
                     {saving ? t('กำลังบันทึก...', 'Saving...') : t('บันทึกผู้ใช้', 'Save User')}
                   </button>

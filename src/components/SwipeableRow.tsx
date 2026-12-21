@@ -61,10 +61,10 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
 
   const getToneClass = (tone: SwipeActionItem['tone']) => {
     if (tone === 'danger') {
-      return 'bg-[#FF3B30] text-white hover:bg-[#E0342B] active:bg-rose-800';
+      return 'bg-[#FF3B30] text-white hover:bg-[#E0342B] active:bg-[#C92D23] dark:bg-[#FF453A] dark:hover:bg-[#FF6961]';
     }
     if (tone === 'primary') {
-      return 'bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800';
+      return 'bg-[#007AFF] text-white hover:bg-[#006BE0] active:bg-[#005CC4] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF]';
     }
     return 'bg-[#48484A] text-white hover:bg-[#3A3A3C] active:bg-[#2C2C2E]';
   };
@@ -181,7 +181,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
           transform: `translate3d(${offsetX}px, 0, 0)`,
           transition: dragging ? 'none' : 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
-        className="relative z-10 rounded-[inherit] bg-white dark:bg-[#2C2C2E] will-change-transform"
+        className="relative z-10 rounded-[inherit] bg-[var(--macos-surface)] will-change-transform"
       >
         {children}
       </div>

@@ -70,7 +70,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   return (
-    <div className="h-dvh overflow-y-auto scroll-touch flex flex-col justify-between bg-[#F5F5F7] dark:bg-[#1C1C1E] text-[#1D1D1F] dark:text-[#F5F5F7] p-4 sm:p-6 transition-colors">
+    <div className="h-dvh overflow-y-auto scroll-touch flex flex-col justify-between bg-[#F5F5F7] dark:bg-[#161618] text-[#1D1D1F] dark:text-[#F5F5F7] p-4 sm:p-6 transition-colors">
       <div className="flex items-center justify-end gap-2">
         <PWAInstallButton variant="compact" />
         <LanguageToggle />
@@ -82,27 +82,27 @@ export const LoginView: React.FC<LoginViewProps> = ({
               ? t('สลับเป็นโหมดสว่าง', 'Switch to Light Mode')
               : t('สลับเป็นโหมดมืด', 'Switch to Dark Mode')
           }
-          className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-black/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-[#2C2C2E] backdrop-blur-md text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold hover:bg-white dark:hover:bg-[#3A3A3C] transition-colors shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+          className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-2 rounded-full border border-[var(--macos-hairline)] macos-toolbar text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold hover:bg-white dark:hover:bg-[#323236] transition-colors shadow-[var(--macos-inner-highlight),0_1px_2px_rgba(0,0,0,0.05)]"
         >
-          {isDark ? <Sun className="w-4 h-4 text-[#FFD60A]" /> : <Moon className="w-4 h-4 text-[#0071E3]" />}
+          {isDark ? <Sun className="w-4 h-4 text-[#FFD60A]" /> : <Moon className="w-4 h-4 text-[#007AFF]" />}
           <span>{isDark ? t('โหมดสว่าง', 'Light Mode') : t('โหมดมืด', 'Dark Mode')}</span>
         </button>
       </div>
 
       <div className="w-full max-w-[400px] mx-auto my-auto">
-        <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.07] dark:border-white/[0.08] rounded-[20px] p-7 sm:p-9 shadow-[0_2px_6px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.06)] dark:shadow-[0_4px_24px_rgba(0,0,0,0.35)]">
+        <div className="macos-sheet p-7 sm:p-9">
           <div className="text-center mb-7">
-            <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-[#18191B] ring-1 ring-black/10 dark:ring-white/15 shadow-md overflow-hidden mb-4">
+            <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 shadow-md overflow-hidden mb-4">
               <img
                 src={logoSrc}
                 alt={t('SSK โลโก้ ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'SSK Logo - Srisongsakul Lohakit')}
                 className="w-full h-full object-cover scale-[1.14]"
               />
             </div>
-            <h1 className="text-2xl font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tracking-[-0.02em]">
+            <h1 className="text-2xl font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tracking-[-0.025em]">
               {t('เข้าสู่ระบบ', 'Sign In')}
             </h1>
-            <p className="text-[#86868B] dark:text-[#98989D] text-xs sm:text-[13px] mt-1">
+            <p className="text-[var(--macos-text-secondary)] text-xs sm:text-[13px] mt-1">
               {t(
                 'ห.จ.ก.ศรีสองสกุลโลหะกิจ',
                 'Srisongsakul Lohakit Ltd., Part.'
@@ -134,7 +134,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 }}
                 placeholder={t('กรอกชื่อผู้ใช้งาน', 'Enter username')}
                 autoComplete="username"
-                className="w-full min-h-[44px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.08] dark:border-white/[0.08] rounded-xl px-4 py-2.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] dark:placeholder-[#98989D] focus:outline-none focus:bg-white dark:focus:bg-[#3A3A3C] focus:border-[#0071E3] dark:focus:border-[#0A84FF] focus:ring-3 focus:ring-[#0071E3]/15 dark:focus:ring-[#0A84FF]/20 transition-all"
+                className="w-full min-h-[44px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-xl px-4 py-2.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:bg-white dark:focus:bg-[#3A3A40] focus:border-[#007AFF] dark:focus:border-[#0A84FF] focus:ring-[3px] focus:ring-[#007AFF]/20 dark:focus:ring-[#0A84FF]/25 transition-all"
               />
             </div>
 
@@ -161,7 +161,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 }}
                 placeholder={t('กรอกรหัสผ่าน', 'Enter password')}
                 autoComplete="current-password"
-                className="w-full min-h-[44px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.08] dark:border-white/[0.08] rounded-xl px-4 py-2.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] dark:placeholder-[#98989D] focus:outline-none focus:bg-white dark:focus:bg-[#3A3A3C] focus:border-[#0071E3] dark:focus:border-[#0A84FF] focus:ring-3 focus:ring-[#0071E3]/15 dark:focus:ring-[#0A84FF]/20 transition-all"
+                className="w-full min-h-[44px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-xl px-4 py-2.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:bg-white dark:focus:bg-[#3A3A40] focus:border-[#007AFF] dark:focus:border-[#0A84FF] focus:ring-[3px] focus:ring-[#007AFF]/20 dark:focus:ring-[#0A84FF]/25 transition-all"
               />
             </div>
 
@@ -177,7 +177,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <button
               type="submit"
               disabled={loading}
-              className="w-full min-h-[44px] bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] active:scale-[0.99] disabled:opacity-60 text-white font-semibold py-2.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm shadow-[0_1px_2px_rgba(0,113,227,0.28)]"
+              className="w-full min-h-[44px] bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] active:scale-[0.99] disabled:opacity-60 text-white font-semibold py-2.5 px-4 rounded-xl transition-all flex items-center justify-center gap-2 text-sm shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_2px_6px_rgba(0,122,255,0.28)]"
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>
@@ -190,7 +190,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </div>
       </div>
 
-      <footer className="text-center text-xs text-[#86868B] dark:text-[#98989D] py-2">
+      <footer className="text-center text-xs text-[var(--macos-text-secondary)] py-2">
         {t(
           'ห.จ.ก.ศรีสองสกุลโลหะกิจ · ระบบบริหารราคาสินค้าและใบเสนอราคา',
           'Srisongsakul Lohakit Ltd., Part. · Price List & Quotation System'

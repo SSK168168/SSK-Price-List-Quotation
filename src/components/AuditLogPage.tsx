@@ -145,16 +145,16 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.08] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+      <div className="macos-panel p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[#0071E3] text-white flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[#007AFF] dark:bg-[#0A84FF] text-white flex items-center justify-center shrink-0 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+            <h2 className="text-base sm:text-lg font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7]">
               {t('ประวัติการแก้ไข', 'Audit Log & Edit History')}
             </h2>
-            <p className="text-xs text-[#6E6E73] dark:text-[#98989D]">
+            <p className="text-xs text-[var(--macos-text-secondary)]">
               {t(
                 'บันทึกผู้ดำเนินการ เวลา และค่าเดิมย้อนหลังเมื่อแก้ไขราคาสินค้า เปลี่ยนเงื่อนไขชำระ หรือลบใบเสนอราคา/ค้างส่ง',
                 'Tracks who changed product prices, altered payment terms, or deleted quotations/backorders with full prior values.'
@@ -168,7 +168,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
               type="button"
               onClick={onDeleteAll}
               disabled={refreshing || auditLogs.length === 0}
-              className="min-h-[40px] px-4 py-2 rounded-full border border-[#FF3B30]/25 dark:border-[#FF453A]/30 bg-[#FF3B30]/[0.08] dark:bg-[#FF453A]/[0.12] hover:bg-[#FF3B30]/[0.14] dark:hover:bg-[#FF453A]/22 text-xs font-semibold text-rose-700 dark:text-[#FF6961] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+              className="min-h-[38px] px-4 py-1.5 rounded-full border border-[#FF3B30]/25 dark:border-[#FF453A]/30 bg-[#FF3B30]/[0.09] dark:bg-[#FF453A]/[0.14] hover:bg-[#FF3B30]/[0.15] dark:hover:bg-[#FF453A]/22 text-xs font-semibold text-[#D70015] dark:text-[#FF453A] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{t('ล้างประวัติทั้งหมด', 'Clear Audit History')}</span>
@@ -179,7 +179,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
               type="button"
               onClick={handleManualRefresh}
               disabled={refreshing}
-              className="min-h-[40px] px-4 py-2 rounded-full border border-black/[0.14] dark:border-white/[0.12] bg-white dark:bg-white/[0.09] hover:bg-[#F2F2F7] dark:hover:bg-[#48484A] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+              className="min-h-[38px] px-4 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-[var(--macos-surface)] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60 transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               <span>{t('รีเฟรชประวัติ', 'Refresh')}</span>
@@ -189,7 +189,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
       </div>
 
       {/* Filter Tabs + Search */}
-      <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.08] rounded-2xl p-3.5 space-y-3 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+      <div className="macos-panel p-3.5 space-y-3">
         <div className="flex flex-wrap gap-1.5">
           {filterButtons.map((btn) => {
             const active = category === btn.key;
@@ -198,10 +198,10 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                 key={btn.key}
                 type="button"
                 onClick={() => setCategory(btn.key)}
-                className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`min-h-[34px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#0071E3] text-white shadow-xs'
-                    : 'bg-[#F2F2F7] dark:bg-white/[0.09] text-[#1D1D1F] dark:text-[#D1D1D6] hover:bg-[#E5E5EA] dark:hover:bg-[#48484A]'
+                    ? 'bg-[#007AFF] dark:bg-[#0A84FF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]'
+                    : 'bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F] dark:text-[#D1D1D6] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
                 }`}
               >
                 <span>{btn.label}</span>
@@ -209,7 +209,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                   className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
                     active
                       ? 'bg-white/20 text-white'
-                      : 'bg-white dark:bg-[#2C2C2E] text-[#48484A] dark:text-[#D1D1D6]'
+                      : 'bg-white dark:bg-[#242428] text-[#48484A] dark:text-[#D1D1D6]'
                   }`}
                 >
                   {counts[btn.key]}
@@ -220,7 +220,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
         </div>
 
         <div className="relative">
-          <Search className="w-4 h-4 text-[#6E6E73] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             ref={searchInputRef}
             type="text"
@@ -247,14 +247,14 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
               'ค้นหาผู้แก้ไข, รหัสสินค้า, ชื่อลูกค้า, เลขใบเสนอราคา, PO...',
               'Search actor, product code, customer, quote #, PO...'
             )}
-            className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-full pl-10 pr-9 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7]"
+            className="w-full min-h-[40px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-full pl-10 pr-9 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label={t('ล้างคำค้นหา', 'Clear search')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#86868B] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.06] dark:hover:bg-white/[0.1]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -264,14 +264,14 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
 
       {/* Log Entries */}
       {filtered.length === 0 ? (
-        <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.08] rounded-2xl py-12 px-4 text-center space-y-1.5 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+        <div className="macos-panel py-12 px-4 text-center space-y-1.5">
           <ShieldCheck className="w-8 h-8 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
-          <div className="text-sm font-semibold text-[#6E6E73] dark:text-[#D1D1D6]">
+          <div className="text-sm font-semibold text-[var(--macos-text-secondary)]">
             {auditLogs.length === 0
               ? t('ยังไม่มีประวัติการแก้ไขในระบบ', 'No audit log entries recorded yet')
               : t('ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา', 'No matching audit entries found')}
           </div>
-          <p className="text-xs text-[#86868B] dark:text-[#8E8E93]">
+          <p className="text-xs text-[var(--macos-text-secondary)]">
             {t(
               'ระบบจะบันทึกอัตโนมัติเมื่อมีการแก้ราคาสินค้า เปลี่ยนเงื่อนไขชำระ หรือลบใบเสนอราคา/ค้างส่ง',
               'Entries are logged automatically on product price edits, payment term updates, and quotation/backorder deletions.'
@@ -312,7 +312,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                     else searchInputRef.current?.focus();
                   }
                 }}
-                className="bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.08] rounded-2xl p-3.5 sm:p-4 space-y-2.5 shadow-[0_1px_3px_rgba(0,0,0,0.04)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071E3] dark:focus-visible:ring-[#0A84FF]"
+                className="macos-panel p-3.5 sm:p-4 space-y-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] dark:focus-visible:ring-[#0A84FF]"
               >
                 {/* Top Meta Row */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -322,12 +322,12 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                       {entry.targetLabel}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#86868B] dark:text-[#98989D] tabular-nums shrink-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--macos-text-secondary)] tabular-nums shrink-0">
                     <span className="inline-flex items-center gap-1 font-semibold text-[#1D1D1F]/85 dark:text-[#F5F5F7]">
-                      <UserCheck className="w-3.5 h-3.5 text-[#0071E3] dark:text-[#0A84FF]" />
+                      <UserCheck className="w-3.5 h-3.5 text-[#007AFF] dark:text-[#0A84FF]" />
                       {entry.actorName}
                       {entry.actorName !== entry.actorUsername ? ` (@${entry.actorUsername})` : ''}
-                      <span className="text-[10px] font-medium text-[#86868B]">
+                      <span className="text-[10px] font-medium text-[var(--macos-text-secondary)]">
                         · {entry.actorRole}
                       </span>
                     </span>
@@ -344,7 +344,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                         }}
                         title={t('ลบรายการนี้', 'Delete this record')}
                         aria-label={t('ลบประวัติรายการนี้', 'Delete this record')}
-                        className="p-1 rounded-md text-[#86868B] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.08] dark:hover:bg-[#FF453A]/18 transition-colors cursor-pointer"
+                        className="p-1.5 rounded-full text-[var(--macos-text-secondary)] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.10] dark:hover:bg-[#FF453A]/20 transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -360,8 +360,8 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                 {/* Before / After Comparison Box */}
                 {entry.category === 'product_price' && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs tabular-nums">
-                    <div className="rounded-lg border border-black/[0.07] dark:border-white/[0.10] bg-[#F5F5F7] dark:bg-[#2C2C2E]/75 p-2.5 space-y-1">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#86868B] dark:text-[#98989D]">
+                    <div className="rounded-xl border border-[var(--macos-hairline)] bg-[#F2F2F7]/75 dark:bg-[#1E1E22]/75 p-2.5 space-y-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--macos-text-secondary)]">
                         {t('ค่าเดิม (Before)', 'Previous Value')}
                       </div>
                       <div className="flex flex-wrap gap-x-3 gap-y-1 text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
@@ -379,14 +379,14 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                         </span>
                       </div>
                     </div>
-                    <div className="rounded-lg border border-sky-200 dark:border-[#0A84FF]/30 bg-sky-50/70 dark:bg-[#0A84FF]/12 p-2.5 space-y-1">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#0071E3] dark:text-[#409CFF]">
+                    <div className="rounded-xl border border-[#007AFF]/20 dark:border-[#0A84FF]/30 bg-[#007AFF]/[0.07] dark:bg-[#0A84FF]/12 p-2.5 space-y-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#007AFF] dark:text-[#409CFF]">
                         {t('ค่าใหม่ (After)', 'New Value')}
                       </div>
                       <div className="flex flex-wrap gap-x-3 gap-y-1 text-[#1D1D1F] dark:text-[#F5F5F7]">
                         <span>
                           {t('ราคา:', 'Price:')}{' '}
-                          <strong className="text-[#0071E3] dark:text-[#409CFF]">
+                          <strong className="text-[#007AFF] dark:text-[#409CFF]">
                             {formatPrice(Number(after.price) || 0)} ฿
                           </strong>
                         </span>
@@ -404,21 +404,21 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                 )}
 
                 {entry.category === 'payment_term' && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-indigo-200/70 dark:border-indigo-900/50 bg-indigo-50/50 dark:bg-indigo-950/25 px-3 py-2 text-xs">
-                    <span className="text-[#86868B] dark:text-[#98989D]">
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-500/20 dark:border-indigo-400/25 bg-indigo-500/[0.06] dark:bg-indigo-950/25 px-3 py-2 text-xs">
+                    <span className="text-[var(--macos-text-secondary)]">
                       {t('เงื่อนไขเดิม:', 'Previous:')}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-white dark:bg-[#2C2C2E] border border-black/[0.07] dark:border-white/[0.10] font-semibold text-[#1D1D1F]/85 dark:text-[#F5F5F7] line-through decoration-rose-400">
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--macos-surface)] border border-[var(--macos-hairline)] font-semibold text-[#1D1D1F]/85 dark:text-[#F5F5F7] line-through decoration-rose-400">
                       {String(
                         before.paymentTermLabel ||
                           formatPaymentTermDisplay(String(before.paymentTerm || ''))
                       )}
                     </span>
                     <ArrowRight className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                    <span className="text-[#86868B] dark:text-[#98989D]">
+                    <span className="text-[var(--macos-text-secondary)]">
                       {t('เงื่อนไขใหม่:', 'Updated:')}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-bold">
+                    <span className="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-bold">
                       {String(
                         after.paymentTermLabel ||
                           formatPaymentTermDisplay(String(after.paymentTerm || ''))
@@ -429,9 +429,9 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
 
                 {(entry.category === 'quotation_delete' ||
                   entry.category === 'backorder_delete') && (
-                  <div className="rounded-lg border border-[#FF3B30]/20 dark:border-[#FF453A]/25 bg-[#FF3B30]/[0.06] dark:bg-[#FF453A]/[0.10] p-3 space-y-2 text-xs">
+                  <div className="rounded-xl border border-[#FF3B30]/20 dark:border-[#FF453A]/25 bg-[#FF3B30]/[0.06] dark:bg-[#FF453A]/[0.10] p-3 space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-rose-800 dark:text-[#FF6961]">
+                      <span className="text-[11px] font-bold text-[#D70015] dark:text-[#FF6961]">
                         {t('ข้อมูลเดิมก่อนถูกลบ (ตรวจสอบย้อนหลัง)', 'Deleted Record Snapshot')}
                       </span>
                       {hasPreview && (
@@ -440,7 +440,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                           onClick={() =>
                             setExpandedId((prev) => (prev === entry.id ? null : entry.id))
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-[#2C2C2E] border border-[#FF3B30]/20 dark:border-[#FF453A]/30 text-rose-700 dark:text-[#FF6961] hover:bg-[#FF3B30]/[0.14] dark:hover:bg-[#FF453A]/20 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold bg-[var(--macos-surface)] border border-[#FF3B30]/20 dark:border-[#FF453A]/30 text-[#D70015] dark:text-[#FF6961] hover:bg-[#FF3B30]/[0.10] dark:hover:bg-[#FF453A]/20 cursor-pointer transition-colors"
                         >
                           <span>
                             {isExpanded

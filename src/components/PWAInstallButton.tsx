@@ -90,9 +90,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         type="button"
         onClick={handleClick}
         aria-label={t('ติดตั้งแอปบนอุปกรณ์', 'Install App')}
-        className="min-h-[46px] flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium bg-[#F5F5F7] dark:bg-[#3A3A3C] text-[#1D1D1F] dark:text-[#F5F5F7]"
+        className="w-full min-h-[46px] flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] active:bg-black/[0.04] dark:active:bg-white/[0.06]"
       >
-        <Download className="w-5 h-5 text-[#0071E3] dark:text-[#0A84FF]" />
+        <Download className="w-5 h-5 text-[#007AFF] dark:text-[#0A84FF]" />
         <span>{t('ติดตั้งแอป', 'Install App')}</span>
       </button>
     ) : variant === 'compact' ? (
@@ -101,9 +101,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         onClick={handleClick}
         aria-label={t('ติดตั้งแอปลงเครื่อง', 'Install App')}
         title={t('ติดตั้งแอปลงเครื่อง', 'Install App')}
-        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-black/[0.08] dark:border-white/[0.10] bg-white/80 dark:bg-[#2C2C2E] backdrop-blur-md text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold hover:bg-white dark:hover:bg-[#3A3A3C] transition-colors"
+        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[var(--macos-hairline)] macos-toolbar text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold hover:bg-white dark:hover:bg-[#323236] transition-colors shadow-[var(--macos-inner-highlight),0_1px_2px_rgba(0,0,0,0.05)]"
       >
-        <Download className="w-3.5 h-3.5 text-[#0071E3] dark:text-[#0A84FF]" />
+        <Download className="w-3.5 h-3.5 text-[#007AFF] dark:text-[#0A84FF]" />
         <span>{t('ติดตั้งแอป', 'Install App')}</span>
       </button>
     ) : (
@@ -112,7 +112,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         onClick={handleClick}
         aria-label={t('ติดตั้งแอปลงเครื่อง', 'Install App')}
         title={t('ติดตั้งแอปลงเครื่อง / Google Chrome', 'Install App / Google Chrome')}
-        className="hidden sm:inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full border border-[#0071E3]/30 dark:border-[#0A84FF]/35 bg-[#0071E3]/[0.09] dark:bg-[#0A84FF]/[0.16] text-xs font-semibold text-[#0071E3] dark:text-[#409CFF] hover:bg-[#0071E3]/[0.14] dark:hover:bg-[#0A84FF]/[0.24] transition-colors"
+        className="hidden sm:inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full border border-[#007AFF]/30 dark:border-[#0A84FF]/35 bg-[#007AFF]/[0.09] dark:bg-[#0A84FF]/[0.16] text-xs font-semibold text-[#007AFF] dark:text-[#409CFF] hover:bg-[#007AFF]/[0.14] dark:hover:bg-[#0A84FF]/[0.24] transition-colors"
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
         <span className="hidden lg:inline whitespace-nowrap">
@@ -141,10 +141,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               }}
               aria-hidden="true"
             />
-            <div className="relative z-10 w-full max-w-md max-h-full flex flex-col overflow-hidden rounded-[20px] bg-white dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.10] shadow-2xl animate-modal-enter">
-              <div className="shrink-0 px-4 sm:px-5 pt-4 pb-3 border-b border-black/[0.06] dark:border-white/[0.08] flex items-start justify-between gap-2.5">
+            <div className="relative z-10 w-full max-w-md max-h-full flex flex-col overflow-hidden macos-sheet animate-modal-enter">
+              <div className="shrink-0 px-4 sm:px-5 pt-4 pb-3 border-b border-[var(--macos-hairline)] flex items-start justify-between gap-2.5">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-[#18191B] ring-1 ring-black/10 dark:ring-white/15 overflow-hidden shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 overflow-hidden shrink-0">
                     <img
                       src={logoSrc}
                       alt="SSK"
@@ -154,11 +154,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   <div className="min-w-0">
                     <h3
                       id="pwa-install-guide-title"
-                      className="text-sm sm:text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate"
+                      className="text-sm sm:text-base font-semibold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate"
                     >
                       {t('ติดตั้งแอป SSK', 'Install SSK App')}
                     </h3>
-                    <p className="text-[11px] sm:text-xs text-[#86868B] dark:text-[#98989D] leading-snug">
+                    <p className="text-[11px] sm:text-xs text-[var(--macos-text-secondary)] leading-snug">
                       {isGas
                         ? t(
                             'ติดตั้งเว็บแอป Google Apps Script เป็นหน้าต่างแอปแยก',
@@ -178,7 +178,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     onActionTaken?.();
                   }}
                   aria-label={t('ปิดหน้าต่างแนะนำการติดตั้ง', 'Close install guide')}
-                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#86868B] hover:text-[#1D1D1F] hover:bg-black/[0.04] dark:text-[#98989D] dark:hover:text-[#F5F5F7] dark:hover:bg-white/[0.06]"
+                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] hover:bg-black/[0.05] dark:hover:text-[#F5F5F7] dark:hover:bg-white/[0.08]"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -186,8 +186,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-4 sm:p-5 space-y-3.5">
 
             {shareUrl && (
-              <div className="rounded-2xl bg-[#F5F5F7] dark:bg-[#1C1C1E] border border-black/[0.06] dark:border-white/[0.08] p-3 space-y-2">
-                <div className="text-[11px] font-semibold text-[#86868B] dark:text-[#98989D]">
+              <div className="rounded-xl bg-[#F2F2F7] dark:bg-white/[0.04] border border-[var(--macos-hairline)] p-3 space-y-2">
+                <div className="text-[11px] font-semibold text-[var(--macos-text-secondary)]">
                   {t('ลิงก์สำหรับติดตั้งแอป', 'App Installation URL')}
                 </div>
                 <div className="flex items-center gap-2">
@@ -196,12 +196,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     readOnly
                     value={shareUrl}
                     aria-label={t('ลิงก์แอป', 'App URL')}
-                    className="flex-1 min-w-0 bg-white dark:bg-[#3A3A3C] border border-black/[0.08] dark:border-white/[0.08] rounded-xl px-2.5 py-1.5 text-xs font-mono text-[#1D1D1F] dark:text-[#F5F5F7] select-all"
+                    className="flex-1 min-w-0 bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-xl px-2.5 py-1.5 text-xs font-mono text-[#1D1D1F] dark:text-[#F5F5F7] select-all"
                   />
                   <button
                     type="button"
                     onClick={handleCopyUrl}
-                    className="shrink-0 min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white text-xs font-semibold transition-colors"
+                    className="shrink-0 min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white text-xs font-semibold transition-colors shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]"
                   >
                     {copied ? (
                       <>
@@ -221,12 +221,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
             <div className="space-y-2.5 text-xs text-[#1D1D1F]/85 dark:text-[#F5F5F7]/85">
               {!isIOS && (
-                <div className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] p-3 space-y-1.5">
+                <div className="rounded-xl bg-[#F5F5F7]/70 dark:bg-white/[0.04] border border-[var(--macos-hairline)] p-3 space-y-1.5">
                   <div className="flex items-center gap-2 font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                    <Monitor className="w-4 h-4 text-[#0071E3] dark:text-[#0A84FF]" />
+                    <Monitor className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />
                     <span>{t('Google Chrome / Edge (คอมพิวเตอร์)', 'Google Chrome / Edge (Desktop)')}</span>
                   </div>
-                  <ol className="list-decimal list-inside space-y-1 text-[#86868B] dark:text-[#98989D] leading-relaxed">
+                  <ol className="list-decimal list-inside space-y-1 text-[var(--macos-text-secondary)] leading-relaxed">
                     <li>
                       {t(
                         'เปิดลิงก์เว็บแอปด้านบนในเบราว์เซอร์ Google Chrome',
@@ -249,12 +249,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 </div>
               )}
 
-              <div className="rounded-2xl border border-black/[0.07] dark:border-white/[0.08] p-3 space-y-1.5">
+              <div className="rounded-xl bg-[#F5F5F7]/70 dark:bg-white/[0.04] border border-[var(--macos-hairline)] p-3 space-y-1.5">
                 <div className="flex items-center gap-2 font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                   {isIOS ? (
-                    <Share className="w-4 h-4 text-[#0071E3] dark:text-[#0A84FF]" />
+                    <Share className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />
                   ) : (
-                    <Smartphone className="w-4 h-4 text-[#0071E3] dark:text-[#0A84FF]" />
+                    <Smartphone className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />
                   )}
                   <span>
                     {isIOS
@@ -264,7 +264,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 </div>
                 {isIOS ? (
                   <div className="space-y-2">
-                    <ol className="list-decimal list-inside space-y-1 text-[#6E6E73] dark:text-[#D1D1D6] leading-relaxed">
+                    <ol className="list-decimal list-inside space-y-1 text-[var(--macos-text-secondary)] leading-relaxed">
                       <li>
                         {t(
                           'เปิดลิงก์เว็บแอปด้วยเบราว์เซอร์ Safari',
@@ -285,8 +285,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                       </li>
                     </ol>
                     {isGas && (
-                      <div className="pt-1.5 border-t border-black/[0.07] dark:border-white/[0.08] space-y-1.5">
-                        <p className="text-[11px] text-[#86868B] dark:text-[#98989D]">
+                      <div className="pt-1.5 border-t border-[var(--macos-hairline)] space-y-1.5">
+                        <p className="text-[11px] text-[var(--macos-text-secondary)]">
                           {t(
                             'หมายเหตุ iPhone/iPad: หากเพิ่มจากลิงก์ Google Apps Script แล้วต้องการโลโก้ SSK ให้บันทึกรูปด้านล่างแล้วสร้างทางลัดในแอป "คำสั่งลัด" (Shortcuts → เปิด URL)',
                             'iPhone/iPad tip: save the SSK logo below and attach it via Apple Shortcuts (Open URL) when using a Google Apps Script link.'
@@ -296,7 +296,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                           href={logoSrc}
                           download="ssk-quote-logo.jpg"
                           rel="noopener"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F2F2F7] hover:bg-[#E5E5EA] dark:bg-[#3A3A3C] dark:hover:bg-[#48484A] text-[11px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] hover:bg-[#E5E5EA] dark:hover:bg-[#3E3E44] text-[11px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>{t('บันทึกรูปโลโก้ SSK', 'Download SSK Logo')}</span>
@@ -305,7 +305,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     )}
                   </div>
                 ) : (
-                  <ul className="space-y-1 text-[#6E6E73] dark:text-[#D1D1D6] leading-relaxed">
+                  <ul className="space-y-1 text-[var(--macos-text-secondary)] leading-relaxed">
                     <li>
                       <strong>Android (Chrome):</strong>{' '}
                       {t(
@@ -326,14 +326,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </div>
 
               </div>
-              <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#F5F5F7]/70 dark:bg-[#1C1C1E]/60 border-t border-black/[0.06] dark:border-white/[0.08]">
+              <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#F5F5F7]/75 dark:bg-[#1E1E22]/75 border-t border-[var(--macos-hairline)]">
                 <button
                   type="button"
                   onClick={() => {
                     setGuideOpen(false);
                     onActionTaken?.();
                   }}
-                  className="w-full min-h-[42px] rounded-xl bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors"
+                  className="w-full min-h-[42px] rounded-full bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors"
                 >
                   {t('ปิดหน้าต่าง', 'Close')}
                 </button>

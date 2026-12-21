@@ -169,10 +169,10 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
     <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden">
       <div className="shrink-0 flex items-center justify-between gap-2 sm:gap-3">
         <div className="min-w-0">
-          <h2 className="text-base sm:text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+          <h2 className="text-base sm:text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
             {t('ฐานข้อมูลลูกค้า', 'Customer Directory')}
           </h2>
-          <p className="text-[11px] sm:text-sm text-[#86868B] dark:text-[#98989D]">
+          <p className="text-[11px] sm:text-sm text-[var(--macos-text-secondary)] tabular-nums">
             {t(
               `ทั้งหมด ${customers.length} รายชื่อ`,
               `${customers.length} customers`
@@ -182,7 +182,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
         <button
           type="button"
           onClick={openAdd}
-          className="shrink-0 min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[0_1px_4px_rgba(0,113,227,0.28)] transition-colors whitespace-nowrap"
+          className="shrink-0 min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] transition-colors whitespace-nowrap"
         >
           <Plus className="w-4 h-4 shrink-0" />
           <span>{t('เพิ่มลูกค้า', 'Add Customer')}</span>
@@ -190,9 +190,9 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
       </div>
 
       {/* Search */}
-      <div className="shrink-0 bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.10] rounded-2xl p-2.5 sm:p-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+      <div className="shrink-0 macos-panel p-2.5 sm:p-4">
         <div className="relative">
-          <Search className="w-4 h-4 text-[#6E6E73] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             ref={searchInputRef}
             type="text"
@@ -216,17 +216,17 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
               'ค้นหารหัสลูกค้า, ชื่อร้าน, สาขา, เบอร์โทร หรือเลขผู้เสียภาษี...',
               'Search by customer code, company name, branch, phone, or tax ID...'
             )}
-            className="w-full min-h-[40px] sm:min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.15] dark:border-white/[0.12] rounded-xl pl-9 pr-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#6E6E73] focus:outline-none focus:border-[#0071E3] dark:focus:border-sky-500"
+            className="w-full min-h-[40px] sm:min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] pl-9 pr-3 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
           />
         </div>
       </div>
 
       {/* List */}
-      <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-[#2C2C2E] border border-black/[0.13] dark:border-white/[0.10] rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
         {filtered.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center py-12 text-center space-y-2">
             <Users className="w-9 h-9 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
-            <p className="text-sm font-medium text-[#6E6E73] dark:text-[#98989D]">
+            <p className="text-sm font-medium text-[var(--macos-text-secondary)]">
               {t('ไม่พบข้อมูลลูกค้า', 'No customers found')}
             </p>
           </div>
@@ -235,7 +235,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
             <div className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-[#F2F2F7] dark:bg-[#2C2C2E] border-b border-black/[0.11] dark:border-white/[0.08] text-xs font-bold text-[#1D1D1F] dark:text-[#D1D1D6]">
+                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
                     <th className="px-2.5 py-3 whitespace-nowrap">{t('รหัสลูกค้า', 'Customer Code')}</th>
                     <th className="px-2.5 py-3">{t('ชื่อลูกค้า', 'Customer Name')}</th>
                     <th className="px-2.5 py-3 whitespace-nowrap">{t('สาขา', 'Branch')}</th>
@@ -246,7 +246,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-black/[0.08] dark:divide-white/[0.08]">
+                <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
                   {filtered.map((c, rowIdx) => (
                     <tr
                       key={c.id}
@@ -273,16 +273,16 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                         }
                       }}
                       onClick={() => setDetailCustomer(c)}
-                      className="cursor-pointer hover:bg-[#F5F5F7] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0071E3] dark:focus-visible:ring-[#0A84FF]"
+                      className="cursor-pointer hover:bg-black/[0.025] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-[#007AFF]/[0.06] dark:focus-visible:bg-[#0A84FF]/[0.14] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#007AFF] dark:focus-visible:ring-[#0A84FF]"
                     >
-                      <td className="px-2.5 py-3 font-mono-nums text-xs font-bold text-[#0071E3] dark:text-[#0A84FF] whitespace-nowrap">
+                      <td className="px-2.5 py-3 font-mono-nums text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF] whitespace-nowrap">
                         {c.code}
                       </td>
                       <td className="px-2.5 py-3 min-w-[180px] max-w-[260px]">
                         <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate" title={c.name}>
                           {c.name}
                         </div>
-                        <div className="text-xs text-[#86868B] dark:text-[#98989D] truncate" title={c.address || ''}>
+                        <div className="text-xs text-[var(--macos-text-secondary)] truncate" title={c.address || ''}>
                           {c.address || '-'}
                         </div>
                       </td>
@@ -292,10 +292,10 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                       <td className="px-2.5 py-3 text-xs text-[#1D1D1F]/85 dark:text-[#D1D1D6] max-w-[155px] truncate tabular-nums" title={c.phone || ''}>
                         {c.phone || '-'}
                       </td>
-                      <td className="px-2.5 py-3 text-xs font-mono-nums text-[#6E6E73] dark:text-[#98989D] whitespace-nowrap">
+                      <td className="px-2.5 py-3 text-xs font-mono-nums text-[var(--macos-text-secondary)] whitespace-nowrap">
                         {c.taxId || '-'}
                       </td>
-                      <td className="px-2.5 py-3 text-xs text-[#6E6E73] dark:text-[#98989D] max-w-[115px] truncate" title={c.shipping || ''}>
+                      <td className="px-2.5 py-3 text-xs text-[var(--macos-text-secondary)] max-w-[115px] truncate" title={c.shipping || ''}>
                         {c.shipping || '-'}
                       </td>
                       <td className="px-2.5 py-3 text-center text-xs font-semibold text-[#1D1D1F]/85 dark:text-[#D1D1D6] whitespace-nowrap">
@@ -310,7 +310,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                               onStartQuoteForCustomer(c);
                             }}
                             aria-label={t(`สร้างใบเสนอราคาให้ ${c.name}`, `Create quotation for ${c.name}`)}
-                            className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60"
+                            className="p-1.5 rounded-full text-[#34C759] dark:text-[#30D158] hover:bg-[#34C759]/10 dark:hover:bg-[#30D158]/18"
                           >
                             <FilePlus2 className="w-4 h-4" />
                           </button>
@@ -321,7 +321,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                               openEdit(c);
                             }}
                             aria-label={t(`แก้ไขลูกค้า ${c.name}`, `Edit customer ${c.name}`)}
-                            className="p-1.5 rounded-lg text-[#0071E3] dark:text-[#0A84FF] hover:bg-[#E5E5EA]/70 dark:hover:bg-[#48484A]"
+                            className="p-1.5 rounded-full text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#007AFF]/10 dark:hover:bg-[#0A84FF]/18"
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
@@ -333,7 +333,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                                 onDeleteCustomer(c);
                               }}
                               aria-label={t(`ลบลูกค้า ${c.name}`, `Delete customer ${c.name}`)}
-                              className="p-1.5 rounded-lg text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.08] dark:hover:bg-[#FF453A]/20"
+                              className="p-1.5 rounded-full text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/10 dark:hover:bg-[#FF453A]/18"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -347,7 +347,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
             </div>
 
             {/* Mobile Cards (swipe-to-reveal actions only; tap card to open details) */}
-            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-black/[0.07] dark:divide-white/[0.08]">
+            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]">
               {filtered.map((c) => (
                 <SwipeableRow
                   key={c.id}
@@ -378,28 +378,28 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                 >
                   <div
                     onClick={() => setDetailCustomer(c)}
-                    className="cursor-pointer p-3.5 space-y-1.5 bg-white dark:bg-[#2C2C2E] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.06] transition-colors"
+                    className="cursor-pointer p-3.5 space-y-1.5 bg-[var(--macos-surface)] hover:bg-black/[0.025] dark:hover:bg-white/[0.05] transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-nums text-xs font-bold text-[#0071E3] dark:text-[#0A84FF]">
+                      <span className="font-mono-nums text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF]">
                         {c.code}
                       </span>
-                      <span className="text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] shrink-0">
+                      <span className="text-xs font-semibold text-[var(--macos-text-secondary)] shrink-0">
                         {getPaymentTermLabel(c.paymentTerm, lang)}
                       </span>
                     </div>
-                    <div className="text-sm font-bold text-[#1D1D1F] dark:text-[#F5F5F7] break-words">
+                    <div className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] break-words">
                       {c.name}
                     </div>
                     {c.branch && (
-                      <div className="text-xs font-medium text-[#0071E3] dark:text-[#0A84FF] break-words">
+                      <div className="text-xs font-medium text-[#007AFF] dark:text-[#0A84FF] break-words">
                         {t('สาขา:', 'Branch:')} {c.branch}
                       </div>
                     )}
-                    <div className="text-xs text-[#86868B] dark:text-[#98989D] line-clamp-2 break-words">
+                    <div className="text-xs text-[var(--macos-text-secondary)] line-clamp-2 break-words">
                       {c.address || '-'}
                     </div>
-                    <div className="text-xs text-[#86868B] dark:text-[#98989D] tabular-nums break-words">
+                    <div className="text-xs text-[var(--macos-text-secondary)] tabular-nums break-words">
                       {t('โทร:', 'Tel:')} {c.phone || '-'}
                     </div>
                   </div>
@@ -415,7 +415,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
         createPortal(
           <div
             ref={detailDialogRef}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={t('รายละเอียดลูกค้า', 'Customer Details')}
@@ -423,14 +423,14 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-white dark:bg-[#2C2C2E] border border-black/[0.07] dark:border-white/[0.08] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter"
+              className="macos-sheet w-full max-w-lg overflow-hidden flex flex-col max-h-full animate-modal-enter"
             >
-              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-2">
+              <div className="shrink-0 macos-toolbar px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--macos-hairline)] flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="font-mono-nums text-xs font-bold text-[#0071E3] dark:text-[#0A84FF]">
+                  <div className="font-mono-nums text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF]">
                     {detailCustomer.code || '-'}
                   </div>
-                  <h3 className="text-sm sm:text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+                  <h3 className="text-sm sm:text-base font-semibold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
                     {detailCustomer.name}
                   </h3>
                 </div>
@@ -438,64 +438,68 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                   type="button"
                   onClick={() => setDetailCustomer(null)}
                   aria-label={t('ปิดรายละเอียดลูกค้า', 'Close customer details')}
-                  className="min-h-[38px] min-w-[38px] shrink-0 flex items-center justify-center rounded-lg text-[#86868B] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]"
+                  className="min-h-[38px] min-w-[38px] shrink-0 flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto overflow-x-hidden scroll-touch text-sm">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#86868B] dark:text-[#98989D] mb-0.5">
-                    {t('สาขา', 'Branch')}
-                  </div>
-                  <div className="text-[#1D1D1F] dark:text-[#F5F5F7] break-words font-medium leading-snug">
-                    {detailCustomer.branch || '-'}
-                  </div>
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#86868B] dark:text-[#98989D] mb-0.5">
-                    {t('ที่อยู่', 'Address')}
-                  </div>
-                  <div className="text-[#1D1D1F] dark:text-[#F5F5F7] break-words leading-snug">
-                    {detailCustomer.address || '-'}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pt-1">
-                  <div className="min-w-0 bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.08] rounded-lg p-2.5">
-                    <div className="text-[11px] font-semibold text-[#86868B] dark:text-[#98989D] mb-0.5">
-                      {t('เบอร์โทรศัพท์', 'Phone')}
+              <div className="flex-1 min-h-0 p-4 sm:p-5 bg-[#F5F5F7]/55 dark:bg-[#161618]/45 overflow-y-auto overflow-x-hidden scroll-touch text-sm">
+                <div className="macos-inset-group divide-y divide-[var(--macos-hairline-subtle)] overflow-hidden">
+                  <div className="px-3.5 py-2.5 min-w-0">
+                    <div className="text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                      {t('สาขา', 'Branch')}
                     </div>
-                    <div className="text-xs sm:text-sm font-medium tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] break-words">
-                      {detailCustomer.phone || '-'}
+                    <div className="text-[#1D1D1F] dark:text-[#F5F5F7] break-words font-medium leading-snug">
+                      {detailCustomer.branch || '-'}
                     </div>
                   </div>
-                  <div className="min-w-0 bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.08] rounded-lg p-2.5">
-                    <div className="text-[11px] font-semibold text-[#86868B] dark:text-[#98989D] mb-0.5">
-                      {t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')}
+                  <div className="px-3.5 py-2.5 min-w-0">
+                    <div className="text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                      {t('ที่อยู่', 'Address')}
                     </div>
-                    <div className="text-xs sm:text-sm font-mono-nums font-medium text-[#1D1D1F] dark:text-[#F5F5F7] break-all">
-                      {detailCustomer.taxId || '-'}
-                    </div>
-                  </div>
-                  <div className="min-w-0 bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.08] rounded-lg p-2.5">
-                    <div className="text-[11px] font-semibold text-[#86868B] dark:text-[#98989D] mb-0.5">
-                      {t('การขนส่ง', 'Shipping Method')}
-                    </div>
-                    <div className="text-xs sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] break-words">
-                      {detailCustomer.shipping || '-'}
+                    <div className="text-[#1D1D1F] dark:text-[#F5F5F7] break-words leading-snug">
+                      {detailCustomer.address || '-'}
                     </div>
                   </div>
-                  <div className="min-w-0 bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.07] dark:border-white/[0.08] rounded-lg p-2.5">
-                    <div className="text-[11px] font-semibold text-[#86868B] dark:text-[#98989D] mb-0.5">
-                      {t('เงื่อนไขชำระ', 'Payment Terms')}
+                  <div className="grid grid-cols-2 divide-x divide-[var(--macos-hairline-subtle)]">
+                    <div className="px-3.5 py-2.5 min-w-0">
+                      <div className="text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('เบอร์โทรศัพท์', 'Phone')}
+                      </div>
+                      <div className="text-xs sm:text-sm font-medium tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] break-words">
+                        {detailCustomer.phone || '-'}
+                      </div>
                     </div>
-                    <div className="text-xs sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] break-words">
-                      {getPaymentTermLabel(detailCustomer.paymentTerm, lang)}
+                    <div className="px-3.5 py-2.5 min-w-0">
+                      <div className="text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')}
+                      </div>
+                      <div className="text-xs sm:text-sm font-mono-nums font-medium text-[#1D1D1F] dark:text-[#F5F5F7] break-all">
+                        {detailCustomer.taxId || '-'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 divide-x divide-[var(--macos-hairline-subtle)]">
+                    <div className="px-3.5 py-2.5 min-w-0">
+                      <div className="text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('การขนส่ง', 'Shipping Method')}
+                      </div>
+                      <div className="text-xs sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] break-words">
+                        {detailCustomer.shipping || '-'}
+                      </div>
+                    </div>
+                    <div className="px-3.5 py-2.5 min-w-0">
+                      <div className="text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('เงื่อนไขชำระ', 'Payment Terms')}
+                      </div>
+                      <div className="text-xs sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] break-words">
+                        {getPaymentTermLabel(detailCustomer.paymentTerm, lang)}
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-              <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#F5F5F7] dark:bg-[#1C1C1E]/65 border-t border-black/[0.07] dark:border-white/[0.08] flex flex-wrap items-center gap-2">
+              <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)] flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -503,7 +507,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                     setDetailCustomer(null);
                     onStartQuoteForCustomer(target);
                   }}
-                  className="flex-1 min-w-[140px] min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap"
+                  className="flex-1 min-w-[140px] min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#34C759] hover:bg-[#2DB84F] dark:bg-[#30D158] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] whitespace-nowrap"
                 >
                   <FilePlus2 className="w-4 h-4 shrink-0" />
                   <span>{t('สร้างใบเสนอราคา', 'Create Quotation')}</span>
@@ -515,7 +519,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                     setDetailCustomer(null);
                     openEdit(target);
                   }}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white whitespace-nowrap"
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] whitespace-nowrap"
                 >
                   <Pencil className="w-3.5 h-3.5 shrink-0" />
                   <span>{t('แก้ไข', 'Edit')}</span>
@@ -528,7 +532,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                       setDetailCustomer(null);
                       onDeleteCustomer(target);
                     }}
-                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#FF3B30]/[0.08] dark:bg-[#FF453A]/[0.14] text-rose-700 dark:text-[#FF6961] hover:bg-[#FF3B30]/[0.14] dark:hover:bg-rose-900/60 whitespace-nowrap"
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#FF3B30]/[0.09] dark:bg-[#FF453A]/[0.15] text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.16] whitespace-nowrap"
                   >
                     <Trash2 className="w-3.5 h-3.5 shrink-0" />
                     <span>{t('ลบ', 'Delete')}</span>
@@ -545,144 +549,151 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
         createPortal(
           <div
             ref={formDialogRef}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={editing ? t('แก้ไขข้อมูลลูกค้า', 'Edit Customer') : t('เพิ่มลูกค้าใหม่', 'Add New Customer')}
           >
-            <div className="bg-white dark:bg-[#2C2C2E] border border-black/[0.07] dark:border-white/[0.08] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-full animate-modal-enter">
-              <div className="shrink-0 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate min-w-0">
+            <div className="macos-sheet w-full max-w-lg overflow-hidden flex flex-col max-h-full animate-modal-enter">
+              <div className="shrink-0 macos-toolbar px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--macos-hairline)] flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-semibold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate min-w-0">
                   {editing ? t('แก้ไขข้อมูลลูกค้า', 'Edit Customer') : t('เพิ่มลูกค้าใหม่', 'Add New Customer')}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setFormOpen(false)}
                   aria-label={t('ปิดฟอร์มลูกค้า', 'Close customer form')}
-                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#86868B] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]"
+                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
               <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-                <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto overflow-x-hidden scroll-touch">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('รหัสลูกค้า', 'Customer Code')}
+                <div className="flex-1 min-h-0 p-4 sm:p-5 bg-[#F5F5F7]/55 dark:bg-[#161618]/45 space-y-3 overflow-y-auto overflow-x-hidden scroll-touch">
+                  <div className="macos-inset-group divide-y divide-[var(--macos-hairline-subtle)] overflow-hidden">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--macos-hairline-subtle)]">
+                      <div className="px-3.5 py-2.5 min-w-0">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1">
+                          {t('รหัสลูกค้า', 'Customer Code')}
+                        </label>
+                        <input
+                          type="text"
+                          autoFocus
+                          value={code}
+                          onChange={(e) => setCode(e.target.value)}
+                          placeholder={t('เว้นว่างเพื่อสร้างอัตโนมัติ', 'Leave blank to auto-generate')}
+                          className="w-full min-h-[34px] bg-transparent font-mono-nums text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
+                      <div className="px-3.5 py-2.5 min-w-0">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1">
+                          {t('ชื่อลูกค้า / ร้านค้า *', 'Customer / Company Name *')}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          className="w-full min-h-[34px] bg-transparent text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="px-3.5 py-2.5 min-w-0">
+                      <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1">
+                        {t('สาขา', 'Branch')}
                       </label>
                       <input
                         type="text"
-                        autoFocus
-                        value={code}
-                        onChange={(e) => setCode(e.target.value)}
-                        placeholder={t('เว้นว่างเพื่อสร้างอัตโนมัติ', 'Leave blank to auto-generate')}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                        value={branch}
+                        onChange={(e) => setBranch(e.target.value)}
+                        placeholder={t('สำนักงานใหญ่ / ชื่อสาขา', 'Head Office / Branch Name')}
+                        className="w-full min-h-[34px] bg-transparent text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
                       />
                     </div>
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('ชื่อลูกค้า / ร้านค้า *', 'Customer / Company Name *')}
+                    <div className="px-3.5 py-2.5 min-w-0">
+                      <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1">
+                        {t('ที่อยู่', 'Address')}
                       </label>
-                      <input
-                        type="text"
-                        required
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                      <textarea
+                        rows={2}
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        className="w-full bg-transparent text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] resize-none focus:outline-none"
                       />
                     </div>
                   </div>
-                  <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                      {t('สาขา', 'Branch')}
-                    </label>
-                    <input
-                      type="text"
-                      value={branch}
-                      onChange={(e) => setBranch(e.target.value)}
-                      placeholder={t('สำนักงานใหญ่ / ชื่อสาขา', 'Head Office / Branch Name')}
-                      className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                      {t('ที่อยู่', 'Address')}
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      className="w-full bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-xl px-3 py-2 text-base sm:text-sm resize-none"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')}
-                      </label>
-                      <input
-                        type="text"
-                        value={taxId}
-                        onChange={(e) => setTaxId(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                      />
+
+                  <div className="macos-inset-group divide-y divide-[var(--macos-hairline-subtle)] overflow-hidden">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--macos-hairline-subtle)]">
+                      <div className="px-3.5 py-2.5 min-w-0">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1">
+                          {t('เลขประจำตัวผู้เสียภาษี', 'Tax ID')}
+                        </label>
+                        <input
+                          type="text"
+                          value={taxId}
+                          onChange={(e) => setTaxId(e.target.value)}
+                          className="w-full min-h-[34px] bg-transparent font-mono-nums text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
+                      <div className="px-3.5 py-2.5 min-w-0">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1">
+                          {t('เบอร์โทรศัพท์', 'Phone')}
+                        </label>
+                        <input
+                          type="text"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          className="w-full min-h-[34px] bg-transparent tabular-nums text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('เบอร์โทรศัพท์', 'Phone')}
-                      </label>
-                      <input
-                        type="text"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('การขนส่ง', 'Shipping Method')}
-                      </label>
-                      <input
-                        type="text"
-                        value={shipping}
-                        onChange={(e) => setShipping(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-xl px-3 py-1.5 text-base sm:text-sm"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <label className="block text-xs font-semibold text-[#6E6E73] dark:text-[#98989D] mb-1">
-                        {t('เงื่อนไขชำระ', 'Payment Terms')}
-                      </label>
-                      <select
-                        value={
-                          ['เงินสด', '30', '60', '90'].includes(paymentTerm)
-                            ? paymentTerm
-                            : '30'
-                        }
-                        onChange={(e) => setPaymentTerm(e.target.value)}
-                        className="w-full min-h-[42px] bg-[#F5F5F7] dark:bg-[#3A3A3C] border border-black/[0.10] dark:border-white/[0.10] rounded-xl pl-3 pr-8 py-1.5 text-base sm:text-sm"
-                      >
-                        <option value="เงินสด">{t('เงินสด', 'Cash')}</option>
-                        <option value="30">{t('30 วัน', '30 Days')}</option>
-                        <option value="60">{t('60 วัน', '60 Days')}</option>
-                        <option value="90">{t('90 วัน', '90 Days')}</option>
-                      </select>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--macos-hairline-subtle)]">
+                      <div className="px-3.5 py-2.5 min-w-0">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1">
+                          {t('การขนส่ง', 'Shipping Method')}
+                        </label>
+                        <input
+                          type="text"
+                          value={shipping}
+                          onChange={(e) => setShipping(e.target.value)}
+                          className="w-full min-h-[34px] bg-transparent text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        />
+                      </div>
+                      <div className="px-3.5 py-2.5 min-w-0">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1">
+                          {t('เงื่อนไขชำระ', 'Payment Terms')}
+                        </label>
+                        <select
+                          value={
+                            ['เงินสด', '30', '60', '90'].includes(paymentTerm)
+                              ? paymentTerm
+                              : '30'
+                          }
+                          onChange={(e) => setPaymentTerm(e.target.value)}
+                          className="w-full min-h-[34px] bg-transparent text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        >
+                          <option value="เงินสด">{t('เงินสด', 'Cash')}</option>
+                          <option value="30">{t('30 วัน', '30 Days')}</option>
+                          <option value="60">{t('60 วัน', '60 Days')}</option>
+                          <option value="90">{t('90 วัน', '90 Days')}</option>
+                        </select>
+                      </div>
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-[#F5F5F7] dark:bg-[#1C1C1E]/65 border-t border-black/[0.07] dark:border-white/[0.08]">
+                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)]">
                   <button
                     type="button"
                     onClick={() => setFormOpen(false)}
-                    className="min-h-[42px] px-4 py-2 rounded-lg text-xs font-semibold bg-[#E5E5EA] dark:bg-[#3A3A3C] text-[#1D1D1F]/85 dark:text-[#F5F5F7]"
+                    className="min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors"
                   >
                     {t('ยกเลิก', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="min-h-[42px] px-5 py-2 rounded-lg text-xs font-semibold bg-[#0071E3] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white disabled:opacity-50"
+                    className="min-h-[40px] px-5 py-2 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] disabled:opacity-50 transition-colors"
                   >
                     {saving ? t('กำลังบันทึก...', 'Saving...') : t('บันทึก', 'Save')}
                   </button>

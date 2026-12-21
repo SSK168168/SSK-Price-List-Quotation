@@ -121,7 +121,7 @@ export function AppEntry() {
   return (
     <Suspense
       fallback={
-        <div className="h-dvh w-full bg-[#F5F5F7] dark:bg-[#1C1C1E] p-4 sm:p-6 overflow-hidden">
+        <div className="h-dvh w-full bg-[#F5F5F7] dark:bg-[#161618] p-4 sm:p-6 overflow-hidden">
           <PageLoadingSkeleton activePage="home" />
         </div>
       }
