@@ -501,6 +501,24 @@ async function startServer() {
     });
   });
 
+  app.delete('/api/audit-logs/:id', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor || actor.role !== 'Super Admin') {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Super Admin เท่านั้นที่สามารถลบประวัติการแก้ไขได้',
+      });
+      return;
+    }
+    const { id } = req.params;
+    const auditLogs = store.deleteAuditLog(id);
+    broadcast({ type: 'auditLogs:updated', payload: auditLogs });
+    res.json({
+      success: true,
+      auditLogs,
+    });
+  });
+
   app.delete('/api/audit-logs', async (req, res) => {
     const actor = getActor(req);
     if (!actor || actor.role !== 'Super Admin') {
@@ -510,7 +528,8 @@ async function startServer() {
       });
       return;
     }
-    const auditLogs = store.clearAuditLogs();
+    const targetId = typeof req.query.id === 'string' && req.query.id ? req.query.id : undefined;
+    const auditLogs = targetId ? store.deleteAuditLog(targetId) : store.clearAuditLogs();
     broadcast({ type: 'auditLogs:updated', payload: auditLogs });
     res.json({
       success: true,

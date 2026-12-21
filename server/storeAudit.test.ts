@@ -192,3 +192,22 @@ test('DataStore records quotation_delete and backorder_delete snapshots safely a
     assert.equal(logs[1].itemsPreview?.[0].code, 'SKU-1');
   });
 });
+
+test('DataStore supports deleteAuditLog per item and clearAuditLogs for Super Admin', async () => {
+  await withTempStore((store) => {
+    const product = store.getSnapshot().products[0];
+    store.updateProduct(product.id, { price: product.price + 10 }, 'staff1');
+    store.updateProduct(product.id, { price: product.price + 20 }, 'staff1');
+    assert.equal(store.getAuditLogs().length, 2);
+
+    const firstId = store.getAuditLogs()[0].id;
+    const remaining = store.deleteAuditLog(firstId);
+    assert.equal(remaining.length, 1);
+    assert.equal(store.getAuditLogs().length, 1);
+    assert.notEqual(store.getAuditLogs()[0].id, firstId);
+
+    const cleared = store.clearAuditLogs();
+    assert.equal(cleared.length, 0);
+    assert.equal(store.getAuditLogs().length, 0);
+  });
+});

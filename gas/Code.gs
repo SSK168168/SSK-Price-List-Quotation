@@ -791,15 +791,36 @@ function gasApiDispatch(request) {
       return handleDeleteUser_(ss, mapping, actor, clientId, targetUserId);
     }
 
-    // Audit Logs (Super Admin & Admin)
+    // Audit Logs (Super Admin only)
     if (method === 'GET' && path === '/api/audit-logs') {
       if (!canViewAuditLogsGas_(actor.role)) {
-        return errRes_(403, 'เฉพาะ Super Admin และ Admin เท่านั้นที่ดูประวัติการแก้ไขได้');
+        return errRes_(403, 'เฉพาะ Super Admin เท่านั้นที่ดูประวัติการแก้ไขได้');
       }
       return {
         success: true,
         status: 200,
         auditLogs: getAuditLogs_()
+      };
+    }
+    if (method === 'DELETE' && path.indexOf('/api/audit-logs/') === 0) {
+      if (actor.role !== 'Super Admin') {
+        return errRes_(403, 'เฉพาะ Super Admin เท่านั้นที่สามารถลบประวัติการแก้ไขได้');
+      }
+      var logId = decodeURIComponent(path.slice('/api/audit-logs/'.length));
+      return {
+        success: true,
+        status: 200,
+        auditLogs: deleteAuditLogGas_(logId)
+      };
+    }
+    if (method === 'DELETE' && path === '/api/audit-logs') {
+      if (actor.role !== 'Super Admin') {
+        return errRes_(403, 'เฉพาะ Super Admin เท่านั้นที่สามารถลบประวัติการแก้ไขได้');
+      }
+      return {
+        success: true,
+        status: 200,
+        auditLogs: saveAuditLogs_([])
       };
     }
 
@@ -3000,7 +3021,7 @@ function saveMetaBatch_(ss, mapping, direction, summary, category, action, title
 }
 
 function canViewAuditLogsGas_(role) {
-  return role === 'Super Admin' || role === 'Admin';
+  return role === 'Super Admin';
 }
 
 function getAuditLogs_() {
@@ -3050,6 +3071,15 @@ function appendAuditLog_(entry) {
   var list = getAuditLogs_().slice();
   list.unshift(entry);
   return saveAuditLogs_(list);
+}
+
+function deleteAuditLogGas_(id) {
+  if (!id) return getAuditLogs_();
+  var list = getAuditLogs_().slice();
+  var filtered = list.filter(function(item) {
+    return item && item.id !== id;
+  });
+  return saveAuditLogs_(filtered);
 }
 
 function computeAuditLogsHash_(list) {

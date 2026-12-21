@@ -738,6 +738,14 @@ export class DataStore {
     return [];
   }
 
+  public deleteAuditLog(id: string): AuditLogEntry[] {
+    const cleanId = String(id || '').trim();
+    if (!cleanId) return this.getAuditLogs();
+    this.state.auditLogs = (this.state.auditLogs || []).filter((item) => item.id !== cleanId);
+    this.persist();
+    return [...this.state.auditLogs];
+  }
+
   public getSnapshot() {
     return {
       products: [...this.state.products],

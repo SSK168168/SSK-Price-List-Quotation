@@ -280,6 +280,14 @@ export async function deleteAuditLogsRequest(username: string) {
   );
 }
 
+export async function deleteSingleAuditLogRequest(username: string, id: string) {
+  return apiFetch<{ success: boolean; auditLogs: AuditLogEntry[] }>(
+    `/api/audit-logs/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+    username
+  );
+}
+
 export async function fetchSyncSnapshot(
   username: string,
   fresh = false,

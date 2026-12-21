@@ -27,12 +27,14 @@ interface AuditLogPageProps {
   auditLogs: AuditLogEntry[];
   onRefresh?: () => Promise<void> | void;
   onDeleteAll?: () => Promise<void> | void;
+  onDeleteEntry?: (id: string) => Promise<void> | void;
 }
 
 export const AuditLogPage: React.FC<AuditLogPageProps> = ({
   auditLogs,
   onRefresh,
   onDeleteAll,
+  onDeleteEntry,
 }) => {
   const { lang, t } = useLanguage();
   const [category, setCategory] = useState<'all' | AuditLogCategory>('all');
@@ -282,6 +284,20 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                       <Clock className="w-3.5 h-3.5" />
                       {formatTimestamp(entry.createdAt)}
                     </span>
+                    {onDeleteEntry && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void onDeleteEntry(entry.id);
+                        }}
+                        title={t('ลบรายการนี้', 'Delete this record')}
+                        aria-label={t('ลบประวัติรายการนี้', 'Delete this record')}
+                        className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
 

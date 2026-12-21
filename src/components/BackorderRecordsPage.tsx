@@ -1,10 +1,9 @@
-import React, { useDeferredValue, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Calendar,
   Edit3,
   Image as ImageIcon,
-  ImagePlus,
   LayoutGrid,
   MapPin,
   Plus,
@@ -13,7 +12,6 @@ import {
   Trash2,
   Truck,
   X,
-  ZoomIn,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -25,11 +23,6 @@ import {
   groupBackordersByCustomer,
   type FlattenedBackorderRow,
 } from '../shared/backorderUtils';
-import {
-  compressImageFileToDataUrl,
-  MAX_BACKORDER_IMAGES,
-  MAX_IMAGE_DATA_URL_LENGTH,
-} from '../shared/imageUpload';
 import { calculateQuotationLine, formatPrice } from '../shared/quotationMath';
 import type { BackorderRecord } from '../shared/types';
 
@@ -63,93 +56,21 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [search, setSearch] = useState('');
   const [detailRecordId, setDetailRecordId] = useState<string | null>(null);
-  const [selectedImageIdx, setSelectedImageIdx] = useState(0);
-  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
-  const [uploadingImages, setUploadingImages] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const modalImageInputRef = useRef<HTMLInputElement | null>(null);
 
   const detailRecord = useMemo(
     () => (detailRecordId ? backorders.find((b) => b.id === detailRecordId) || null : null),
     [backorders, detailRecordId]
   );
 
-  const detailImages = detailRecord?.images || [];
-  const safeSelectedIdx =
-    detailImages.length > 0 ? Math.min(selectedImageIdx, detailImages.length - 1) : 0;
-
   const openDetailModal = (record: BackorderRecord) => {
     setDetailRecordId(record.id);
-    setSelectedImageIdx(0);
-    setUploadError(null);
   };
 
   const closeDetailModal = () => {
-    setLightboxImage(null);
     setDetailRecordId(null);
-    setUploadError(null);
   };
 
   useBackHandler(Boolean(detailRecord), closeDetailModal);
-  useBackHandler(Boolean(lightboxImage), () => setLightboxImage(null));
-
-  const handleUploadRecordImages = async (fileList: FileList | null) => {
-    if (!detailRecord || !onUpdateBackorderImages || !fileList || fileList.length === 0) return;
-    const currentImages = detailRecord.images || [];
-    const remaining = MAX_BACKORDER_IMAGES - currentImages.length;
-    if (remaining <= 0) {
-      setUploadError(
-        t(
-          `แนบรูปภาพได้สูงสุด ${MAX_BACKORDER_IMAGES} รูปต่อรายการ`,
-          `Maximum ${MAX_BACKORDER_IMAGES} images per record.`
-        )
-      );
-      return;
-    }
-
-    setUploadError(null);
-    setUploadingImages(true);
-    try {
-      const added: string[] = [];
-      for (const file of Array.from(fileList).slice(0, remaining)) {
-        if (!file.type.startsWith('image/')) continue;
-        try {
-          const dataUrl = await compressImageFileToDataUrl(file);
-          if (dataUrl.length <= MAX_IMAGE_DATA_URL_LENGTH) {
-            added.push(dataUrl);
-          }
-        } catch {
-          // Skip invalid file
-        }
-      }
-      if (added.length > 0) {
-        const nextImages = [...currentImages, ...added].slice(0, MAX_BACKORDER_IMAGES);
-        await onUpdateBackorderImages(detailRecord, nextImages);
-        setSelectedImageIdx(currentImages.length);
-      } else {
-        setUploadError(
-          t(
-            'ไม่สามารถเพิ่มรูปภาพได้ กรุณาเลือกไฟล์ JPG, PNG หรือ WebP',
-            'Could not add image. Please select a valid JPG, PNG, or WebP file.'
-          )
-        );
-      }
-    } finally {
-      setUploadingImages(false);
-      if (modalImageInputRef.current) modalImageInputRef.current.value = '';
-    }
-  };
-
-  const handleDeleteRecordImage = async (idxToRemove: number) => {
-    if (!detailRecord || !onUpdateBackorderImages) return;
-    const currentImages = detailRecord.images || [];
-    const nextImages = currentImages.filter((_, i) => i !== idxToRemove);
-    setUploadError(null);
-    await onUpdateBackorderImages(detailRecord, nextImages);
-    setSelectedImageIdx((prev) =>
-      nextImages.length === 0 ? 0 : Math.min(prev, nextImages.length - 1)
-    );
-  };
 
   const referenceDate = useMemo(() => new Date(), [backorders]);
 
@@ -771,128 +692,6 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
 
               {/* Modal Body */}
               <div className="flex-1 min-h-0 overflow-y-auto scroll-touch p-4 sm:p-5 space-y-4">
-                {/* Images Section (Displayed automatically) */}
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
-                      <ImageIcon className="w-4 h-4 text-[#16325C] dark:text-sky-400" />
-                      <span>{t('รูปภาพรายละเอียด', 'Detail Images')}</span>
-                      <span className="text-[11px] font-normal text-slate-500 tabular-nums">
-                        ({detailImages.length}/{MAX_BACKORDER_IMAGES})
-                      </span>
-                    </div>
-                    {!readOnly && onUpdateBackorderImages && (
-                      <>
-                        <input
-                          ref={modalImageInputRef}
-                          type="file"
-                          accept="image/*"
-                          multiple
-                          className="hidden"
-                          onChange={(e) => void handleUploadRecordImages(e.target.files)}
-                        />
-                        <button
-                          type="button"
-                          disabled={uploadingImages || detailImages.length >= MAX_BACKORDER_IMAGES}
-                          onClick={() => modalImageInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#16325C] hover:bg-[#1E4278] dark:bg-sky-600 dark:hover:bg-sky-500 disabled:opacity-50 text-white transition-colors cursor-pointer"
-                        >
-                          <ImagePlus className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            {uploadingImages
-                              ? t('กำลังอัปโหลด...', 'Uploading...')
-                              : t('เพิ่มรูปภาพ', 'Add Image')}
-                          </span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-
-                  {uploadError && (
-                    <div className="text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg px-3 py-2">
-                      {uploadError}
-                    </div>
-                  )}
-
-                  {detailImages.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 py-8 px-4 text-center space-y-1.5">
-                      <ImageIcon className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {t('ยังไม่มีรูปภาพแนบสำหรับรายการนี้', 'No images attached to this backorder yet')}
-                      </p>
-                      {!readOnly && onUpdateBackorderImages && (
-                        <button
-                          type="button"
-                          onClick={() => modalImageInputRef.current?.click()}
-                          className="mt-1 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#16325C] dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
-                        >
-                          <ImagePlus className="w-3.5 h-3.5" />
-                          <span>{t('เลือกรูปภาพ', 'Upload Image')}</span>
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {/* Main Image Preview */}
-                      <div className="relative rounded-xl overflow-hidden bg-slate-900/5 dark:bg-black/40 border border-slate-200 dark:border-slate-700 flex items-center justify-center max-h-[340px]">
-                        <img
-                          src={detailImages[safeSelectedIdx]}
-                          alt={t(
-                            `รูปภาพรายละเอียด ${safeSelectedIdx + 1}`,
-                            `Detail image ${safeSelectedIdx + 1}`
-                          )}
-                          onClick={() => setLightboxImage(detailImages[safeSelectedIdx])}
-                          className="max-h-[340px] w-full object-contain cursor-zoom-in"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setLightboxImage(detailImages[safeSelectedIdx])}
-                          aria-label={t('ขยายดูรูปเต็มจอ', 'View fullscreen')}
-                          className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900/75 hover:bg-slate-900 text-white text-xs font-medium cursor-pointer"
-                        >
-                          <ZoomIn className="w-3.5 h-3.5" />
-                          <span>{t('ขยาย', 'Zoom')}</span>
-                        </button>
-                        {!readOnly && onUpdateBackorderImages && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteRecordImage(safeSelectedIdx)}
-                            aria-label={t('ลบรูปภาพนี้', 'Delete this image')}
-                            className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-medium cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>{t('ลบรูป', 'Remove')}</span>
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Thumbnail Strip */}
-                      {detailImages.length > 1 && (
-                        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                          {detailImages.map((src, idx) => (
-                            <button
-                              key={`${idx}-${src.slice(-16)}`}
-                              type="button"
-                              onClick={() => setSelectedImageIdx(idx)}
-                              className={`relative shrink-0 w-16 h-16 rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
-                                safeSelectedIdx === idx
-                                  ? 'border-[#16325C] dark:border-sky-400 ring-2 ring-sky-200 dark:ring-sky-900'
-                                  : 'border-slate-200 dark:border-slate-700 opacity-75 hover:opacity-100'
-                              }`}
-                            >
-                              <img
-                                src={src}
-                                alt={t(`รูปย่อ ${idx + 1}`, `Thumbnail ${idx + 1}`)}
-                                className="w-full h-full object-cover"
-                              />
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
                 {/* Record Info Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-1.5">
@@ -1031,34 +830,6 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                 </button>
               </div>
             </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Fullscreen Image Lightbox */}
-      {lightboxImage &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-3 sm:p-6"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('ดูรูปภาพเต็มจอ', 'Fullscreen Image Preview')}
-            onClick={() => setLightboxImage(null)}
-          >
-            <button
-              type="button"
-              onClick={() => setLightboxImage(null)}
-              aria-label={t('ปิดรูปภาพ', 'Close image')}
-              className="absolute top-4 right-4 min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
-            >
-              <X className="w-6 h-6" />
-            </button>
-            <img
-              src={lightboxImage}
-              alt={t('รูปภาพเต็มจอ', 'Fullscreen preview')}
-              onClick={(e) => e.stopPropagation()}
-              className="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
-            />
           </div>,
           document.body
         )}
