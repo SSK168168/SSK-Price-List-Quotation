@@ -23,6 +23,7 @@ import {
 import { useLanguage } from '../contexts/LanguageContext';
 import { getLocale } from '../shared/i18n';
 import { DEFAULT_TAB_MAPPING } from '../shared/sheetsSchema';
+import { isTopmostDialog, shouldHandleEscapeKey } from '../shared/keyboardNav';
 import type {
   ServiceAccountPublicStatus,
   SheetsSyncConfig,
@@ -108,17 +109,19 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
   const [localError, setLocalError] = useState<string | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
+      if (!shouldHandleEscapeKey(e)) return;
+      if (!isTopmostDialog(dialogRef.current)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [open, onClose]);
 
   if (!open) return null;
@@ -190,6 +193,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
 
   return createPortal(
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
       role="dialog"
       aria-modal="true"

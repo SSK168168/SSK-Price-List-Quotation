@@ -74,3 +74,8 @@ export function findMatchingCustomer(
   }
   return undefined;
 }
+
+export function normalizeCustomerBranch(value?: string | null): string {
+  return String(value ?? '').trim();
+}
+

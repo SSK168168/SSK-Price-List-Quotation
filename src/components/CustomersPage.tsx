@@ -12,7 +12,12 @@ import {
 import { useLanguage } from '../contexts/LanguageContext';
 import { SwipeableRow } from './SwipeableRow';
 import { getPaymentTermLabel } from '../shared/i18n';
-import { isImeComposingEvent } from '../shared/keyboardNav';
+import {
+  isImeComposingEvent,
+  isTopmostDialog,
+  shouldHandleEscapeKey,
+  shouldTriggerDialogEnter,
+} from '../shared/keyboardNav';
 import { normalizePaymentTermValue } from '../shared/quotationMath';
 import { sortCustomers, type CustomerSortMode } from '../shared/customerUtils';
 import type { Customer, UserRole } from '../shared/types';
@@ -52,6 +57,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
 
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  const [branch, setBranch] = useState('');
   const [address, setAddress] = useState('');
   const [taxId, setTaxId] = useState('');
   const [phone, setPhone] = useState('');
@@ -60,6 +66,8 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
+  const detailDialogRef = useRef<HTMLDivElement | null>(null);
+  const formDialogRef = useRef<HTMLDivElement | null>(null);
   const canDelete = userRole === 'Super Admin' || userRole === 'Admin';
 
   const sortedCustomers = useMemo(() => {
@@ -75,6 +83,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
       (c) =>
         c.code.toLowerCase().includes(kw) ||
         c.name.toLowerCase().includes(kw) ||
+        (c.branch || '').toLowerCase().includes(kw) ||
         c.phone.toLowerCase().includes(kw) ||
         c.taxId.toLowerCase().includes(kw)
     );
@@ -83,16 +92,21 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   useEffect(() => {
     if (!formOpen && !detailCustomer) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isImeComposingEvent(e)) return;
-      if (document.querySelector('[aria-labelledby="dialog-title"]')) return;
-      if (e.key === 'Escape') {
+      const activeDialog = formOpen ? formDialogRef.current : detailDialogRef.current;
+      if (activeDialog && !isTopmostDialog(activeDialog)) return;
+      if (shouldHandleEscapeKey(e)) {
         e.preventDefault();
+        e.stopPropagation();
         if (formOpen) setFormOpen(false);
         else setDetailCustomer(null);
+      } else if (detailCustomer && !formOpen && shouldTriggerDialogEnter(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setDetailCustomer(null);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [formOpen, detailCustomer]);
 
   const focusRow = (index: number) => {
@@ -107,6 +121,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
     setEditing(null);
     setCode('');
     setName('');
+    setBranch('');
     setAddress('');
     setTaxId('');
     setPhone('');
@@ -119,6 +134,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
     setEditing(c);
     setCode(c.code);
     setName(c.name);
+    setBranch(c.branch || '');
     setAddress(c.address);
     setTaxId(c.taxId);
     setPhone(c.phone);
@@ -136,6 +152,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
         id: editing?.id,
         code: code.trim(),
         name: name.trim(),
+        branch: branch.trim(),
         address: address.trim(),
         taxId: taxId.trim(),
         phone: phone.trim(),
@@ -196,8 +213,8 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
               }
             }}
             placeholder={t(
-              'ค้นหารหัสลูกค้า, ชื่อร้าน, เบอร์โทร หรือเลขผู้เสียภาษี...',
-              'Search by customer code, company name, phone, or tax ID...'
+              'ค้นหารหัสลูกค้า, ชื่อร้าน, สาขา, เบอร์โทร หรือเลขผู้เสียภาษี...',
+              'Search by customer code, company name, branch, phone, or tax ID...'
             )}
             className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-9 pr-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400"
           />
@@ -219,13 +236,14 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">
-                    <th className="p-3.5 whitespace-nowrap">{t('รหัสลูกค้า', 'Customer Code')}</th>
-                    <th className="p-3.5">{t('ชื่อลูกค้า', 'Customer Name')}</th>
-                    <th className="p-3.5">{t('เบอร์โทร', 'Phone')}</th>
-                    <th className="p-3.5">{t('เลขผู้เสียภาษี', 'Tax ID')}</th>
-                    <th className="p-3.5">{t('การขนส่ง', 'Shipping')}</th>
-                    <th className="p-3.5 text-center">{t('ชำระเงิน', 'Terms')}</th>
-                    <th className="p-3.5 text-center">{t('จัดการ', 'Actions')}</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap">{t('รหัสลูกค้า', 'Customer Code')}</th>
+                    <th className="px-2.5 py-3">{t('ชื่อลูกค้า', 'Customer Name')}</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap">{t('สาขา', 'Branch')}</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap">{t('เบอร์โทร', 'Phone')}</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap">{t('เลขผู้เสียภาษี', 'Tax ID')}</th>
+                    <th className="px-2.5 py-3 whitespace-nowrap">{t('การขนส่ง', 'Shipping')}</th>
+                    <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('ชำระเงิน', 'Terms')}</th>
+                    <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -257,31 +275,34 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                       onClick={() => setDetailCustomer(c)}
                       className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400"
                     >
-                      <td className="p-3.5 font-mono-nums text-xs font-bold text-[#16325C] dark:text-sky-400 whitespace-nowrap">
+                      <td className="px-2.5 py-3 font-mono-nums text-xs font-bold text-[#16325C] dark:text-sky-400 whitespace-nowrap">
                         {c.code}
                       </td>
-                      <td className="p-3.5">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                      <td className="px-2.5 py-3 min-w-[180px] max-w-[260px]">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100 truncate" title={c.name}>
                           {c.name}
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-xs">
+                        <div className="text-xs text-slate-500 dark:text-slate-400 truncate" title={c.address || ''}>
                           {c.address || '-'}
                         </div>
                       </td>
-                      <td className="p-3.5 text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap tabular-nums">
+                      <td className="px-2.5 py-3 text-xs text-slate-700 dark:text-slate-300 max-w-[140px] truncate" title={c.branch || ''}>
+                        {c.branch || '-'}
+                      </td>
+                      <td className="px-2.5 py-3 text-xs text-slate-700 dark:text-slate-300 max-w-[155px] truncate tabular-nums" title={c.phone || ''}>
                         {c.phone || '-'}
                       </td>
-                      <td className="p-3.5 text-xs font-mono-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                      <td className="px-2.5 py-3 text-xs font-mono-nums text-slate-600 dark:text-slate-400 whitespace-nowrap">
                         {c.taxId || '-'}
                       </td>
-                      <td className="p-3.5 text-xs text-slate-600 dark:text-slate-400">
+                      <td className="px-2.5 py-3 text-xs text-slate-600 dark:text-slate-400 max-w-[115px] truncate" title={c.shipping || ''}>
                         {c.shipping || '-'}
                       </td>
-                      <td className="p-3.5 text-center text-xs font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      <td className="px-2.5 py-3 text-center text-xs font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {getPaymentTermLabel(c.paymentTerm, lang)}
                       </td>
-                      <td className="p-3.5 text-center whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
+                      <td className="px-2 py-3 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center gap-0.5">
                           <button
                             type="button"
                             onClick={(e) => {
@@ -289,7 +310,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                               onStartQuoteForCustomer(c);
                             }}
                             aria-label={t(`สร้างใบเสนอราคาให้ ${c.name}`, `Create quotation for ${c.name}`)}
-                            className="p-2 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60"
+                            className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/60"
                           >
                             <FilePlus2 className="w-4 h-4" />
                           </button>
@@ -300,7 +321,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                               openEdit(c);
                             }}
                             aria-label={t(`แก้ไขลูกค้า ${c.name}`, `Edit customer ${c.name}`)}
-                            className="p-2 rounded-lg text-[#16325C] dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            className="p-1.5 rounded-lg text-[#16325C] dark:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
@@ -312,7 +333,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                                 onDeleteCustomer(c);
                               }}
                               aria-label={t(`ลบลูกค้า ${c.name}`, `Delete customer ${c.name}`)}
-                              className="p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60"
+                              className="p-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -370,6 +391,11 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                     <div className="text-sm font-bold text-slate-900 dark:text-slate-100 break-words">
                       {c.name}
                     </div>
+                    {c.branch && (
+                      <div className="text-xs font-medium text-[#16325C] dark:text-sky-400 break-words">
+                        {t('สาขา:', 'Branch:')} {c.branch}
+                      </div>
+                    )}
                     <div className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 break-words">
                       {c.address || '-'}
                     </div>
@@ -388,6 +414,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
       {detailCustomer &&
         createPortal(
           <div
+            ref={detailDialogRef}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
@@ -417,6 +444,14 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                 </button>
               </div>
               <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto overflow-x-hidden scroll-touch text-sm">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
+                    {t('สาขา', 'Branch')}
+                  </div>
+                  <div className="text-slate-900 dark:text-slate-100 break-words font-medium leading-snug">
+                    {detailCustomer.branch || '-'}
+                  </div>
+                </div>
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-0.5">
                     {t('ที่อยู่', 'Address')}
@@ -509,6 +544,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
       {formOpen &&
         createPortal(
           <div
+            ref={formDialogRef}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
@@ -537,6 +573,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                       </label>
                       <input
                         type="text"
+                        autoFocus
                         value={code}
                         onChange={(e) => setCode(e.target.value)}
                         placeholder={t('เว้นว่างเพื่อสร้างอัตโนมัติ', 'Leave blank to auto-generate')}
@@ -555,6 +592,18 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                         className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
                       />
                     </div>
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {t('สาขา', 'Branch')}
+                    </label>
+                    <input
+                      type="text"
+                      value={branch}
+                      onChange={(e) => setBranch(e.target.value)}
+                      placeholder={t('สำนักงานใหญ่ / ชื่อสาขา', 'Head Office / Branch Name')}
+                      className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"
+                    />
                   </div>
                   <div className="min-w-0">
                     <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">

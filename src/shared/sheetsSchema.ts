@@ -60,6 +60,7 @@ export const QUOTATION_SHEET_HEADERS = [
   'หมายเหตุเอกสาร',
   'ผู้ดูแล',
   'เบอร์โทรผู้ดูแล',
+  'สาขา',
 ] as const;
 
 export const CUSTOMER_SHEET_HEADERS = [
@@ -70,6 +71,7 @@ export const CUSTOMER_SHEET_HEADERS = [
   'เบอร์โทร',
   'การขนส่ง',
   'เงื่อนไขชำระ',
+  'สาขา',
 ] as const;
 
 export const USER_SHEET_HEADERS = [
@@ -95,6 +97,7 @@ export const BACKORDER_SHEET_HEADERS = [
   'สถานะ',
   'ผู้บันทึก',
   'อัปเดตล่าสุด',
+  'สาขา',
 ] as const;
 
 export const BACKORDER_IMAGE_SHEET_HEADERS = [
@@ -272,7 +275,8 @@ type CustomerColumnKey =
   | 'taxId'
   | 'phone'
   | 'shipping'
-  | 'paymentTerm';
+  | 'paymentTerm'
+  | 'branch';
 
 const CUSTOMER_HEADER_ALIASES: Record<CustomerColumnKey, readonly string[]> = {
   code: ['รหัสลูกค้า', 'รหัส', 'code', 'customercode', 'custcode', 'customerid', 'id'],
@@ -325,6 +329,17 @@ const CUSTOMER_HEADER_ALIASES: Record<CustomerColumnKey, readonly string[]> = {
     'terms',
     'term',
   ],
+  branch: [
+    'สาขา',
+    'ชื่อสาขา',
+    'สาขาลูกค้า',
+    'สาขาที่',
+    'branch',
+    'customerbranch',
+    'branchname',
+    'branchoffice',
+    'headoffice',
+  ],
 };
 
 const CUSTOMER_COLUMN_ORDER: readonly CustomerColumnKey[] = [
@@ -335,6 +350,7 @@ const CUSTOMER_COLUMN_ORDER: readonly CustomerColumnKey[] = [
   'phone',
   'shipping',
   'paymentTerm',
+  'branch',
 ];
 
 export function rowsToCustomers(
@@ -370,10 +386,12 @@ export function rowsToCustomers(
       (code ? byCode.get(code.toLowerCase()) : undefined) ||
       (name ? byName.get(name.toLowerCase()) : undefined);
     const rawPaymentTerm = get('paymentTerm');
+    const rawBranch = get('branch');
     out.push({
       id: prev?.id || `cust-row-${i + 1}`,
       code: code || prev?.code || `CUST-${String(out.length + 1).padStart(3, '0')}`,
       name: name || prev?.name || code,
+      branch: rawBranch,
       address: get('address'),
       taxId: get('taxId'),
       phone: get('phone'),
@@ -396,6 +414,7 @@ export function customersToRows(customers: Customer[]): string[][] {
       c.phone,
       c.shipping,
       c.paymentTerm,
+      c.branch || '',
     ]),
   ];
 }
@@ -416,7 +435,8 @@ type QuotationColumnKey =
   | 'paymentTerm'
   | 'note'
   | 'salesContact'
-  | 'salesPhone';
+  | 'salesPhone'
+  | 'customerBranch';
 
 const QUOTATION_HEADER_ALIASES: Record<QuotationColumnKey, readonly string[]> = {
   quoteNumber: [
@@ -527,6 +547,17 @@ const QUOTATION_HEADER_ALIASES: Record<QuotationColumnKey, readonly string[]> = 
     'sales_phone',
     'caretakerphone',
   ],
+  customerBranch: [
+    'สาขา',
+    'สาขาลูกค้า',
+    'ชื่อสาขา',
+    'สาขาที่',
+    'branch',
+    'customerbranch',
+    'branchname',
+    'branchoffice',
+    'headoffice',
+  ],
 };
 
 const QUOTATION_COLUMN_ORDER: readonly QuotationColumnKey[] = [
@@ -546,6 +577,7 @@ const QUOTATION_COLUMN_ORDER: readonly QuotationColumnKey[] = [
   'note',
   'salesContact',
   'salesPhone',
+  'customerBranch',
 ];
 
 function normalizeQuotationItemsFromSheet(rawItems: unknown, rowIndex: number): QuotationItem[] {
@@ -651,11 +683,13 @@ export function rowsToQuotations(
     const rawPaymentTerm = get('paymentTerm');
     const rawSalesContact = get('salesContact');
     const rawSalesPhone = get('salesPhone');
+    const rawCustomerBranch = get('customerBranch');
     out.push({
       quoteNumber,
       date: get('date'),
       customerId: rawCustomerId,
       customerName,
+      ...(rawCustomerBranch ? { customerBranch: rawCustomerBranch } : {}),
       customerAddress: get('customerAddress'),
       customerContact: get('customerContact'),
       customerShipping: get('customerShipping'),
@@ -694,6 +728,7 @@ export function quotationsToRows(quotations: QuotationRecord[]): (string | numbe
       q.note || '',
       q.salesContact || '',
       q.salesPhone || '',
+      q.customerBranch || '',
     ]),
   ];
 }
@@ -812,7 +847,8 @@ type BackorderColumnKey =
   | 'note'
   | 'status'
   | 'updatedBy'
-  | 'updatedAt';
+  | 'updatedAt'
+  | 'customerBranch';
 
 const BACKORDER_HEADER_ALIASES: Record<BackorderColumnKey, readonly string[]> = {
   id: ['id', 'backorderid', 'รหัสอ้างอิง', 'รหัสรายการ', 'เลขที่อ้างอิง'],
@@ -839,6 +875,7 @@ const BACKORDER_HEADER_ALIASES: Record<BackorderColumnKey, readonly string[]> = 
   status: ['status', 'สถานะ'],
   updatedBy: ['updatedby', 'ผู้บันทึก'],
   updatedAt: ['updatedat', 'อัปเดตล่าสุด'],
+  customerBranch: ['สาขา', 'สาขาลูกค้า', 'ชื่อสาขา', 'branch', 'customerbranch', 'branchname'],
 };
 
 const BACKORDER_COLUMN_ORDER: readonly BackorderColumnKey[] = [
@@ -855,6 +892,7 @@ const BACKORDER_COLUMN_ORDER: readonly BackorderColumnKey[] = [
   'status',
   'updatedBy',
   'updatedAt',
+  'customerBranch',
 ];
 
 function normalizeBackorderItemsFromSheet(
@@ -948,12 +986,14 @@ export function rowsToBackorders(
           ? computeBackorderGrandTotal(items)
           : 0;
 
+    const rawCustomerBranch = get('customerBranch');
     out.push({
       id: rawId || `BO-ROW-${i + 1}`,
       date,
       poNumber: rawPo,
       customerId: rawCustomerId,
       customerName: rawCustomerName || rawCustomerId || '-',
+      ...(rawCustomerBranch ? { customerBranch: rawCustomerBranch } : {}),
       customerAddress: get('customerAddress'),
       customerShipping: get('customerShipping'),
       grandTotal: grandTotalNum,
@@ -986,6 +1026,7 @@ export function backordersToRows(
       b.status || 'ค้างส่ง',
       b.updatedBy || '',
       b.updatedAt || '',
+      b.customerBranch || '',
     ]),
   ];
 }

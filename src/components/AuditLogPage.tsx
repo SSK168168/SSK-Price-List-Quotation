@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ChevronDown,
@@ -20,6 +20,7 @@ import {
   formatPaymentTermDisplay,
 } from '../shared/auditLog';
 import { getLocale } from '../shared/i18n';
+import { isImeComposingEvent } from '../shared/keyboardNav';
 import { formatPrice } from '../shared/quotationMath';
 import type { AuditLogCategory, AuditLogEntry } from '../shared/types';
 
@@ -41,6 +42,16 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const entryRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  const focusEntry = (index: number) => {
+    const target = entryRefs.current[index];
+    if (target) {
+      target.focus();
+      target.scrollIntoView({ block: 'nearest' });
+    }
+  };
 
   const counts = useMemo(() => {
     const map: Record<'all' | AuditLogCategory, number> = {
@@ -211,10 +222,27 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
+            ref={searchInputRef}
             type="text"
             data-search-input="true"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (isImeComposingEvent(e)) return;
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                if (query) {
+                  setQuery('');
+                } else {
+                  e.currentTarget.blur();
+                }
+              } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+                if (filtered.length > 0) {
+                  e.preventDefault();
+                  focusEntry(0);
+                }
+              }
+            }}
             placeholder={t(
               'ค้นหาผู้แก้ไข, รหัสสินค้า, ชื่อลูกค้า, เลขใบเสนอราคา, PO... (กด F)',
               'Search actor, product code, customer, quote #, PO... (Press F)'
@@ -252,7 +280,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
         </div>
       ) : (
         <div className="space-y-2.5">
-          {filtered.map((entry) => {
+          {filtered.map((entry, idx) => {
             const isExpanded = expandedId === entry.id;
             const hasPreview = Array.isArray(entry.itemsPreview) && entry.itemsPreview.length > 0;
             const before = entry.before || {};
@@ -261,7 +289,30 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
             return (
               <div
                 key={entry.id}
-                className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-4 space-y-2.5"
+                ref={(el) => {
+                  entryRefs.current[idx] = el;
+                }}
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (isImeComposingEvent(e)) return;
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (idx < filtered.length - 1) focusEntry(idx + 1);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (idx === 0) searchInputRef.current?.focus();
+                    else focusEntry(idx - 1);
+                  } else if (e.key === 'Enter' && hasPreview) {
+                    e.preventDefault();
+                    setExpandedId((prev) => (prev === entry.id ? null : entry.id));
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    if (isExpanded) setExpandedId(null);
+                    else searchInputRef.current?.focus();
+                  }
+                }}
+                className="bg-white dark:bg-[#111A29] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-4 space-y-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400"
               >
                 {/* Top Meta Row */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -424,6 +475,11 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                         <strong className="text-slate-800 dark:text-slate-200">
                           {String(before.customerName || '-')}
                         </strong>
+                        {Boolean(before.customerBranch) && (
+                          <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                            {t('สาขา:', 'Branch:')} {String(before.customerBranch)}
+                          </span>
+                        )}
                       </div>
                       <div>
                         <span className="text-slate-500 dark:text-slate-400">

@@ -26,6 +26,7 @@ import {
   type ActorNameSource,
 } from '../shared/notificationHelpers';
 import { formatNotificationTimestamp } from '../shared/syncDisplay';
+import { isTopmostDialog, shouldHandleEscapeKey } from '../shared/keyboardNav';
 import type {
   ActiveUserPresence,
   RealtimeNotification,
@@ -363,6 +364,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   const [localPushStatus, setLocalPushStatus] = useState<
     'idle' | 'connecting' | 'subscribed' | 'unavailable' | 'unsupported'
   >('idle');
+  const drawerRef = useRef<HTMLDivElement | null>(null);
 
   const effectivePushStatus =
     localPushStatus === 'subscribed'
@@ -420,17 +422,18 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     const onOnline = () => connectPushAuto(0);
     window.addEventListener('online', onOnline);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
+      if (!shouldHandleEscapeKey(e)) return;
+      if (!isTopmostDialog(drawerRef.current)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     return () => {
       cancelled = true;
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       window.removeEventListener('online', onOnline);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [open, onClose, currentUsername, pushSubscriptionState]);
 
@@ -470,6 +473,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 
   return createPortal(
     <div
+      ref={drawerRef}
       className="fixed inset-0 z-[85] flex justify-end bg-slate-950/50 backdrop-blur-xs print:hidden"
       role="dialog"
       aria-modal="true"

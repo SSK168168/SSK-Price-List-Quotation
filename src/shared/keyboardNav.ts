@@ -124,3 +124,110 @@ export function focusActiveSearchInput(root: Document = document): boolean {
   return true;
 }
 
+export interface KeyboardKeyEventLike {
+  key?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
+  nativeEvent?: { isComposing?: boolean; keyCode?: number };
+  target?: EventTarget | null;
+}
+
+export function getDialogZIndex(el: Element): number {
+  if (typeof window === 'undefined' || !(el instanceof HTMLElement)) return 0;
+  const raw = window.getComputedStyle(el).zIndex;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Returns the topmost visible [role="dialog"] element in the DOM, preferring
+ * higher computed z-index and then later DOM order (portal stack order).
+ */
+export function getTopmostDialog(root: Document = document): HTMLElement | null {
+  const dialogs = Array.from(root.querySelectorAll<HTMLElement>('[role="dialog"]'));
+  if (dialogs.length === 0) return null;
+
+  let top: HTMLElement | null = null;
+  let topZ = -Infinity;
+  for (const dialog of dialogs) {
+    if (typeof window !== 'undefined') {
+      const style = window.getComputedStyle(dialog);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+    }
+    const z = getDialogZIndex(dialog);
+    if (z >= topZ) {
+      top = dialog;
+      topZ = z;
+    }
+  }
+  return top;
+}
+
+/**
+ * Returns true when `ariaLabelOrEl` matches the topmost open [role="dialog"] layer.
+ * Pass a selector or HTMLElement, or omit to check whether any higher-priority alert/confirm dialog is open.
+ */
+export function isTopmostDialog(
+  match: HTMLElement | string | null | undefined,
+  root: Document = document
+): boolean {
+  const top = getTopmostDialog(root);
+  if (!top) return false;
+  if (!match) return true;
+  if (typeof match === 'string') {
+    const candidate = root.querySelector<HTMLElement>(match);
+    return candidate === top;
+  }
+  return match === top;
+}
+
+/**
+ * True when Escape should close the active overlay/popover/dropdown or clear/blur input:
+ * ignores IME composition and modifier combos (Ctrl/Meta/Alt).
+ */
+export function shouldHandleEscapeKey(e: KeyboardKeyEventLike): boolean {
+  if (isImeComposingEvent(e)) return false;
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  return e.key === 'Escape';
+}
+
+/**
+ * True when Enter should trigger an action/submit/selection:
+ * ignores IME composition, modifier combos, and optionally ignores Shift+Enter or textareas.
+ */
+export function shouldHandleEnterKey(
+  e: KeyboardKeyEventLike,
+  options?: { allowShift?: boolean; allowTextarea?: boolean; allowButton?: boolean }
+): boolean {
+  if (isImeComposingEvent(e)) return false;
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (!options?.allowShift && e.shiftKey) return false;
+  if (e.key !== 'Enter') return false;
+  const target = e.target ?? null;
+  if (target && typeof HTMLElement !== 'undefined' && target instanceof HTMLElement) {
+    const tag = target.tagName;
+    if (!options?.allowTextarea && tag === 'TEXTAREA') return false;
+    if (!options?.allowButton && (tag === 'BUTTON' || tag === 'A')) return false;
+  }
+  return true;
+}
+
+/**
+ * True when Enter pressed inside a modal dialog should confirm/close the dialog:
+ * skips inputs, textareas, selects, buttons, links, checkboxes, and contenteditable nodes.
+ */
+export function shouldTriggerDialogEnter(e: KeyboardKeyEventLike): boolean {
+  if (!shouldHandleEnterKey(e, { allowShift: false, allowTextarea: false, allowButton: false })) {
+    return false;
+  }
+  const target = e.target ?? null;
+  if (isInteractiveTextElement(target)) return false;
+  if (target && typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) {
+    return false;
+  }
+  return true;
+}

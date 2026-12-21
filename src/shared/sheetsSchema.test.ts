@@ -56,6 +56,7 @@ test('rowsToQuotations maps reordered and aliased Google Sheets headers accurate
       'ยอดสุทธิ',
       'ผู้ติดต่อ',
       'เบอร์โทรผู้ดูแล',
+      'สาขา',
     ],
     [
       'ส่งด่วนภายในวัน',
@@ -74,6 +75,7 @@ test('rowsToQuotations maps reordered and aliased Google Sheets headers accurate
       '', // Blank grandTotal should fallback-compute accurately (180 * 1.07 = 192.6)
       'สมชาย ฝ่ายขาย',
       '081-234-5678',
+      'สาขาพระราม 2',
     ],
   ];
 
@@ -92,6 +94,7 @@ test('rowsToQuotations maps reordered and aliased Google Sheets headers accurate
   assert.equal(parsed[0].paymentTerm, '90');
   assert.equal(parsed[0].salesContact, 'สมชาย ฝ่ายขาย');
   assert.equal(parsed[0].salesPhone, '081-234-5678');
+  assert.equal(parsed[0].customerBranch, 'สาขาพระราม 2');
   assert.equal(parsed[0].note, 'ส่งด่วนภายในวัน');
   assert.equal(parsed[0].items.length, 1);
   assert.equal(parsed[0].grandTotal, 192.6);
@@ -102,6 +105,7 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
     id: 'c-1',
     code: 'CUST-010',
     name: 'ร้านตัวอย่าง',
+    branch: 'สำนักงานใหญ่',
     address: '12/3 กทม.',
     taxId: '0103534038184',
     phone: '081-222-3333',
@@ -113,19 +117,24 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
     ...customer,
     id: 'c-2',
     code: 'CUST-011',
+    branch: 'สาขาบางนา',
     paymentTerm: 'โอนก่อนส่ง',
   };
   const cRows = customersToRows([customer, customCustomer]);
+  assert.ok(cRows[0].includes('สาขา'));
   const cParsed = rowsToCustomers(cRows, []);
   assert.equal(cParsed[0].paymentTerm, 'เงินสด');
   assert.equal(cParsed[0].taxId, '0103534038184');
+  assert.equal(cParsed[0].branch, 'สำนักงานใหญ่');
   assert.equal(cParsed[1].paymentTerm, 'โอนก่อนส่ง');
+  assert.equal(cParsed[1].branch, 'สาขาบางนา');
 
   const quote: QuotationRecord = {
     quoteNumber: 'QT6912010',
     date: '14 ธ.ค. 2569',
     customerId: 'CUST-010',
     customerName: 'ร้านตัวอย่าง',
+    customerBranch: 'สำนักงานใหญ่',
     customerAddress: '12/3 กทม.',
     customerTaxId: '0103534038184',
     customerContact: '081-222-3333',
@@ -143,9 +152,11 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
   const qRows = quotationsToRows([quote]).map((r) => r.map(String));
   assert.ok(qRows[0].includes('ผู้ดูแล'));
   assert.ok(qRows[0].includes('เบอร์โทรผู้ดูแล'));
+  assert.ok(qRows[0].includes('สาขา'));
   const qParsed = rowsToQuotations(qRows);
   assert.equal(qParsed[0].validDays, '90');
   assert.equal(qParsed[0].paymentTerm, 'เงินสด');
+  assert.equal(qParsed[0].customerBranch, 'สำนักงานใหญ่');
   assert.equal(qParsed[0].salesContact, 'ผู้ใช้งานทั่วไป');
   assert.equal(qParsed[0].salesPhone, '089-111-2222');
   assert.equal(qParsed[0].customerTaxId, '0103534038184');
@@ -188,6 +199,7 @@ test('backordersToRows and rowsToBackorders round-trip with per-item delivery da
     poNumber: 'PO-9988',
     customerId: 'CUST-010',
     customerName: 'ร้านตัวอย่าง',
+    customerBranch: 'สาขาลาดพร้าว',
     customerAddress: '12/3 กทม.',
     customerShipping: 'ขนส่งเอกชน',
     grandTotal: 500,
@@ -218,10 +230,12 @@ test('backordersToRows and rowsToBackorders round-trip with per-item delivery da
   };
 
   const rows = backordersToRows([rec]).map((r) => r.map(String));
+  assert.ok(rows[0].includes('สาขา'));
   const parsed = rowsToBackorders(rows);
   assert.equal(parsed.length, 1);
   assert.equal(parsed[0].id, 'BO691216-ABCD');
   assert.equal(parsed[0].poNumber, 'PO-9988');
+  assert.equal(parsed[0].customerBranch, 'สาขาลาดพร้าว');
   assert.equal(parsed[0].customerShipping, 'ขนส่งเอกชน');
   assert.equal(parsed[0].items.length, 1);
   assert.equal(parsed[0].items[0].deliveryDate, '2026-12-18');

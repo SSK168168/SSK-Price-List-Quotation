@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -8,6 +8,11 @@ import {
   getTodayIsoDate,
   toIsoDateInputValue,
 } from '../shared/backorderUtils';
+import {
+  isTopmostDialog,
+  shouldHandleEscapeKey,
+  shouldTriggerDialogEnter,
+} from '../shared/keyboardNav';
 import { parseThaiOrIsoDate } from '../shared/quotationMath';
 
 const TH_MONTHS = [
@@ -89,7 +94,28 @@ export const LocalizedDatePicker: React.FC<LocalizedDatePickerProps> = ({
   const [viewYear, setViewYear] = useState(initialView.year);
   const [viewMonth, setViewMonth] = useState(initialView.month);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
   useBackHandler(open, () => setOpen(false));
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (dialogRef.current && !isTopmostDialog(dialogRef.current)) return;
+      if (shouldHandleEscapeKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      } else if (shouldTriggerDialogEnter(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        onChange(selectedIso || todayIso);
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, onChange, selectedIso, todayIso]);
 
   const openPicker = () => {
     const parsed = parseThaiOrIsoDate(selectedIso || todayIso) || new Date();
@@ -168,6 +194,7 @@ export const LocalizedDatePicker: React.FC<LocalizedDatePickerProps> = ({
       {open &&
         createPortal(
           <div
+            ref={dialogRef}
             className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 backdrop-blur-[1px] p-4"
             role="dialog"
             aria-modal="true"

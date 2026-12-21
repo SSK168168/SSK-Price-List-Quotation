@@ -17,7 +17,12 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { SwipeableRow } from './SwipeableRow';
 import { buildCategoryCards, matchesCategoryCard } from '../shared/categoryRules';
 import { getCategoryLabel } from '../shared/i18n';
-import { isImeComposingEvent } from '../shared/keyboardNav';
+import {
+  isImeComposingEvent,
+  isTopmostDialog,
+  shouldHandleEscapeKey,
+  shouldTriggerDialogEnter,
+} from '../shared/keyboardNav';
 import {
   detectCategoryCode,
   formatPrice,
@@ -89,6 +94,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
+  const detailDialogRef = useRef<HTMLDivElement | null>(null);
+  const formDialogRef = useRef<HTMLDivElement | null>(null);
   const canManage = userRole === 'Super Admin' || userRole === 'Admin';
 
   const categoryCards = useMemo(
@@ -131,21 +138,24 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
     if (!detailProduct && !formOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isImeComposingEvent(e)) return;
-      if (document.querySelector('[aria-labelledby="dialog-title"]')) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        if (formOpen) setFormOpen(false);
-        else if (detailProduct) setDetailProduct(null);
-      } else if (e.key === 'Enter' && detailProduct && !formOpen) {
-        const tag = (e.target as HTMLElement | null)?.tagName;
-        if (tag !== 'BUTTON' && tag !== 'A') {
+      if (shouldHandleEscapeKey(e)) {
+        if (formOpen && isTopmostDialog(formDialogRef.current)) {
           e.preventDefault();
+          e.stopPropagation();
+          setFormOpen(false);
+        } else if (detailProduct && isTopmostDialog(detailDialogRef.current)) {
+          e.preventDefault();
+          e.stopPropagation();
           setDetailProduct(null);
         }
+      } else if (detailProduct && !formOpen && shouldTriggerDialogEnter(e) && isTopmostDialog(detailDialogRef.current)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setDetailProduct(null);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [detailProduct, formOpen]);
 
   const focusRow = (index: number) => {
@@ -685,6 +695,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
       {detailProduct &&
         createPortal(
           <div
+            ref={detailDialogRef}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
@@ -761,6 +772,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
       {formOpen &&
         createPortal(
           <div
+            ref={formDialogRef}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
@@ -802,6 +814,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                       id="prod-form-code"
                       type="text"
                       required
+                      autoFocus
                       value={fCode}
                       onChange={(e) => setFCode(e.target.value)}
                       className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"

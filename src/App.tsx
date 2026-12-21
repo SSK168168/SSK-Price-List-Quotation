@@ -218,6 +218,7 @@ function createBlankDraft(
     date: today,
     customerId: '',
     customerName: '',
+    customerBranch: '',
     customerAddress: '',
     customerTaxId: '',
     customerContact: '',
@@ -235,6 +236,7 @@ function createBlankDraft(
 function createBlankBackorderDraft(prefill?: {
   customerId?: string;
   customerName?: string;
+  customerBranch?: string;
   customerAddress?: string;
   customerShipping?: string;
 }): BackorderDraft {
@@ -244,6 +246,7 @@ function createBlankBackorderDraft(prefill?: {
     poNumber: '',
     customerId: prefill?.customerId || '',
     customerName: prefill?.customerName || '',
+    customerBranch: prefill?.customerBranch || '',
     customerAddress: prefill?.customerAddress || '',
     customerShipping: prefill?.customerShipping || '',
     note: '',
@@ -2455,6 +2458,7 @@ export default function App({
         date: String(draft.date || '').trim(),
         customerId: resolvedCustomerCode,
         customerName,
+        customerBranch: String(draft.customerBranch || '').trim(),
         customerAddress: String(draft.customerAddress || '').trim(),
         customerTaxId: String(draft.customerTaxId || '').trim(),
         customerContact: String(draft.customerContact || '').trim(),
@@ -2483,6 +2487,7 @@ export default function App({
           id: `cust-opt-${Date.now()}`,
           code: resolvedCustomerCode,
           name: customerName,
+          branch: optimisticRecord.customerBranch || '',
           address: optimisticRecord.customerAddress,
           taxId: optimisticRecord.customerTaxId,
           phone: optimisticRecord.customerContact,
@@ -2497,6 +2502,7 @@ export default function App({
             c.id === existingCustomer.id
               ? {
                   ...c,
+                  branch: optimisticRecord.customerBranch || c.branch || '',
                   address: optimisticRecord.customerAddress || c.address,
                   taxId: optimisticRecord.customerTaxId || c.taxId,
                   phone: optimisticRecord.customerContact || c.phone,
@@ -2741,6 +2747,7 @@ export default function App({
       date: record.date,
       customerId: record.customerId,
       customerName: record.customerName,
+      customerBranch: record.customerBranch || '',
       customerAddress: record.customerAddress,
       customerTaxId: record.customerTaxId,
       customerContact: record.customerContact,
@@ -2977,6 +2984,7 @@ export default function App({
         id: optimisticId,
         code: generatedCode,
         name: rawName || existingCustomer?.name || generatedCode,
+        branch: customer.branch !== undefined ? String(customer.branch || '').trim() : existingCustomer?.branch || '',
         address: customer.address !== undefined ? String(customer.address || '').trim() : existingCustomer?.address || '',
         taxId: customer.taxId !== undefined ? String(customer.taxId || '').trim() : existingCustomer?.taxId || '',
         phone: customer.phone !== undefined ? String(customer.phone || '').trim() : existingCustomer?.phone || '',
@@ -3121,6 +3129,7 @@ export default function App({
                       id: customer.id,
                       code: customer.code,
                       name: customer.name,
+                      branch: customer.branch || '',
                       address: customer.address,
                       taxId: customer.taxId,
                       phone: customer.phone,
@@ -3178,6 +3187,7 @@ export default function App({
                   id: customer.id,
                   code: customer.code,
                   name: customer.name,
+                  branch: customer.branch || '',
                   address: customer.address,
                   taxId: customer.taxId,
                   phone: customer.phone,
@@ -3220,6 +3230,7 @@ export default function App({
       ...blank,
       customerId: customer.code,
       customerName: customer.name,
+      customerBranch: customer.branch || '',
       customerAddress: customer.address,
       customerTaxId: customer.taxId,
       customerContact: customer.phone,
@@ -3259,6 +3270,7 @@ export default function App({
         poNumber: String(backorderDraft.poNumber || '').trim(),
         customerId: String(backorderDraft.customerId || '').trim(),
         customerName,
+        customerBranch: String(backorderDraft.customerBranch || '').trim(),
         customerAddress: String(backorderDraft.customerAddress || '').trim(),
         customerShipping: String(backorderDraft.customerShipping || '').trim(),
         note: String(backorderDraft.note || '').trim(),
@@ -3320,6 +3332,7 @@ export default function App({
               poNumber: optimisticRecord.poNumber,
               customerId: optimisticRecord.customerId,
               customerName: optimisticRecord.customerName,
+              customerBranch: optimisticRecord.customerBranch,
               customerAddress: optimisticRecord.customerAddress,
               customerShipping: optimisticRecord.customerShipping,
               note: optimisticRecord.note,
@@ -3367,6 +3380,7 @@ export default function App({
           poNumber: backorderDraft.poNumber,
           customerId: backorderDraft.customerId,
           customerName: backorderDraft.customerName,
+          customerBranch: backorderDraft.customerBranch,
           customerAddress: backorderDraft.customerAddress,
           customerShipping: backorderDraft.customerShipping,
           note: backorderDraft.note,
@@ -3582,6 +3596,7 @@ export default function App({
       poNumber: record.poNumber || '',
       customerId: record.customerId || '',
       customerName: record.customerName || '',
+      customerBranch: record.customerBranch || '',
       customerAddress: record.customerAddress || '',
       customerShipping: record.customerShipping || '',
       note: record.note || '',
@@ -3669,6 +3684,7 @@ export default function App({
   const handleStartBackorderForCustomer = (customerInfo: {
     customerId: string;
     customerName: string;
+    customerBranch?: string;
     customerAddress: string;
     customerShipping: string;
   }) => {

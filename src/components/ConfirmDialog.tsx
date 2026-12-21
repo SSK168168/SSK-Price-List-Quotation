@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { isImeComposingEvent, shouldHandleEscapeKey } from '../shared/keyboardNav';
 
 export interface DialogState {
   open: boolean;
@@ -30,16 +31,35 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
       confirmBtnRef.current?.focus();
     }
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (isImeComposingEvent(e)) return;
+      if (shouldHandleEscapeKey(e)) {
         e.preventDefault();
         e.stopPropagation();
         onClose();
-      } else if (e.key === 'Enter' && dialog.mode === 'alert') {
+      } else if (e.key === 'Enter') {
+        if (dialog.mode === 'alert') {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        } else if (dialog.mode === 'confirm') {
+          if (document.activeElement === cancelBtnRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+          } else if (document.activeElement === confirmBtnRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+            const cb = dialog.onConfirm;
+            onClose();
+            if (cb) cb();
+          }
+        }
+      } else if (
+        dialog.mode === 'confirm' &&
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Tab')
+      ) {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
-      } else if (dialog.mode === 'confirm' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        e.preventDefault();
         if (document.activeElement === cancelBtnRef.current) {
           confirmBtnRef.current?.focus();
         } else {

@@ -44,6 +44,7 @@ export interface Customer {
   id: string;
   code: string;
   name: string;
+  branch?: string;
   address: string;
   taxId: string;
   phone: string;
@@ -75,6 +76,7 @@ export interface QuotationRecord {
   date: string;
   customerId: string;
   customerName: string;
+  customerBranch?: string;
   customerAddress: string;
   customerTaxId: string;
   customerContact: string;
@@ -101,6 +103,7 @@ export interface BackorderRecord {
   poNumber: string;
   customerId: string;
   customerName: string;
+  customerBranch?: string;
   customerAddress: string;
   customerShipping: string;
   grandTotal: number;

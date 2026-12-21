@@ -17,7 +17,12 @@ import {
   buildQuotationExportTitle,
   printWithQuotationTitle,
 } from '../shared/exportImage';
-import { isImeComposingEvent, moveListIndex } from '../shared/keyboardNav';
+import {
+  isImeComposingEvent,
+  isTopmostDialog,
+  moveListIndex,
+  shouldHandleEscapeKey,
+} from '../shared/keyboardNav';
 import type { SelectedCopyItem } from '../shared/quotationHistoryHelpers';
 import { formatPrice } from '../shared/quotationMath';
 import { sortQuotationsForHistory } from '../shared/quotationSort';
@@ -76,6 +81,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
+  const previewDialogRef = useRef<HTMLDivElement | null>(null);
   const exportRef = useRef<HTMLDivElement | null>(null);
   const canDelete = userRole === 'Super Admin' || userRole === 'Admin';
 
@@ -93,6 +99,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       (q) =>
         q.quoteNumber.toLowerCase().includes(kw) ||
         q.customerName.toLowerCase().includes(kw) ||
+        (q.customerBranch || '').toLowerCase().includes(kw) ||
         q.customerId.toLowerCase().includes(kw) ||
         (q.salesContact || '').toLowerCase().includes(kw) ||
         (q.salesPhone || '').toLowerCase().includes(kw)
@@ -104,9 +111,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (isImeComposingEvent(e)) return;
       if (exportModalOpen || copyModalState) return;
-      if (document.querySelector('[aria-labelledby="dialog-title"]')) return;
-      if (e.key === 'Escape') {
+      if (previewDialogRef.current && !isTopmostDialog(previewDialogRef.current)) return;
+      if (shouldHandleEscapeKey(e)) {
         e.preventDefault();
+        e.stopPropagation();
         setPreviewRecord(null);
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         if (filtered.length <= 1) return;
@@ -125,8 +133,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [previewRecord, filtered, exportModalOpen, copyModalState]);
 
   const focusRow = (index: number) => {
@@ -178,8 +186,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               }
             }}
             placeholder={t(
-              'ค้นหาเลขที่ใบเสนอราคา, รหัสลูกค้า หรือชื่อร้าน...',
-              'Search by quotation number, customer code, or name...'
+              'ค้นหาเลขที่ใบเสนอราคา, รหัสลูกค้า, ชื่อร้าน หรือสาขา...',
+              'Search by quotation number, customer code, name, or branch...'
             )}
             className="w-full min-h-[40px] sm:min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg pl-9 pr-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-[#16325C] dark:focus:border-sky-500"
           />
@@ -247,7 +255,12 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         {q.date}
                       </td>
                       <td className="p-3.5 font-medium text-slate-900 dark:text-slate-100">
-                        {q.customerName}
+                        <div>{q.customerName}</div>
+                        {q.customerBranch?.trim() && (
+                          <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                            {t('สาขา:', 'Branch:')} {q.customerBranch.trim()}
+                          </div>
+                        )}
                       </td>
                       <td className="p-3.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         <div>{q.salesContact?.trim() || '-'}</div>
@@ -421,6 +434,11 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 break-words">
                       {q.customerName}
                     </div>
+                    {q.customerBranch?.trim() && (
+                      <div className="text-xs font-medium text-[#16325C] dark:text-sky-400 break-words">
+                        {t('สาขา:', 'Branch:')} {q.customerBranch.trim()}
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                       <span>{q.date}</span>
                       <span aria-hidden="true">·</span>
@@ -458,6 +476,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         <>
           {createPortal(
             <div
+              ref={previewDialogRef}
               className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
               role="dialog"
               aria-modal="true"
@@ -491,6 +510,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       date={previewRecord.date}
                       customerId={previewRecord.customerId}
                       customerName={previewRecord.customerName}
+                      customerBranch={previewRecord.customerBranch}
                       customerAddress={previewRecord.customerAddress}
                       customerTaxId={previewRecord.customerTaxId}
                       customerContact={previewRecord.customerContact}
@@ -574,6 +594,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               date={previewRecord.date}
               customerId={previewRecord.customerId}
               customerName={previewRecord.customerName}
+              customerBranch={previewRecord.customerBranch}
               customerAddress={previewRecord.customerAddress}
               customerTaxId={previewRecord.customerTaxId}
               customerContact={previewRecord.customerContact}
@@ -596,6 +617,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                 date={previewRecord.date}
                 customerId={previewRecord.customerId}
                 customerName={previewRecord.customerName}
+                customerBranch={previewRecord.customerBranch}
                 customerAddress={previewRecord.customerAddress}
                 customerTaxId={previewRecord.customerTaxId}
                 customerContact={previewRecord.customerContact}

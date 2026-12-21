@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findMatchingCustomer, sortCustomers } from './customerUtils';
+import { findMatchingCustomer, normalizeCustomerBranch, sortCustomers } from './customerUtils';
 import type { Customer } from './types';
 
 const sampleCustomers: Customer[] = [
@@ -27,4 +27,11 @@ test('findMatchingCustomer matches case-insensitively by customer code or name',
   assert.equal(findMatchingCustomer(sampleCustomers, ' 01-001 ')?.paymentTerm, 'เงินสด');
   assert.equal(findMatchingCustomer(sampleCustomers, '', 'หจก. กไก่')?.paymentTerm, '60');
   assert.equal(findMatchingCustomer(sampleCustomers, 'NOPE', 'ไม่มี'), undefined);
+});
+
+test('normalizeCustomerBranch trims whitespace and returns empty string for blank values', () => {
+  assert.equal(normalizeCustomerBranch('  สำนักงานใหญ่  '), 'สำนักงานใหญ่');
+  assert.equal(normalizeCustomerBranch('   '), '');
+  assert.equal(normalizeCustomerBranch(null), '');
+  assert.equal(normalizeCustomerBranch(undefined), '');
 });

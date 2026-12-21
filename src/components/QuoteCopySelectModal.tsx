@@ -1,9 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, PackagePlus, X } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { getTodayIsoDate } from '../shared/backorderUtils';
-import { isImeComposingEvent } from '../shared/keyboardNav';
+import {
+  isTopmostDialog,
+  shouldHandleEscapeKey,
+  shouldTriggerDialogEnter,
+} from '../shared/keyboardNav';
 import type { SelectedCopyItem } from '../shared/quotationHistoryHelpers';
 import {
   calculateQuotationLine,
@@ -54,19 +58,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
     setDeliveryDate(getTodayIsoDate());
   }, [open, record, mode]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isImeComposingEvent(e)) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const items = record?.items || [];
 
   const selectedEntries = useMemo<SelectedCopyItem[]>(() => {
@@ -81,6 +73,27 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
     });
     return out;
   }, [items, selectedMap, qtyMap]);
+
+  useEffect(() => {
+    if (!open || !record) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (dialogRef.current && !isTopmostDialog(dialogRef.current)) return;
+      if (shouldHandleEscapeKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      } else if (shouldTriggerDialogEnter(e) && selectedEntries.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        onConfirm(record, selectedEntries, {
+          poNumber: poNumber.trim(),
+          date: deliveryDate || getTodayIsoDate(),
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, record, onClose, onConfirm, selectedEntries, poNumber, deliveryDate]);
 
   const estimatedTotal = useMemo(() => {
     return selectedEntries.reduce((sum, entry) => {
@@ -112,6 +125,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
 
   return createPortal(
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
       role="dialog"
       aria-modal="true"

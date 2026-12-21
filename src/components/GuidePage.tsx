@@ -494,6 +494,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                             'บจก. ตัวอย่างฮาร์ดแวร์ จำกัด',
                             'Sample Hardware Co., Ltd.'
                           )}
+                          customerBranch={t('สำนักงานใหญ่', 'Head Office')}
                           customerAddress={t(
                             '123 ถ.พระราม 3 กรุงเทพฯ 10120',
                             '123 Rama 3 Rd., Bangkok 10120'

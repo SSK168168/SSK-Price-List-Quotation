@@ -174,6 +174,7 @@ export interface FlattenedBackorderRow {
   poNumber: string;
   customerId: string;
   customerName: string;
+  customerBranch?: string;
   customerAddress: string;
   customerShipping: string;
   note: string;
@@ -203,6 +204,7 @@ export function flattenAndSortBackorderRows(
         poNumber: record.poNumber || '',
         customerId: record.customerId || '',
         customerName: record.customerName || '-',
+        customerBranch: record.customerBranch || '',
         customerAddress: record.customerAddress || '',
         customerShipping: record.customerShipping || '',
         note: record.note || '',
@@ -245,6 +247,7 @@ export function flattenAndSortBackorderRows(
         poNumber: record.poNumber || '',
         customerId: record.customerId || '',
         customerName: record.customerName || '-',
+        customerBranch: record.customerBranch || '',
         customerAddress: record.customerAddress || '',
         customerShipping: record.customerShipping || '',
         note: record.note || '',
@@ -279,6 +282,7 @@ export interface BackorderStoreGroup {
   storeKey: string;
   customerId: string;
   customerName: string;
+  customerBranch?: string;
   customerAddress: string;
   customerShipping: string;
   closestDate: string;
@@ -312,6 +316,7 @@ export function groupBackordersByCustomer(
       storeKey: string;
       customerId: string;
       customerName: string;
+      customerBranch: string;
       customerAddress: string;
       customerShipping: string;
       latestShippingUpdatedAt: number;
@@ -329,6 +334,7 @@ export function groupBackordersByCustomer(
         storeKey: key,
         customerId: row.customerId,
         customerName: row.customerName,
+        customerBranch: row.customerBranch || '',
         customerAddress: row.customerAddress,
         customerShipping: row.customerShipping,
         latestShippingUpdatedAt: updatedMs,
@@ -340,6 +346,9 @@ export function groupBackordersByCustomer(
       if (!group.customerId && row.customerId) group.customerId = row.customerId;
       if ((!group.customerName || group.customerName === '-') && row.customerName) {
         group.customerName = row.customerName;
+      }
+      if (!group.customerBranch && row.customerBranch) {
+        group.customerBranch = row.customerBranch;
       }
       if (!group.customerAddress && row.customerAddress) {
         group.customerAddress = row.customerAddress;
@@ -367,6 +376,7 @@ export function groupBackordersByCustomer(
       storeKey: g.storeKey,
       customerId: g.customerId,
       customerName: g.customerName,
+      customerBranch: g.customerBranch,
       customerAddress: g.customerAddress,
       customerShipping: g.customerShipping,
       closestDate: g.rows[0]?.date || recs[0]?.date || '',

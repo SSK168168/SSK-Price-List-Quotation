@@ -32,7 +32,8 @@ var QUOTATION_HEADERS = [
   'เงื่อนไขชำระ',
   'หมายเหตุเอกสาร',
   'ผู้ดูแล',
-  'เบอร์โทรผู้ดูแล'
+  'เบอร์โทรผู้ดูแล',
+  'สาขา'
 ];
 
 var CUSTOMER_HEADERS = [
@@ -42,7 +43,8 @@ var CUSTOMER_HEADERS = [
   'เลขผู้เสียภาษี',
   'เบอร์โทร',
   'การขนส่ง',
-  'เงื่อนไขชำระ'
+  'เงื่อนไขชำระ',
+  'สาขา'
 ];
 
 var USER_HEADERS = ['Username', 'Password', 'Role', 'Name', 'Status', 'เบอร์โทร'];
@@ -60,7 +62,8 @@ var BACKORDER_HEADERS = [
   'หมายเหตุ',
   'สถานะ',
   'ผู้บันทึก',
-  'อัปเดตล่าสุด'
+  'อัปเดตล่าสุด',
+  'สาขา'
 ];
 
 var CATEGORY_RULES_HEADERS = [
@@ -1594,10 +1597,11 @@ var CUSTOMER_ALIASES_ = {
     'credit',
     'terms',
     'term'
-  ]
+  ],
+  branch: ['สาขา', 'ชื่อสาขา', 'สาขาลูกค้า', 'branch', 'customerbranch', 'branchname']
 };
 
-var CUSTOMER_ORDER_ = ['code', 'name', 'address', 'taxId', 'phone', 'shipping', 'paymentTerm'];
+var CUSTOMER_ORDER_ = ['code', 'name', 'address', 'taxId', 'phone', 'shipping', 'paymentTerm', 'branch'];
 
 var QUOTATION_ALIASES_ = {
   quoteNumber: ['เลขที่ใบเสนอราคา', 'เลขที่เอกสาร', 'เลขที่', 'quotenumber', 'quotationno', 'quoteno'],
@@ -1637,13 +1641,14 @@ var QUOTATION_ALIASES_ = {
   ],
   note: ['หมายเหตุเอกสาร', 'หมายเหตุใบเสนอราคา', 'หมายเหตุ', 'note', 'remarks'],
   salesContact: ['ผู้ดูแล', 'ผู้ติดต่อ', 'ชื่อผู้ติดต่อ', 'พนักงานขาย', 'ผู้เสนอราคา', 'salescontact', 'contactperson', 'salesperson'],
-  salesPhone: ['เบอร์โทรผู้ดูแล', 'เบอร์ผู้ดูแล', 'เบอร์โทรผู้ติดต่อ', 'เบอร์ผู้ติดต่อ', 'salesphone', 'sales_phone', 'caretakerphone']
+  salesPhone: ['เบอร์โทรผู้ดูแล', 'เบอร์ผู้ดูแล', 'เบอร์โทรผู้ติดต่อ', 'เบอร์ผู้ติดต่อ', 'salesphone', 'sales_phone', 'caretakerphone'],
+  customerBranch: ['สาขา', 'ชื่อสาขา', 'สาขาลูกค้า', 'branch', 'customerbranch', 'branchname']
 };
 
 var QUOTATION_ORDER_ = [
   'quoteNumber', 'date', 'customerId', 'customerName', 'customerAddress',
   'customerContact', 'customerShipping', 'grandTotal', 'items',
-  'customerTaxId', 'includeVat', 'validDays', 'paymentTerm', 'note', 'salesContact', 'salesPhone'
+  'customerTaxId', 'includeVat', 'validDays', 'paymentTerm', 'note', 'salesContact', 'salesPhone', 'customerBranch'
 ];
 
 var USER_ALIASES_ = {
@@ -1670,12 +1675,13 @@ var BACKORDER_ALIASES_ = {
   note: ['note', 'หมายเหตุ'],
   status: ['status', 'สถานะ'],
   updatedBy: ['updatedby', 'ผู้บันทึก'],
-  updatedAt: ['updatedat', 'อัปเดตล่าสุด']
+  updatedAt: ['updatedat', 'อัปเดตล่าสุด'],
+  customerBranch: ['สาขา', 'ชื่อสาขา', 'สาขาลูกค้า', 'branch', 'customerbranch', 'branchname']
 };
 
 var BACKORDER_ORDER_ = [
   'id', 'date', 'poNumber', 'customerId', 'customerName', 'customerAddress',
-  'customerShipping', 'grandTotal', 'items', 'note', 'status', 'updatedBy', 'updatedAt'
+  'customerShipping', 'grandTotal', 'items', 'note', 'status', 'updatedBy', 'updatedAt', 'customerBranch'
 ];
 
 var CATEGORY_RULE_ALIASES_ = {
@@ -1921,7 +1927,7 @@ function computeCustomersHash_(customers) {
   var parts = [String(customers.length)];
   for (var i = 0; i < customers.length; i++) {
     var c = customers[i];
-    parts.push(c.id + '|' + c.code + '|' + c.name + '|' + c.address + '|' + c.taxId + '|' + c.phone + '|' + c.shipping + '|' + c.paymentTerm);
+    parts.push(c.id + '|' + c.code + '|' + c.name + '|' + (c.branch || '') + '|' + c.address + '|' + c.taxId + '|' + c.phone + '|' + c.shipping + '|' + c.paymentTerm);
   }
   return customers.length + ':' + fnv1aHash_(parts.join('\n'));
 }
@@ -1931,7 +1937,7 @@ function computeQuotationsHash_(quotations) {
   for (var i = 0; i < quotations.length; i++) {
     var q = quotations[i];
     parts.push(
-      q.quoteNumber + '|' + q.date + '|' + q.customerId + '|' + q.customerName + '|' +
+      q.quoteNumber + '|' + q.date + '|' + q.customerId + '|' + q.customerName + '|' + (q.customerBranch || '') + '|' +
       q.customerAddress + '|' + q.customerTaxId + '|' + q.customerContact + '|' +
       q.customerShipping + '|' + q.grandTotal + '|' + (q.includeVat ? '1' : '0') + '|' +
       q.validDays + '|' + q.paymentTerm + '|' + (q.note || '') + '|' + (q.salesContact || '') + '|' + (q.salesPhone || '') + '|' + JSON.stringify(q.items || [])
@@ -1955,7 +1961,7 @@ function computeBackordersHash_(backorders) {
     var b = backorders[i];
     parts.push(
       b.id + '|' + b.date + '|' + (b.poNumber || '') + '|' + (b.customerId || '') + '|' +
-      b.customerName + '|' + (b.customerAddress || '') + '|' + (b.customerShipping || '') + '|' +
+      b.customerName + '|' + (b.customerBranch || '') + '|' + (b.customerAddress || '') + '|' + (b.customerShipping || '') + '|' +
       b.grandTotal + '|' + (b.note || '') + '|' + (b.status || '') + '|' + JSON.stringify(b.items || [])
     );
   }
@@ -2217,6 +2223,7 @@ function readCustomersWithMeta_(ss, tabName) {
       id: 'cust-row-' + (i + 1),
       code: code || 'CUST-' + String(out.length + 1).padStart(3, '0'),
       name: name || code,
+      branch: indices.branch >= 0 && r[indices.branch] !== undefined ? String(r[indices.branch]).trim() : '',
       address: indices.address >= 0 && r[indices.address] !== undefined ? String(r[indices.address]).trim() : '',
       taxId: indices.taxId >= 0 && r[indices.taxId] !== undefined ? String(r[indices.taxId]).trim() : '',
       phone: indices.phone >= 0 && r[indices.phone] !== undefined ? String(r[indices.phone]).trim() : '',
@@ -2387,12 +2394,14 @@ function readQuotationsWithMeta_(ss, tabName) {
     var rawQuotePaymentTerm = indices.paymentTerm >= 0 && r[indices.paymentTerm] !== undefined ? String(r[indices.paymentTerm]).trim() : '';
     var rawSalesContact = indices.salesContact >= 0 && r[indices.salesContact] !== undefined ? String(r[indices.salesContact]).trim() : '';
     var rawSalesPhone = indices.salesPhone >= 0 && r[indices.salesPhone] !== undefined ? String(r[indices.salesPhone]).trim() : '';
+    var rawCustomerBranch = indices.customerBranch >= 0 && r[indices.customerBranch] !== undefined ? String(r[indices.customerBranch]).trim() : '';
     var quoteRec = {
       _rowNum: i + 1,
       quoteNumber: quoteNumber,
       date: indices.date >= 0 && r[indices.date] !== undefined ? String(r[indices.date]).trim() : '',
       customerId: rawCustomerId,
       customerName: customerName,
+      customerBranch: rawCustomerBranch,
       customerAddress: indices.customerAddress >= 0 && r[indices.customerAddress] !== undefined ? String(r[indices.customerAddress]).trim() : '',
       customerContact: indices.customerContact >= 0 && r[indices.customerContact] !== undefined ? String(r[indices.customerContact]).trim() : '',
       customerShipping: indices.customerShipping >= 0 && r[indices.customerShipping] !== undefined ? String(r[indices.customerShipping]).trim() : '',
@@ -2526,6 +2535,7 @@ function readBackordersWithMeta_(ss, tabName) {
       poNumber: rawPo,
       customerId: rawCustomerId,
       customerName: rawCustomerName || rawCustomerId || '-',
+      customerBranch: getVal('customerBranch'),
       customerAddress: getVal('customerAddress'),
       customerShipping: getVal('customerShipping'),
       grandTotal: grandTotal,
@@ -3792,7 +3802,7 @@ function generateUniqueCustomerCode_(customers) {
 }
 
 function buildAlignedCustomerRow_(sheet, c, existingRowCells) {
-  var defaultCells = [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm];
+  var defaultCells = [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || ''];
   return buildAlignedRowValues_(
     sheet,
     CUSTOMER_ORDER_,
@@ -3805,7 +3815,8 @@ function buildAlignedCustomerRow_(sheet, c, existingRowCells) {
       taxId: c.taxId,
       phone: c.phone,
       shipping: c.shipping,
-      paymentTerm: c.paymentTerm
+      paymentTerm: c.paymentTerm,
+      branch: c.branch || ''
     },
     defaultCells,
     existingRowCells
@@ -3850,6 +3861,7 @@ function upsertCustomerInternal_(ss, mapping, data) {
     id: base ? base.id : 'cust-row-' + (customers.length + 2),
     code: code,
     name: name || (base ? base.name : code),
+    branch: data.branch !== undefined ? String(data.branch || '').trim() : (base ? (base.branch || '') : ''),
     address: data.address !== undefined ? String(data.address || '').trim() : (base ? base.address : ''),
     taxId: data.taxId !== undefined ? String(data.taxId || '').trim() : (base ? base.taxId : ''),
     phone: data.phone !== undefined ? String(data.phone || '').trim() : (base ? base.phone : ''),
@@ -3862,6 +3874,7 @@ function upsertCustomerInternal_(ss, mapping, data) {
     base &&
     base.code === record.code &&
     base.name === record.name &&
+    (base.branch || '') === (record.branch || '') &&
     base.address === record.address &&
     base.taxId === record.taxId &&
     base.phone === record.phone &&
@@ -3878,7 +3891,7 @@ function upsertCustomerInternal_(ss, mapping, data) {
   }
 
   var sheet = ensureSheetWithHeaders_(ss, mapping.customers, CUSTOMER_HEADERS);
-  ensureMissingHeaderColumns_(sheet, CUSTOMER_ORDER_, CUSTOMER_ALIASES_, CUSTOMER_HEADERS, ['paymentTerm']);
+  ensureMissingHeaderColumns_(sheet, CUSTOMER_ORDER_, CUSTOMER_ALIASES_, CUSTOMER_HEADERS, ['paymentTerm', 'branch']);
   if (idx !== -1) {
     var rowNum = parseInt(base.id.replace('cust-row-', ''), 10);
     if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow()) {
@@ -3893,7 +3906,7 @@ function upsertCustomerInternal_(ss, mapping, data) {
         sheet,
         [CUSTOMER_HEADERS].concat(
           customers.map(function (c) {
-            return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm];
+            return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || ''];
           })
         )
       );
@@ -4020,7 +4033,7 @@ function handleDeleteCustomer_(ss, mapping, actor, clientId, custId) {
         sheet,
         [CUSTOMER_HEADERS].concat(
           remaining.map(function (c) {
-            return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm];
+            return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || ''];
           })
         )
       );
@@ -4077,7 +4090,8 @@ function quotationToDefaultRow_(q) {
     q.paymentTerm,
     q.note || '',
     q.salesContact || '',
-    q.salesPhone || ''
+    q.salesPhone || '',
+    q.customerBranch || ''
   ];
 }
 
@@ -4103,7 +4117,8 @@ function buildAlignedQuotationRow_(sheet, q, existingRowCells) {
       paymentTerm: q.paymentTerm,
       note: q.note || '',
       salesContact: q.salesContact || '',
-      salesPhone: q.salesPhone || ''
+      salesPhone: q.salesPhone || '',
+      customerBranch: q.customerBranch || ''
     },
     quotationToDefaultRow_(q),
     existingRowCells
@@ -4150,6 +4165,7 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
     var custResult = upsertCustomerInternal_(ss, mapping, {
       code: customerCode,
       name: customerName,
+      branch: body.customerBranch,
       address: body.customerAddress,
       taxId: body.customerTaxId,
       phone: body.customerContact,
@@ -4185,6 +4201,7 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
       date: String(body.date || '').trim(),
       customerId: custResult.success ? custResult.customer.code : customerCode,
       customerName: customerName,
+      customerBranch: String(body.customerBranch || '').trim(),
       customerAddress: String(body.customerAddress || '').trim(),
       customerTaxId: String(body.customerTaxId || '').trim(),
       customerContact: String(body.customerContact || '').trim(),
@@ -4206,7 +4223,7 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
     }
 
     var sheet = ensureSheetWithHeaders_(ss, mapping.quotations, QUOTATION_HEADERS);
-    ensureMissingHeaderColumns_(sheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['paymentTerm', 'salesContact', 'salesPhone']);
+    ensureMissingHeaderColumns_(sheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['paymentTerm', 'salesContact', 'salesPhone', 'customerBranch']);
     if (existingIdx !== -1) {
       var existingRowNum = Number(quotations[existingIdx]._rowNum);
       if (!isNaN(existingRowNum) && existingRowNum >= 2 && existingRowNum <= sheet.getLastRow()) {
@@ -4391,7 +4408,8 @@ function backorderToDefaultRow_(b) {
     b.note || '',
     b.status || 'ค้างส่ง',
     b.updatedBy || '',
-    b.updatedAt || ''
+    b.updatedAt || '',
+    b.customerBranch || ''
   ];
 }
 
@@ -4414,7 +4432,8 @@ function buildAlignedBackorderRow_(sheet, b, existingRowCells) {
       note: b.note || '',
       status: b.status || 'ค้างส่ง',
       updatedBy: b.updatedBy || '',
-      updatedAt: b.updatedAt || ''
+      updatedAt: b.updatedAt || '',
+      customerBranch: b.customerBranch || ''
     },
     backorderToDefaultRow_(b),
     existingRowCells
@@ -4463,6 +4482,7 @@ function handleSaveBackorder_(ss, mapping, actor, clientId, body) {
       poNumber: String(body.poNumber || '').trim(),
       customerId: String(body.customerId || '').trim(),
       customerName: customerName,
+      customerBranch: String(body.customerBranch || '').trim(),
       customerAddress: String(body.customerAddress || '').trim(),
       customerShipping: String(body.customerShipping || '').trim(),
       grandTotal: Math.round(parseNumericAmount_(body.grandTotal, 0) * 100) / 100,
@@ -4474,6 +4494,7 @@ function handleSaveBackorder_(ss, mapping, actor, clientId, body) {
     };
 
     var sheet = ensureSheetWithHeaders_(ss, tabName, BACKORDER_HEADERS);
+    ensureMissingHeaderColumns_(sheet, BACKORDER_ORDER_, BACKORDER_ALIASES_, BACKORDER_HEADERS, ['customerBranch']);
     if (existingIdx !== -1) {
       var existingRowNum = Number(backorders[existingIdx]._rowNum);
       if (!isNaN(existingRowNum) && existingRowNum >= 2 && existingRowNum <= sheet.getLastRow()) {
@@ -4887,7 +4908,7 @@ function handleCreateSpreadsheet_(currentSs, currentMapping, actor, body) {
     cSheet,
     [CUSTOMER_HEADERS].concat(
       customers.map(function (c) {
-        return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm];
+        return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || ''];
       })
     )
   );

@@ -102,6 +102,9 @@ export function upsertFallbackBackorder(
     poNumber: String(input.poNumber || '').trim(),
     customerId: String(input.customerId || '').trim(),
     customerName: String(input.customerName || '').trim(),
+    ...(String(input.customerBranch || '').trim()
+      ? { customerBranch: String(input.customerBranch || '').trim() }
+      : {}),
     customerAddress: String(input.customerAddress || '').trim(),
     customerShipping: String(input.customerShipping || '').trim(),
     grandTotal: computeBackorderGrandTotal(items),

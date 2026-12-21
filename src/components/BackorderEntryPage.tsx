@@ -33,8 +33,10 @@ import {
 import { getCategoryLabel } from '../shared/i18n';
 import {
   isImeComposingEvent,
+  isTopmostDialog,
   moveListIndex,
   shouldAllowHorizontalCellJump,
+  shouldHandleEscapeKey,
 } from '../shared/keyboardNav';
 import {
   calculateQuotationLine,
@@ -57,6 +59,7 @@ export interface BackorderDraft {
   poNumber: string;
   customerId: string;
   customerName: string;
+  customerBranch?: string;
   customerAddress: string;
   customerShipping: string;
   note: string;
@@ -279,10 +282,16 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
     if (!allPickerOpen && !customModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isImeComposingEvent(e)) return;
-      if (document.querySelector('[aria-labelledby="dialog-title"]')) return;
+      const topDialog = document.querySelector<HTMLElement>('[aria-labelledby="dialog-title"]');
+      if (topDialog && !isTopmostDialog(null)) return;
+      if (topDialog) return;
 
-      if (e.key === 'Escape') {
+      if (shouldHandleEscapeKey(e)) {
+        // Defer to any higher z-index dialog such as LocalizedDatePicker
+        const allDialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
+        if (allDialogs.length > 1) return;
         e.preventDefault();
+        e.stopPropagation();
         if (customModalOpen) setCustomModalOpen(false);
         else if (allPickerOpen) setAllPickerOpen(false);
         return;
@@ -320,8 +329,8 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
         }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [allPickerOpen, customModalOpen, pickerMatches, pickerActiveIdx]);
 
   const hasPositiveCashRate = (cashPercent: string) =>
@@ -332,6 +341,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
     onUpdateDraft((prev) => ({
       ...prev,
       ...visibleFields,
+      customerBranch: c.branch || '',
     }));
     setCustIdSuggestionsOpen(false);
     setCustIdActiveIdx(-1);
@@ -771,6 +781,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                       >
                         <div className="font-bold text-[#16325C] dark:text-sky-400">
                           {c.code} · {c.name}
+                          {c.branch ? ` (${c.branch})` : ''}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                           {c.address || '-'} {c.shipping ? `· ${c.shipping}` : ''}
@@ -857,6 +868,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                       >
                         <div className="font-bold text-slate-900 dark:text-slate-100">
                           [{c.code}] {c.name}
+                          {c.branch ? ` (${c.branch})` : ''}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                           {c.address || '-'} {c.shipping ? `· ${c.shipping}` : ''}
@@ -883,19 +895,35 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                {t('การขนส่ง (สามารถแก้ไขได้)', 'Shipping (Editable)')}
-              </label>
-              <input
-                type="text"
-                value={draft.customerShipping}
-                onChange={(e) =>
-                  onUpdateDraft((p) => ({ ...p, customerShipping: e.target.value }))
-                }
-                placeholder={t('ระบุขนส่ง / วิธีจัดส่ง...', 'Logistics / delivery method...')}
-                className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {t('สาขา', 'Branch')}
+                </label>
+                <input
+                  type="text"
+                  value={draft.customerBranch || ''}
+                  onChange={(e) =>
+                    onUpdateDraft((p) => ({ ...p, customerBranch: e.target.value }))
+                  }
+                  placeholder={t('สำนักงานใหญ่ / ชื่อสาขา', 'Head Office / Branch Name')}
+                  className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {t('การขนส่ง (สามารถแก้ไขได้)', 'Shipping (Editable)')}
+                </label>
+                <input
+                  type="text"
+                  value={draft.customerShipping}
+                  onChange={(e) =>
+                    onUpdateDraft((p) => ({ ...p, customerShipping: e.target.value }))
+                  }
+                  placeholder={t('ระบุขนส่ง / วิธีจัดส่ง...', 'Logistics / delivery method...')}
+                  className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
+                />
+              </div>
             </div>
           </div>
 

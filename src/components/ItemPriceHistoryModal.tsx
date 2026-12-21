@@ -1,8 +1,12 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Clock, X } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { isImeComposingEvent } from '../shared/keyboardNav';
+import {
+  isTopmostDialog,
+  shouldHandleEscapeKey,
+  shouldTriggerDialogEnter,
+} from '../shared/keyboardNav';
 import type { CustomerItemPriceHistoryEntry } from '../shared/quotationHistoryHelpers';
 import { formatPrice, formatQty } from '../shared/quotationMath';
 
@@ -29,23 +33,34 @@ export const ItemPriceHistoryModal: React.FC<ItemPriceHistoryModalProps> = ({
 }) => {
   const { t } = useLanguage();
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isImeComposingEvent(e)) return;
-      if (e.key === 'Escape') {
+      if (dialogRef.current && !isTopmostDialog(dialogRef.current)) return;
+      if (shouldHandleEscapeKey(e)) {
         e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      } else if (shouldTriggerDialogEnter(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (entries.length > 0) {
+          onApplyEntry(entries[0]);
+        }
         onClose();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, onClose, entries, onApplyEntry]);
 
   if (!open) return null;
 
   return createPortal(
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
       role="dialog"
       aria-modal="true"

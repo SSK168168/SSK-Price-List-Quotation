@@ -2,7 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Pencil, Plus, Trash2, UserCog, X } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { isImeComposingEvent } from '../shared/keyboardNav';
+import {
+  isImeComposingEvent,
+  isTopmostDialog,
+  shouldHandleEscapeKey,
+} from '../shared/keyboardNav';
 import type { UserAccount, UserRole, UserStatus } from '../shared/types';
 import { SwipeableRow } from './SwipeableRow';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -37,19 +41,19 @@ export const UsersPage: React.FC<UsersPageProps> = ({
   const [phone, setPhone] = useState('');
   const [status, setStatus] = useState<UserStatus>('Active');
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
+  const formDialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!formOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isImeComposingEvent(e)) return;
-      if (document.querySelector('[aria-labelledby="dialog-title"]')) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setFormOpen(false);
-      }
+      if (!shouldHandleEscapeKey(e)) return;
+      if (!isTopmostDialog(formDialogRef.current)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setFormOpen(false);
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [formOpen]);
 
   const focusRow = (index: number) => {
@@ -361,6 +365,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
       {formOpen &&
         createPortal(
           <div
+            ref={formDialogRef}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
@@ -389,6 +394,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                     <input
                       type="text"
                       required
+                      autoFocus
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-base sm:text-sm"

@@ -19,6 +19,7 @@ export interface QuotationA4SheetProps {
   date: string;
   customerId: string;
   customerName: string;
+  customerBranch?: string;
   customerAddress: string;
   customerTaxId: string;
   customerContact: string;
@@ -41,6 +42,7 @@ export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = ({
   date,
   customerId,
   customerName,
+  customerBranch,
   customerAddress,
   customerTaxId,
   customerContact,
@@ -80,6 +82,7 @@ export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = ({
         : normalizedTerm;
   const trimmedSalesContact = String(salesContact || '').trim();
   const trimmedSalesPhone = String(salesPhone || '').trim();
+  const trimmedCustomerBranch = String(customerBranch || '').trim();
 
   const headers = isEn
     ? [
@@ -191,6 +194,9 @@ export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = ({
             </div>
             <div>
               <strong>{isEn ? 'Attn / To:' : 'เรียน / ถึง:'}</strong> {customerName || '-'}
+            </div>
+            <div>
+              <strong>{isEn ? 'Branch:' : 'สาขา:'}</strong> {trimmedCustomerBranch || '-'}
             </div>
             <div>
               <strong>{isEn ? 'Address:' : 'ที่อยู่:'}</strong> {customerAddress || '-'}

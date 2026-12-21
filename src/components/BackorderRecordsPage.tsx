@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Calendar,
@@ -23,6 +23,12 @@ import {
   groupBackordersByCustomer,
   type FlattenedBackorderRow,
 } from '../shared/backorderUtils';
+import {
+  isImeComposingEvent,
+  isTopmostDialog,
+  shouldHandleEscapeKey,
+  shouldTriggerDialogEnter,
+} from '../shared/keyboardNav';
 import { calculateQuotationLine, formatPrice } from '../shared/quotationMath';
 import type { BackorderRecord } from '../shared/types';
 
@@ -36,6 +42,7 @@ interface BackorderRecordsPageProps {
   onStartBackorderForCustomer: (customerInfo: {
     customerId: string;
     customerName: string;
+    customerBranch?: string;
     customerAddress: string;
     customerShipping: string;
   }) => void;
@@ -70,7 +77,37 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
     setDetailRecordId(null);
   };
 
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
+  const detailDialogRef = useRef<HTMLDivElement | null>(null);
+
   useBackHandler(Boolean(detailRecord), closeDetailModal);
+
+  useEffect(() => {
+    if (!detailRecord) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (detailDialogRef.current && !isTopmostDialog(detailDialogRef.current)) return;
+      if (shouldHandleEscapeKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeDetailModal();
+      } else if (shouldTriggerDialogEnter(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeDetailModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [detailRecord]);
+
+  const focusRow = (index: number) => {
+    const target = rowRefs.current[index];
+    if (target) {
+      target.focus();
+      target.scrollIntoView({ block: 'nearest' });
+    }
+  };
 
   const referenceDate = useMemo(() => new Date(), [backorders]);
 
@@ -84,6 +121,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
         rec.id.toLowerCase().includes(kw) ||
         rec.customerId.toLowerCase().includes(kw) ||
         rec.customerName.toLowerCase().includes(kw) ||
+        (rec.customerBranch || '').toLowerCase().includes(kw) ||
         rec.customerAddress.toLowerCase().includes(kw) ||
         rec.customerShipping.toLowerCase().includes(kw) ||
         rec.poNumber.toLowerCase().includes(kw) ||
@@ -112,6 +150,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
         r.recordId.toLowerCase().includes(kw) ||
         r.customerId.toLowerCase().includes(kw) ||
         r.customerName.toLowerCase().includes(kw) ||
+        (r.customerBranch || '').toLowerCase().includes(kw) ||
         r.customerAddress.toLowerCase().includes(kw) ||
         r.customerShipping.toLowerCase().includes(kw) ||
         r.poNumber.toLowerCase().includes(kw) ||
@@ -211,13 +250,27 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
       <div className="shrink-0 relative">
         <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
+          ref={searchInputRef}
           type="text"
           data-search-input="true"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            if (isImeComposingEvent(e)) return;
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              if (search) setSearch('');
+              else e.currentTarget.blur();
+            } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+              if (viewMode === 'table' && sortedRows.length > 0) {
+                e.preventDefault();
+                focusRow(0);
+              }
+            }
+          }}
           placeholder={t(
-            'ค้นหา รหัสลูกค้า, ชื่อร้าน, เลขที่ PO, การขนส่ง, รหัส/ชื่อสินค้า หรือวันที่...',
-            'Search by Customer ID, Store Name, PO No., Shipping, Product, or Date...'
+            'ค้นหา รหัสลูกค้า, ชื่อร้าน, สาขา, เลขที่ PO, การขนส่ง, รหัส/ชื่อสินค้า หรือวันที่...',
+            'Search by Customer ID, Store Name, Branch, PO No., Shipping, Product, or Date...'
           )}
           className="w-full min-h-[44px] sm:min-h-[40px] bg-white dark:bg-[#111A29] border border-slate-300 dark:border-slate-700 rounded-lg pl-10 pr-10 py-2 text-base sm:text-sm text-slate-900 dark:text-slate-100"
         />
@@ -283,13 +336,35 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {sortedRows.map((row: FlattenedBackorderRow) => {
+                  {sortedRows.map((row: FlattenedBackorderRow, rowIdx) => {
                     const imgCount = row.record.images?.length || 0;
                     return (
                     <tr
                       key={row.rowKey}
+                      ref={(el) => {
+                        rowRefs.current[rowIdx] = el;
+                      }}
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (isImeComposingEvent(e)) return;
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          if (rowIdx < sortedRows.length - 1) focusRow(rowIdx + 1);
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          if (rowIdx === 0) searchInputRef.current?.focus();
+                          else focusRow(rowIdx - 1);
+                        } else if (e.key === 'Enter') {
+                          e.preventDefault();
+                          openDetailModal(row.record);
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          searchInputRef.current?.focus();
+                        }
+                      }}
                       onClick={() => openDetailModal(row.record)}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 align-top cursor-pointer"
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 align-top cursor-pointer focus:outline-none focus-visible:bg-sky-50/70 dark:focus-visible:bg-sky-950/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#16325C] dark:focus-visible:ring-sky-400"
                     >
                       <td className="p-3 whitespace-nowrap space-y-1">
                         <div className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
@@ -318,6 +393,11 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                         <div className="font-semibold text-slate-900 dark:text-slate-100">
                           {row.customerName}
                         </div>
+                        {row.customerBranch && (
+                          <div className="text-[11px] font-medium text-[#16325C] dark:text-sky-400 mt-0.5">
+                            {t('สาขา:', 'Branch:')} {row.customerBranch}
+                          </div>
+                        )}
                         {row.customerAddress && (
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
                             {row.customerAddress}
@@ -482,6 +562,11 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                           {group.customerName}
                         </h3>
                       </div>
+                      {group.customerBranch && (
+                        <div className="mt-1 text-xs font-medium text-[#16325C] dark:text-sky-400">
+                          {t('สาขา:', 'Branch:')} {group.customerBranch}
+                        </div>
+                      )}
                       {group.customerAddress && (
                         <div className="mt-1.5 flex items-start gap-1.5 text-xs text-slate-600 dark:text-slate-400">
                           <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />
@@ -524,6 +609,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                           onStartBackorderForCustomer({
                             customerId: group.customerId,
                             customerName: group.customerName,
+                            customerBranch: group.customerBranch,
                             customerAddress: group.customerAddress,
                             customerShipping: group.customerShipping,
                           })
@@ -653,6 +739,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
       {detailRecord &&
         createPortal(
           <div
+            ref={detailDialogRef}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
@@ -701,6 +788,11 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                     <div className="font-semibold text-slate-900 dark:text-slate-100">
                       {detailRecord.customerName}
                     </div>
+                    {detailRecord.customerBranch && (
+                      <div className="text-[#16325C] dark:text-sky-400 font-medium">
+                        {t('สาขา:', 'Branch:')} {detailRecord.customerBranch}
+                      </div>
+                    )}
                     {detailRecord.customerAddress && (
                       <div className="text-slate-600 dark:text-slate-300 flex items-start gap-1.5">
                         <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />

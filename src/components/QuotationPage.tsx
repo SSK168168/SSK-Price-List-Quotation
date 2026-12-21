@@ -31,8 +31,10 @@ import {
 } from '../shared/undoHelpers';
 import {
   isImeComposingEvent,
+  isTopmostDialog,
   moveListIndex,
   shouldAllowHorizontalCellJump,
+  shouldHandleEscapeKey,
 } from '../shared/keyboardNav';
 import {
   calculateQuotationLine,
@@ -75,6 +77,7 @@ export interface QuotationDraft {
   date: string;
   customerId: string;
   customerName: string;
+  customerBranch?: string;
   customerAddress: string;
   customerTaxId: string;
   customerContact: string;
@@ -261,6 +264,10 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   const pickTimerRef = useRef<Record<string, number>>({});
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [a4PreviewOpen, setA4PreviewOpen] = useState(false);
+  const allPickerDialogRef = useRef<HTMLDivElement | null>(null);
+  const customDialogRef = useRef<HTMLDivElement | null>(null);
+  const a4PreviewDialogRef = useRef<HTMLDivElement | null>(null);
+  const customerHistoryDialogRef = useRef<HTMLDivElement | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -360,21 +367,30 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   }, [products, deferredPickerQuery, pastItemHistoryMap]);
 
   useEffect(() => {
-    if (!allPickerOpen && !customModalOpen && !a4PreviewOpen && !exportModalOpen) return;
+    if (!allPickerOpen && !customModalOpen && !a4PreviewOpen && !customerHistoryModalOpen && !exportModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isImeComposingEvent(e)) return;
-      if (document.querySelector('[aria-labelledby="dialog-title"]')) return;
+      const topTarget = customModalOpen
+        ? customDialogRef.current
+        : allPickerOpen
+          ? allPickerDialogRef.current
+          : customerHistoryModalOpen
+            ? customerHistoryDialogRef.current
+            : a4PreviewDialogRef.current;
+      if (topTarget && !isTopmostDialog(topTarget)) return;
 
-      if (e.key === 'Escape') {
+      if (shouldHandleEscapeKey(e)) {
         if (exportModalOpen) return;
         e.preventDefault();
+        e.stopPropagation();
         if (customModalOpen) setCustomModalOpen(false);
         else if (allPickerOpen) setAllPickerOpen(false);
+        else if (customerHistoryModalOpen) setCustomerHistoryModalOpen(false);
         else if (a4PreviewOpen) setA4PreviewOpen(false);
         return;
       }
 
-      if (allPickerOpen && !customModalOpen && !a4PreviewOpen && !exportModalOpen) {
+      if (allPickerOpen && !customModalOpen && !a4PreviewOpen && !customerHistoryModalOpen && !exportModalOpen) {
         if (e.key === 'ArrowDown') {
           if (pickerMatches.length === 0) return;
           e.preventDefault();
@@ -406,9 +422,9 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
         }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [allPickerOpen, customModalOpen, a4PreviewOpen, exportModalOpen, pickerMatches, pickerActiveIdx]);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [allPickerOpen, customModalOpen, a4PreviewOpen, customerHistoryModalOpen, exportModalOpen, pickerMatches, pickerActiveIdx]);
 
   const hasPositiveCashRate = (cashPercent: string) =>
     (parseFloat(normalizeCashPercentColumn(cashPercent).replace('%', '')) || 0) > 0;
@@ -424,6 +440,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       ...prev,
       customerId: c.code,
       customerName: c.name,
+      customerBranch: c.branch || '',
       customerAddress: c.address,
       customerTaxId: c.taxId || '',
       customerContact: c.phone,
@@ -947,6 +964,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                     >
                       <div className="font-bold text-[#16325C] dark:text-sky-400">
                         {c.code} · {c.name}
+                        {c.branch ? ` (${c.branch})` : ''}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                         {c.address}
@@ -1054,6 +1072,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                     >
                       <div className="font-bold text-slate-900 dark:text-slate-100">
                         [{c.code}] {c.name}
+                        {c.branch ? ` (${c.branch})` : ''}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                         {c.phone} · {c.shipping}
@@ -1112,32 +1131,49 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             </div>
           </div>
 
-          <div>
-            <label
-              className={`block text-xs font-semibold mb-1 ${
-                draft.includeVat
-                  ? 'text-amber-700 dark:text-amber-400'
-                  : 'text-slate-700 dark:text-slate-300'
-              }`}
-            >
-              {draft.includeVat
-                ? t('เลขผู้เสียภาษี (สำหรับออกใบกำกับภาษี)', 'Tax ID (Tax Invoice)')
-                : t('เลขผู้เสียภาษี', 'Tax ID')}
-            </label>
-            <input
-              type="text"
-              value={draft.customerTaxId}
-              onChange={(e) =>
-                onUpdateDraft((p) => ({ ...p, customerTaxId: e.target.value }))
-              }
-              maxLength={20}
-              placeholder={t('เลขประจำตัวผู้เสียภาษี 13 หลัก...', '13-digit Tax ID...')}
-              className={`w-full min-h-[42px] rounded-lg px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100 ${
-                draft.includeVat
-                  ? 'bg-amber-50/70 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700'
-                  : 'bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700'
-              }`}
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                {t('สาขา', 'Branch')}
+              </label>
+              <input
+                type="text"
+                value={draft.customerBranch || ''}
+                onChange={(e) =>
+                  onUpdateDraft((p) => ({ ...p, customerBranch: e.target.value }))
+                }
+                placeholder={t('สำนักงานใหญ่ / ชื่อสาขา', 'Head Office / Branch Name')}
+                className="w-full min-h-[42px] bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label
+                className={`block text-xs font-semibold mb-1 ${
+                  draft.includeVat
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : 'text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                {draft.includeVat
+                  ? t('เลขผู้เสียภาษี (สำหรับออกใบกำกับภาษี)', 'Tax ID (Tax Invoice)')
+                  : t('เลขผู้เสียภาษี', 'Tax ID')}
+              </label>
+              <input
+                type="text"
+                value={draft.customerTaxId}
+                onChange={(e) =>
+                  onUpdateDraft((p) => ({ ...p, customerTaxId: e.target.value }))
+                }
+                maxLength={20}
+                placeholder={t('เลขประจำตัวผู้เสียภาษี 13 หลัก...', '13-digit Tax ID...')}
+                className={`w-full min-h-[42px] rounded-lg px-3 py-1.5 text-base sm:text-sm text-slate-900 dark:text-slate-100 ${
+                  draft.includeVat
+                    ? 'bg-amber-50/70 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700'
+                    : 'bg-slate-50 dark:bg-[#0B111B] border border-slate-300 dark:border-slate-700'
+                }`}
+              />
+            </div>
           </div>
         </div>
 
@@ -2137,6 +2173,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             date={draft.date}
             customerId={draft.customerId}
             customerName={draft.customerName}
+            customerBranch={draft.customerBranch}
             customerAddress={draft.customerAddress}
             customerTaxId={draft.customerTaxId}
             customerContact={draft.customerContact}
@@ -2157,6 +2194,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       {allPickerOpen &&
         createPortal(
           <div
+            ref={allPickerDialogRef}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
@@ -2289,6 +2327,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       {customModalOpen &&
         createPortal(
           <div
+            ref={customDialogRef}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
@@ -2316,6 +2355,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                     </label>
                     <input
                       type="text"
+                      autoFocus
                       value={cCode}
                       onChange={(e) => setCCode(e.target.value)}
                       placeholder={t('เช่น 01-01-9999 (เว้นว่างได้)', 'e.g. 01-01-9999 (optional)')}
@@ -2458,6 +2498,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       {a4PreviewOpen &&
         createPortal(
           <div
+            ref={a4PreviewDialogRef}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
@@ -2488,6 +2529,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                     date={draft.date}
                     customerId={draft.customerId}
                     customerName={draft.customerName}
+                    customerBranch={draft.customerBranch}
                     customerAddress={draft.customerAddress}
                     customerTaxId={draft.customerTaxId}
                     customerContact={draft.customerContact}
@@ -2530,6 +2572,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
         customerHistoryModalOpen &&
         createPortal(
           <div
+            ref={customerHistoryDialogRef}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
             role="dialog"
             aria-modal="true"

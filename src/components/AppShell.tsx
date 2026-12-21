@@ -30,6 +30,8 @@ import { resolvePublicAssetUrl } from '../shared/gasRemoteHelpers';
 import { buildSyncStatusDisplay } from '../shared/syncDisplay';
 import {
   focusActiveSearchInput,
+  isTopmostDialog,
+  shouldHandleEscapeKey,
   shouldHandleGlobalSearchShortcut,
 } from '../shared/keyboardNav';
 import type { PageId, SheetsSyncConfig, UserAccount } from '../shared/types';
@@ -105,6 +107,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [syncInfoOpen, setSyncInfoOpen] = useState(false);
   const sidebarRef = useRef<HTMLElement | null>(null);
+  const syncDialogRef = useRef<HTMLDivElement | null>(null);
+  const mobileMoreDialogRef = useRef<HTMLDivElement | null>(null);
 
   useBackHandler(mobileMoreOpen, () => setMobileMoreOpen(false));
   useBackHandler(syncInfoOpen, () => setSyncInfoOpen(false));
@@ -112,14 +116,19 @@ export const AppShell: React.FC<AppShellProps> = ({
   useEffect(() => {
     if (!syncInfoOpen && !mobileMoreOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (!shouldHandleEscapeKey(e)) return;
+      if (mobileMoreOpen && isTopmostDialog(mobileMoreDialogRef.current)) {
         e.preventDefault();
-        if (mobileMoreOpen) setMobileMoreOpen(false);
-        else if (syncInfoOpen) setSyncInfoOpen(false);
+        e.stopPropagation();
+        setMobileMoreOpen(false);
+      } else if (syncInfoOpen && isTopmostDialog(syncDialogRef.current)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setSyncInfoOpen(false);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [syncInfoOpen, mobileMoreOpen]);
 
   useEffect(() => {
@@ -487,6 +496,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {syncInfoOpen &&
           createPortal(
             <div
+              ref={syncDialogRef}
               className="fixed inset-0 z-50 flex items-center sm:items-start justify-center sm:justify-end bg-slate-950/50 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-16 sm:pr-6 print:hidden"
               role="dialog"
               aria-modal="true"
@@ -739,6 +749,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {mobileMoreOpen &&
         createPortal(
           <div
+            ref={mobileMoreDialogRef}
             className="md:hidden fixed inset-0 z-50 flex items-end bg-slate-950/60 backdrop-blur-xs"
             role="dialog"
             aria-modal="true"

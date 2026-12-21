@@ -23,6 +23,7 @@ import {
   type ShowDirectoryPickerFn,
   type ShowSaveFilePickerFn,
 } from '../shared/exportImage';
+import { isTopmostDialog, shouldHandleEscapeKey } from '../shared/keyboardNav';
 
 interface SaveImageModalProps {
   open: boolean;
@@ -167,16 +168,20 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
     }
   }, [open, defaultFilename]);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !exporting) {
+      if (dialogRef.current && !isTopmostDialog(dialogRef.current)) return;
+      if (shouldHandleEscapeKey(e) && !exporting) {
         e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, exporting, onClose]);
 
   const renderElementAssets = useCallback(
@@ -474,6 +479,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
 
   return createPortal(
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
       role="dialog"
       aria-modal="true"

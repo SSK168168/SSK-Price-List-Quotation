@@ -5,6 +5,9 @@ import {
   isImeComposingEvent,
   moveListIndex,
   shouldAllowHorizontalCellJump,
+  shouldHandleEnterKey,
+  shouldHandleEscapeKey,
+  shouldTriggerDialogEnter,
 } from './keyboardNav.ts';
 
 test('clampIndex clamps out-of-range indices and returns -1 on empty lists', () => {
@@ -132,6 +135,81 @@ test('shouldHandleGlobalSearchShortcut matches plain f/F outside text inputs onl
     assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', target: textarea }), false);
     assert.equal(shouldHandleGlobalSearchShortcut({ key: 'f', target: select }), false);
     assert.equal(shouldHandleGlobalSearchShortcut({ key: 'k', target: body }), false);
+  } finally {
+    Object.assign(globalThis, {
+      HTMLElement: prevHtmlElement,
+      HTMLInputElement: prevHtmlInput,
+      HTMLTextAreaElement: prevHtmlTextArea,
+      HTMLSelectElement: prevHtmlSelect,
+    });
+  }
+});
+
+test('shouldHandleEscapeKey, shouldHandleEnterKey, and shouldTriggerDialogEnter guard IME, modifiers, and inputs', () => {
+  const prevHtmlElement = globalThis.HTMLElement;
+  const prevHtmlInput = globalThis.HTMLInputElement;
+  const prevHtmlTextArea = globalThis.HTMLTextAreaElement;
+  const prevHtmlSelect = globalThis.HTMLSelectElement;
+
+  class MockHTMLElement extends EventTarget {
+    tagName = 'DIV';
+    isContentEditable = false;
+    constructor(tagName = 'DIV') {
+      super();
+      this.tagName = tagName;
+    }
+  }
+  class MockHTMLInputElement extends MockHTMLElement {
+    type = 'text';
+    constructor(type = 'text') {
+      super('INPUT');
+      this.type = type;
+    }
+  }
+  class MockHTMLTextAreaElement extends MockHTMLElement {
+    constructor() {
+      super('TEXTAREA');
+    }
+  }
+  class MockHTMLSelectElement extends MockHTMLElement {
+    constructor() {
+      super('SELECT');
+    }
+  }
+
+  Object.assign(globalThis, {
+    HTMLElement: MockHTMLElement,
+    HTMLInputElement: MockHTMLInputElement,
+    HTMLTextAreaElement: MockHTMLTextAreaElement,
+    HTMLSelectElement: MockHTMLSelectElement,
+  });
+
+  try {
+    assert.equal(shouldHandleEscapeKey({ key: 'Escape' }), true);
+    assert.equal(shouldHandleEscapeKey({ key: 'Escape', isComposing: true }), false);
+    assert.equal(shouldHandleEscapeKey({ key: 'Escape', keyCode: 229 }), false);
+    assert.equal(shouldHandleEscapeKey({ key: 'Escape', ctrlKey: true }), false);
+    assert.equal(shouldHandleEscapeKey({ key: 'Enter' }), false);
+
+    const div = new MockHTMLElement('DIV');
+    const btn = new MockHTMLElement('BUTTON');
+    const input = new MockHTMLInputElement('text');
+    const checkbox = new MockHTMLInputElement('checkbox');
+    const textarea = new MockHTMLTextAreaElement();
+
+    assert.equal(shouldHandleEnterKey({ key: 'Enter', target: div }), true);
+    assert.equal(shouldHandleEnterKey({ key: 'Enter', isComposing: true, target: div }), false);
+    assert.equal(shouldHandleEnterKey({ key: 'Enter', shiftKey: true, target: div }), false);
+    assert.equal(shouldHandleEnterKey({ key: 'Enter', ctrlKey: true, target: div }), false);
+    assert.equal(shouldHandleEnterKey({ key: 'Enter', target: textarea }), false);
+    assert.equal(shouldHandleEnterKey({ key: 'Enter', target: btn }), false);
+    assert.equal(shouldHandleEnterKey({ key: 'Enter', target: btn }, { allowButton: true }), true);
+
+    assert.equal(shouldTriggerDialogEnter({ key: 'Enter', target: div }), true);
+    assert.equal(shouldTriggerDialogEnter({ key: 'Enter', target: input }), false);
+    assert.equal(shouldTriggerDialogEnter({ key: 'Enter', target: checkbox }), false);
+    assert.equal(shouldTriggerDialogEnter({ key: 'Enter', target: textarea }), false);
+    assert.equal(shouldTriggerDialogEnter({ key: 'Enter', target: btn }), false);
   } finally {
     Object.assign(globalThis, {
       HTMLElement: prevHtmlElement,
