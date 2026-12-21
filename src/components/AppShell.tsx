@@ -388,8 +388,8 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden print:block print:h-auto print:overflow-visible">
-        {/* Top Bar (Translucent macOS Toolbar) */}
-        <header className="shrink-0 relative z-30 h-[52px] md:h-14 macos-toolbar border-b border-[var(--macos-hairline)] px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 print:hidden">
+        {/* Top Bar (Translucent macOS Toolbar with iOS Dynamic Island safe area support) */}
+        <header className="shrink-0 relative z-30 pt-[env(safe-area-inset-top)] min-h-[calc(52px+env(safe-area-inset-top))] md:min-h-14 md:h-14 md:pt-0 macos-toolbar border-b border-[var(--macos-hairline)] px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 print:hidden">
           {(syncing || sheetsSyncing) && (
             <div
               aria-hidden="true"

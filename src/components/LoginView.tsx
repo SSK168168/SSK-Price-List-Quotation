@@ -70,7 +70,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   return (
-    <div className="h-dvh overflow-y-auto scroll-touch flex flex-col justify-between bg-[#F5F5F7] dark:bg-[#161618] text-[#1D1D1F] dark:text-[#F5F5F7] p-4 sm:p-6 transition-colors">
+    <div className="h-dvh overflow-y-auto scroll-touch flex flex-col justify-between bg-[#F5F5F7] dark:bg-[#161618] text-[#1D1D1F] dark:text-[#F5F5F7] pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] px-4 sm:p-6 transition-colors">
       <div className="flex items-center justify-end gap-2">
         <PWAInstallButton variant="compact" />
         <LanguageToggle />
