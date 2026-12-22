@@ -109,7 +109,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       />
 
       {/* Floating macOS 27 Liquid Glass Menu Bar */}
-      <header className="relative z-10 shrink-0 macos-toolbar border-b md:border md:border-[var(--macos-hairline)] md:mx-4 md:mt-3 md:rounded-[18px] pt-[env(safe-area-inset-top)] md:pt-0 px-3 sm:px-5">
+      <header className="relative z-10 shrink-0 macos-toolbar border-b-0 md:border md:border-[var(--macos-hairline)] md:mx-4 md:mt-3 md:rounded-[18px] pt-[env(safe-area-inset-top)] md:pt-0 px-3 sm:px-5">
         <div className="h-12 flex items-center justify-between gap-2 sm:gap-4 max-w-[1440px] mx-auto">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-6 h-6 rounded-md bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 overflow-hidden shrink-0 shadow-xs">

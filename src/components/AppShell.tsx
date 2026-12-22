@@ -323,7 +323,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         onFocusCapture={handleSidebarFocusCapture}
         onBlurCapture={handleSidebarBlurCapture}
         onKeyDown={handleSidebarKeyDown}
-        className={`hidden md:flex flex-col justify-between w-20 shrink-0 macos-sidebar macos-sidebar-rail text-[#1D1D1F] dark:text-[#F5F5F7] border-r md:border md:border-[var(--macos-hairline)] h-full md:h-auto md:my-2.5 md:ml-2.5 md:rounded-[22px] overflow-hidden lg:fixed lg:inset-y-2.5 lg:left-2.5 lg:m-0 lg:z-40 print:hidden ${
+        className={`hidden md:flex flex-col justify-between w-20 shrink-0 macos-sidebar macos-sidebar-rail text-[#1D1D1F] dark:text-[#F5F5F7] md:border md:border-[var(--macos-hairline)] h-full md:h-auto md:my-2.5 md:ml-2.5 md:rounded-[22px] overflow-hidden lg:fixed lg:inset-y-2.5 lg:left-2.5 lg:m-0 lg:z-40 print:hidden ${
           isSidebarExpanded
             ? 'lg:w-[252px] macos-sidebar-expanded'
             : 'lg:w-[68px]'
@@ -494,7 +494,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Main Column */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden print:block print:h-auto print:overflow-visible">
         {/* Top Bar (Floating macOS 27 Liquid Glass Toolbar with iOS Dynamic Island safe area support) */}
-        <header className="shrink-0 relative z-30 pt-[env(safe-area-inset-top)] min-h-[calc(52px+env(safe-area-inset-top))] md:min-h-[56px] md:h-[56px] md:pt-0 macos-toolbar border-b md:border md:border-[var(--macos-hairline)] md:mx-3 lg:mx-4 md:mt-2.5 md:rounded-[18px] px-3 sm:px-5 lg:px-5 flex items-center justify-between gap-2 sm:gap-3 print:hidden overflow-hidden">
+        <header className="shrink-0 relative z-30 pt-[env(safe-area-inset-top)] min-h-[calc(52px+env(safe-area-inset-top))] md:min-h-[56px] md:h-[56px] md:pt-0 macos-toolbar border-b-0 md:border md:border-[var(--macos-hairline)] md:mx-3 lg:mx-4 md:mt-2.5 md:rounded-[18px] px-3 sm:px-5 lg:px-5 flex items-center justify-between gap-2 sm:gap-3 print:hidden overflow-hidden">
           {(syncing || sheetsSyncing) && (
             <div
               aria-hidden="true"
