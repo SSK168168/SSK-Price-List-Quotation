@@ -198,7 +198,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
         <button
           type="button"
           onClick={openAdd}
-          className="shrink-0 min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] transition-colors whitespace-nowrap"
+          className="shrink-0 min-h-[38px] sm:min-h-[40px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-semibold macos-nav-active hover:brightness-105 text-white transition-all whitespace-nowrap cursor-pointer"
         >
           <Plus className="w-4 h-4 shrink-0" />
           <span>{t('เพิ่มลูกค้า', 'Add Customer')}</span>
@@ -238,7 +238,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
             'ค้นหารหัสลูกค้า, ชื่อร้าน, สาขา, เบอร์โทร หรือเลขผู้เสียภาษี...',
             'Search by customer code, company name, branch, phone, or tax ID...'
           )}
-          className="w-full min-h-[40px] sm:min-h-[42px] bg-[var(--macos-surface)] border border-[var(--macos-hairline)] rounded-full pl-10 pr-10 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF] transition-colors"
+          className="w-full min-h-[40px] sm:min-h-[42px] macos-glass-btn rounded-full pl-10 pr-10 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF] transition-all"
         />
         {searchQuery && (
           <button
@@ -273,7 +273,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
             >
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] text-center">
+                  <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#E5E5EA] text-center">
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('รหัสลูกค้า', 'Customer Code')}</th>
                     <th className="px-2.5 py-3 text-center">{t('ชื่อลูกค้า', 'Customer Name')}</th>
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('สาขา', 'Branch')}</th>

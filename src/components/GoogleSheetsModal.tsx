@@ -837,11 +837,11 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)] flex justify-end">
+        <div className="shrink-0 px-4 sm:px-5 py-3 bg-white/45 dark:bg-white/[0.03] backdrop-blur-xl border-t border-[var(--macos-hairline)] flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="w-full sm:w-auto min-h-[40px] px-5 py-2 rounded-full text-xs font-semibold bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors"
+            className="w-full sm:w-auto min-h-[40px] px-5 py-2 rounded-full text-xs font-semibold macos-glass-btn text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
           >
             {t('ปิดหน้าต่าง', 'Close')}
           </button>

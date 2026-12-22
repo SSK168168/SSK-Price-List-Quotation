@@ -101,15 +101,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   return (
-    <div className="relative h-dvh w-screen overflow-hidden flex flex-col bg-[#E6ECF5] dark:bg-[#0D0E12] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors">
-      {/* macOS Sequoia Liquid Glass Atmospheric Backdrop */}
+    <div className="relative h-dvh w-screen overflow-hidden flex flex-col macos-canvas text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors">
+      {/* macOS 27 Liquid Glass Optical Atmosphere */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_85%_75%_at_15%_15%,rgba(0,122,255,0.18),transparent_55%),radial-gradient(ellipse_80%_70%_at_85%_85%,rgba(90,200,250,0.14),transparent_55%),radial-gradient(circle_at_50%_50%,rgba(255,255,255,0.65),transparent_75%)] dark:bg-[radial-gradient(ellipse_85%_75%_at_15%_15%,rgba(10,132,255,0.22),transparent_55%),radial-gradient(ellipse_80%_70%_at_85%_85%,rgba(94,92,230,0.16),transparent_55%),radial-gradient(circle_at_50%_50%,rgba(30,30,40,0.65),transparent_80%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_65%_at_18%_18%,rgba(0,122,255,0.20),transparent_55%),radial-gradient(ellipse_65%_60%_at_84%_80%,rgba(88,86,214,0.13),transparent_56%),radial-gradient(ellipse_55%_45%_at_75%_15%,rgba(90,200,250,0.14),transparent_52%)] dark:bg-[radial-gradient(ellipse_75%_65%_at_18%_18%,rgba(10,132,255,0.24),transparent_55%),radial-gradient(ellipse_65%_60%_at_84%_80%,rgba(94,92,230,0.18),transparent_56%),radial-gradient(ellipse_50%_45%_at_80%_15%,rgba(48,209,88,0.08),transparent_52%)]"
       />
 
-      {/* Translucent macOS Menu Bar */}
-      <header className="relative z-10 shrink-0 macos-toolbar border-b border-[var(--macos-hairline)] pt-[env(safe-area-inset-top)] px-3 sm:px-5">
+      {/* Floating macOS 27 Liquid Glass Menu Bar */}
+      <header className="relative z-10 shrink-0 macos-toolbar border-b md:border md:border-[var(--macos-hairline)] md:mx-4 md:mt-3 md:rounded-[18px] pt-[env(safe-area-inset-top)] md:pt-0 px-3 sm:px-5">
         <div className="h-12 flex items-center justify-between gap-2 sm:gap-4 max-w-[1440px] mx-auto">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-6 h-6 rounded-md bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 overflow-hidden shrink-0 shadow-xs">
@@ -161,7 +161,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       {/* Main Centered macOS Sign-In Window */}
       <main className="relative z-10 flex-1 min-h-0 overflow-y-auto scroll-touch flex flex-col justify-between px-4 py-6 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-[412px] mx-auto my-auto">
-          <div className="macos-sheet rounded-[20px] overflow-hidden shadow-[0_24px_64px_rgba(0,0,0,0.18),0_8px_24px_rgba(0,0,0,0.08)] border border-[var(--macos-hairline)] backdrop-blur-2xl">
+          <div className="macos-sheet rounded-[26px] overflow-hidden backdrop-blur-3xl">
             {/* macOS Window Titlebar with Interactive Traffic Lights */}
             <div className="h-10 px-4 border-b border-[var(--macos-hairline)] bg-black/[0.03] dark:bg-white/[0.03] flex items-center justify-between select-none group">
               <div className="flex items-center gap-2">
@@ -329,7 +329,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full min-h-[44px] bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] active:scale-[0.99] disabled:opacity-60 text-white font-semibold py-2.5 px-4 rounded-[12px] transition-all flex items-center justify-center gap-2 text-sm shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_3px_10px_rgba(0,122,255,0.32)] cursor-pointer"
+                  className="w-full min-h-[44px] macos-nav-active hover:brightness-105 active:scale-[0.99] disabled:opacity-60 text-white font-semibold py-2.5 px-4 rounded-[14px] transition-all flex items-center justify-center gap-2 text-sm cursor-pointer"
                 >
                   {loading && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>

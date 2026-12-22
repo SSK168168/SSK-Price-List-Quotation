@@ -235,7 +235,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           {/* 2-Format View Switcher: Table vs Store Cards */}
           <div
-            className="inline-flex rounded-full border border-[var(--macos-hairline)] bg-[var(--macos-surface)] p-0.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+            className="inline-flex rounded-full border border-[var(--macos-hairline-subtle)] bg-black/[0.055] dark:bg-white/[0.08] backdrop-blur-xl p-[3px]"
             role="group"
             aria-label={t('เลือกรูปแบบการแสดงผล', 'Select display mode')}
           >
@@ -246,10 +246,10 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                 setCurrentPage(1);
               }}
               aria-pressed={viewMode === 'table'}
-              className={`min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              className={`min-h-[32px] inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 viewMode === 'table'
-                  ? 'bg-[#007AFF] dark:bg-[#0A84FF] text-white shadow-xs'
-                  : 'text-[#48484A] dark:text-[#D1D1D6] hover:bg-[#F2F2F7] dark:hover:bg-[#323236]'
+                  ? 'macos-nav-active'
+                  : 'text-[#48484A] dark:text-[#D1D1D6] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
               }`}
             >
               <Table2 className="w-3.5 h-3.5" />
@@ -262,10 +262,10 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                 setCurrentPage(1);
               }}
               aria-pressed={viewMode === 'cards'}
-              className={`min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              className={`min-h-[32px] inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 viewMode === 'cards'
-                  ? 'bg-[#007AFF] dark:bg-[#0A84FF] text-white shadow-xs'
-                  : 'text-[#48484A] dark:text-[#D1D1D6] hover:bg-[#F2F2F7] dark:hover:bg-[#323236]'
+                  ? 'macos-nav-active'
+                  : 'text-[#48484A] dark:text-[#D1D1D6] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -362,7 +362,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
             >
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] text-center">
+                  <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] font-semibold text-[#1D1D1F] dark:text-[#E5E5EA] text-center">
                     <th className="p-3 text-center whitespace-nowrap">{t('วันที่', 'Date')}</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('เลขที่ PO', 'PO No.')}</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('รหัสลูกค้า', 'Cust ID')}</th>

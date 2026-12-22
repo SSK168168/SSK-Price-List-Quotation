@@ -538,7 +538,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
               <button
                 type="button"
                 onClick={handleRequestPopupPermission}
-                className="shrink-0 min-h-[34px] px-3.5 py-1 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]"
+                className="shrink-0 min-h-[34px] px-3.5 py-1 rounded-full text-xs font-semibold macos-nav-active cursor-pointer"
               >
                 {t('อนุญาต', 'Enable')}
               </button>
@@ -588,7 +588,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 
           {/* Active online users */}
           {onlineUsers.length > 0 && (
-            <div className="px-4 py-2.5 bg-[#F5F5F7]/80 dark:bg-[#1E1E22]/75 border-b border-[var(--macos-hairline-subtle)]">
+            <div className="px-4 py-2.5 bg-white/45 dark:bg-white/[0.03] backdrop-blur-md border-b border-[var(--macos-hairline-subtle)]">
               <div className="text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1.5">
                 {t('ผู้ใช้งานที่เชื่อมต่อขณะนี้', 'Active Connected Users')}
               </div>

@@ -309,11 +309,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   };
 
   return (
-    <div className="h-dvh w-screen overflow-hidden flex flex-col md:flex-row bg-[#F5F5F7] dark:bg-[#161618] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
-      {/* Frosted Glass macOS Sidebar (Desktop auto-hide rail + expand-on-hover, Tablet slim rail) */}
+    <div className="h-dvh w-screen overflow-hidden flex flex-col md:flex-row macos-canvas text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors print:block print:h-auto print:w-auto print:overflow-visible print:bg-white print:bg-none">
+      {/* macOS 27 Floating Liquid Glass Sidebar (Desktop auto-hide rail + expand-on-hover, Tablet slim rail) */}
       <div
         aria-hidden="true"
-        className="hidden lg:block w-[68px] shrink-0 print:hidden"
+        className="hidden lg:block w-[78px] shrink-0 print:hidden"
       />
       <aside
         ref={sidebarRef}
@@ -323,9 +323,9 @@ export const AppShell: React.FC<AppShellProps> = ({
         onFocusCapture={handleSidebarFocusCapture}
         onBlurCapture={handleSidebarBlurCapture}
         onKeyDown={handleSidebarKeyDown}
-        className={`hidden md:flex flex-col justify-between w-20 shrink-0 macos-sidebar macos-sidebar-rail text-[#1D1D1F] dark:text-[#F5F5F7] border-r border-[var(--macos-hairline)] h-full overflow-hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 print:hidden ${
+        className={`hidden md:flex flex-col justify-between w-20 shrink-0 macos-sidebar macos-sidebar-rail text-[#1D1D1F] dark:text-[#F5F5F7] border-r md:border md:border-[var(--macos-hairline)] h-full md:h-auto md:my-2.5 md:ml-2.5 md:rounded-[22px] overflow-hidden lg:fixed lg:inset-y-2.5 lg:left-2.5 lg:m-0 lg:z-40 print:hidden ${
           isSidebarExpanded
-            ? 'lg:w-[250px] macos-sidebar-expanded'
+            ? 'lg:w-[252px] macos-sidebar-expanded'
             : 'lg:w-[68px]'
         }`}
       >
@@ -339,10 +339,10 @@ export const AppShell: React.FC<AppShellProps> = ({
           }}
           title={t('กลับหน้าหลัก', 'Go to Home')}
           aria-label={t('ห.จ.ก.ศรีสองสกุลโลหะกิจ กลับหน้าหลัก', 'Srisongsakul Lohakit - Go to Home')}
-          className="shrink-0 w-full min-h-[56px] py-2 px-4 lg:px-0 flex items-center justify-center lg:justify-start border-b border-[var(--macos-hairline)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04] active:bg-black/[0.06] dark:active:bg-white/[0.08] transition-colors cursor-pointer text-left overflow-hidden"
+          className="shrink-0 w-full min-h-[60px] py-2.5 px-4 lg:px-0 flex items-center justify-center lg:justify-start border-b border-[var(--macos-hairline-subtle)] hover:bg-black/[0.03] dark:hover:bg-white/[0.05] active:bg-black/[0.06] dark:active:bg-white/[0.08] transition-colors cursor-pointer text-left overflow-hidden"
         >
-          <span className="lg:w-[67px] shrink-0 flex items-center justify-center">
-            <span className="w-9 h-9 rounded-full bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 shadow-xs overflow-hidden shrink-0 block">
+          <span className="lg:w-[66px] shrink-0 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-full bg-[#18191B] ring-1 ring-black/15 dark:ring-white/20 shadow-[0_2px_8px_rgba(0,0,0,0.16)] overflow-hidden shrink-0 block">
               <img
                 src={resolvePublicAssetUrl('/assets/aistudio/2022-09-10_12-11-12_b7b4b146.jpg', import.meta.env.BASE_URL)}
                 alt="SSK โลโก้ ห.จ.ก.ศรีสองสกุลโลหะกิจ"
@@ -366,7 +366,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {/* Navigation Links */}
         <nav
           aria-label={t('เมนูหลัก', 'Main navigation')}
-          className="flex-1 min-h-0 p-2.5 lg:px-2.5 lg:py-3 space-y-1 overflow-y-auto overflow-x-hidden scroll-touch"
+          className="flex-1 min-h-0 p-2.5 lg:px-2 lg:py-3 space-y-1 overflow-y-auto overflow-x-hidden scroll-touch"
         >
           {visibleNavItems.map((item) => {
             const isActive = item.id === activePage;
@@ -377,10 +377,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => onNavigate(item.id)}
                 title={item.label}
                 aria-current={isActive ? 'page' : undefined}
-                className={`w-full min-h-[44px] lg:min-h-[38px] flex items-center justify-center lg:justify-between px-3 lg:px-0 py-2 rounded-[9px] text-[13.5px] font-medium transition-colors overflow-hidden ${
+                className={`w-full min-h-[44px] lg:min-h-[40px] flex items-center justify-center lg:justify-between px-3 lg:px-0 py-2 rounded-[12px] text-[13.5px] font-medium transition-all duration-150 overflow-hidden cursor-pointer ${
                   isActive
-                    ? 'bg-[#007AFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_2px_6px_rgba(0,122,255,0.28)] dark:bg-[#0A84FF] dark:text-white font-semibold'
-                    : 'text-[#1D1D1F] dark:text-[#F5F5F7]/85 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
+                    ? 'macos-nav-active font-semibold'
+                    : 'text-[#1D1D1F]/85 dark:text-[#F5F5F7]/80 hover:bg-black/[0.045] dark:hover:bg-white/[0.075] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
                 }`}
               >
                 <span className="flex items-center min-w-0">
@@ -431,11 +431,11 @@ export const AppShell: React.FC<AppShellProps> = ({
         </nav>
 
         {/* User Footer */}
-        <div className="shrink-0 p-2.5 lg:px-2.5 lg:py-3 border-t border-[var(--macos-hairline)] space-y-1 overflow-hidden">
+        <div className="shrink-0 p-2.5 lg:px-2 lg:py-3 border-t border-[var(--macos-hairline-subtle)] space-y-1 overflow-hidden">
           <div
-            className={`hidden lg:block px-3 rounded-[10px] bg-black/[0.035] dark:bg-white/[0.05] border overflow-hidden transition-[opacity,max-height,padding,margin,border-color] duration-200 ${
+            className={`hidden lg:block px-3 rounded-[12px] bg-black/[0.035] dark:bg-white/[0.06] border overflow-hidden transition-[opacity,max-height,padding,margin,border-color] duration-200 ${
               isSidebarExpanded
-                ? 'opacity-100 max-h-12 py-2 mb-1 border-[var(--macos-hairline)]'
+                ? 'opacity-100 max-h-12 py-2 mb-1 border-[var(--macos-hairline-subtle)]'
                 : 'opacity-0 max-h-0 py-0 mb-0 border-transparent pointer-events-none'
             }`}
           >
@@ -449,13 +449,13 @@ export const AppShell: React.FC<AppShellProps> = ({
             title={t('คู่มือและตัวอย่าง', 'Guide & Samples')}
             aria-label={t('คู่มือและตัวอย่าง', 'Guide & Samples')}
             aria-current={activePage === 'guide' ? 'page' : undefined}
-            className={`w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-center lg:justify-start px-3 lg:px-0 py-2 rounded-[9px] text-xs font-medium transition-colors overflow-hidden ${
+            className={`w-full min-h-[44px] lg:min-h-[38px] flex items-center justify-center lg:justify-start px-3 lg:px-0 py-2 rounded-[12px] text-xs font-medium transition-all duration-150 overflow-hidden cursor-pointer ${
               activePage === 'guide'
-                ? 'bg-[#007AFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_2px_6px_rgba(0,122,255,0.28)] dark:bg-[#0A84FF] dark:text-white font-semibold'
-                : 'text-[#48484A] dark:text-[#98989D] hover:bg-black/[0.045] dark:hover:bg-white/[0.06] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
+                ? 'macos-nav-active font-semibold'
+                : 'text-[#48484A] dark:text-[#98989D] hover:bg-black/[0.045] dark:hover:bg-white/[0.075] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
             }`}
           >
-            <span className="shrink-0 lg:w-[47px] flex items-center justify-center">
+            <span className="shrink-0 lg:w-[50px] flex items-center justify-center">
               <BookOpen className="w-4 h-4 shrink-0" />
             </span>
             <span
@@ -473,9 +473,9 @@ export const AppShell: React.FC<AppShellProps> = ({
             onClick={onLogout}
             title={t('ออกจากระบบ', 'Sign Out')}
             aria-label={t('ออกจากระบบ', 'Sign Out')}
-            className="w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-center lg:justify-start px-3 lg:px-0 py-2 rounded-[9px] text-xs font-medium text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.08] dark:hover:bg-[#FF453A]/[0.14] transition-colors overflow-hidden"
+            className="w-full min-h-[44px] lg:min-h-[38px] flex items-center justify-center lg:justify-start px-3 lg:px-0 py-2 rounded-[12px] text-xs font-medium text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.09] dark:hover:bg-[#FF453A]/[0.15] transition-colors overflow-hidden cursor-pointer"
           >
-            <span className="shrink-0 lg:w-[47px] flex items-center justify-center">
+            <span className="shrink-0 lg:w-[50px] flex items-center justify-center">
               <LogOut className="w-4 h-4 shrink-0" />
             </span>
             <span
@@ -493,8 +493,8 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden print:block print:h-auto print:overflow-visible">
-        {/* Top Bar (Translucent macOS Toolbar with iOS Dynamic Island safe area support) */}
-        <header className="shrink-0 relative z-30 pt-[env(safe-area-inset-top)] min-h-[calc(52px+env(safe-area-inset-top))] md:min-h-14 md:h-14 md:pt-0 macos-toolbar border-b border-[var(--macos-hairline)] px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 print:hidden">
+        {/* Top Bar (Floating macOS 27 Liquid Glass Toolbar with iOS Dynamic Island safe area support) */}
+        <header className="shrink-0 relative z-30 pt-[env(safe-area-inset-top)] min-h-[calc(52px+env(safe-area-inset-top))] md:min-h-[56px] md:h-[56px] md:pt-0 macos-toolbar border-b md:border md:border-[var(--macos-hairline)] md:mx-3 lg:mx-4 md:mt-2.5 md:rounded-[18px] px-3 sm:px-5 lg:px-5 flex items-center justify-between gap-2 sm:gap-3 print:hidden overflow-hidden">
           {(syncing || sheetsSyncing) && (
             <div
               aria-hidden="true"
@@ -553,7 +553,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onManualSync}
               aria-label={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
               title={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
-              className="hidden sm:inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-white/90 dark:bg-white/[0.08] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.12] transition-colors shadow-[inset_0_0.5px_0_rgba(255,255,255,0.5),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.28)]"
+              className="hidden sm:inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full macos-glass-btn text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing || sheetsSyncing ? 'animate-spin' : ''}`} />
               <span className="hidden lg:inline whitespace-nowrap">{t('ซิงค์', 'Sync')}</span>
@@ -570,7 +570,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 `การแจ้งเตือน (${unreadNotifications} ใหม่)`,
                 `Notifications (${unreadNotifications} unread)`
               )}
-              className="relative min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full border border-[var(--macos-hairline)] bg-white/90 dark:bg-white/[0.08] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.12] transition-colors shadow-[inset_0_0.5px_0_rgba(255,255,255,0.5),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.28)]"
+              className="relative min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full macos-glass-btn text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
             >
               <Bell className="w-4 h-4" />
               {unreadNotifications > 0 && (
@@ -589,7 +589,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   : t('สลับเป็นโหมดมืด', 'Switch to Dark Mode')
               }
               title={isDark ? t('โหมดสว่าง', 'Light Mode') : t('โหมดมืด', 'Dark Mode')}
-              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-white/90 dark:bg-white/[0.08] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F5F5F7] dark:hover:bg-white/[0.12] transition-colors shadow-[inset_0_0.5px_0_rgba(255,255,255,0.5),0_1px_2px_rgba(0,0,0,0.05)] dark:shadow-[inset_0_0.5px_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.28)]"
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full macos-glass-btn text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
             >
               {isDark ? (
                 <Sun className="w-4 h-4 text-[#FFD60A]" />
@@ -640,7 +640,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </div>
 
                 <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-3.5 space-y-2.5 text-[#1D1D1F] dark:text-[#F5F5F7]">
-                  <div className="rounded-xl border border-[var(--macos-hairline)] bg-[#F5F5F7]/75 dark:bg-white/[0.04] divide-y divide-[var(--macos-hairline-subtle)] px-3">
+                  <div className="rounded-2xl border border-[var(--macos-hairline)] bg-white/55 dark:bg-white/[0.045] backdrop-blur-md divide-y divide-[var(--macos-hairline-subtle)] px-3">
                     <div className="py-2.5 flex items-start justify-between gap-3">
                       <span className="text-[var(--macos-text-secondary)] shrink-0">
                         {t('สถานะการเชื่อมต่อ', 'Connection Status')}
@@ -684,7 +684,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     </div>
                   </div>
                   {sheetsConfig && (
-                    <div className="rounded-xl border border-[var(--macos-hairline)] bg-[#F5F5F7]/75 dark:bg-white/[0.04] p-3 space-y-1">
+                    <div className="rounded-2xl border border-[var(--macos-hairline)] bg-white/55 dark:bg-white/[0.045] backdrop-blur-md p-3 space-y-1">
                       <div className="flex items-start justify-between gap-3">
                         <span className="text-[var(--macos-text-secondary)] shrink-0">
                           {t('ไฟล์สเปรดชีต', 'Spreadsheet')}
@@ -707,7 +707,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   )}
                 </div>
 
-                <div className="shrink-0 px-4 py-3 border-t border-[var(--macos-hairline)] bg-[#F5F5F7]/75 dark:bg-[#1E1E22]/75 flex items-center justify-between gap-2">
+                <div className="shrink-0 px-4 py-3 border-t border-[var(--macos-hairline)] bg-white/45 dark:bg-white/[0.03] backdrop-blur-xl flex items-center justify-between gap-2">
                   {canManageSync ? (
                     <button
                       type="button"
@@ -727,7 +727,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     onClick={() => {
                       onManualSync();
                     }}
-                    className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white transition-colors whitespace-nowrap shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_1px_2px_rgba(0,122,255,0.25)]"
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold macos-nav-active transition-all whitespace-nowrap cursor-pointer"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
                     <span>{t('ซิงค์ตอนนี้', 'Sync Now')}</span>
@@ -739,7 +739,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           )}
 
         {/* Page Content */}
-        <main className="flex-1 w-full max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-5 flex flex-col min-w-0 min-h-0 overflow-hidden overscroll-y-contain print:block print:p-0 print:m-0 print:max-w-none print:h-auto print:overflow-visible">
+        <main className="flex-1 w-full px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3.5 lg:py-4 flex flex-col min-w-0 min-h-0 overflow-hidden overscroll-y-contain print:block print:p-0 print:m-0 print:max-w-none print:h-auto print:overflow-visible">
           <PullToRefreshContainer
             onRefresh={onManualSync}
             isRefreshing={syncing || sheetsSyncing}
@@ -780,10 +780,10 @@ export const AppShell: React.FC<AppShellProps> = ({
         </main>
       </div>
 
-      {/* Mobile Bottom Tab Bar (Translucent macOS Bar) */}
+      {/* Mobile Bottom Tab Bar (Floating macOS 27 Liquid Glass Dock) */}
       <nav
         aria-label={t('แถบนำทางมือถือ', 'Mobile navigation')}
-        className="md:hidden shrink-0 relative z-30 min-h-[54px] macos-toolbar border-t border-[var(--macos-hairline)] grid grid-cols-5 items-center pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] print:hidden"
+        className="md:hidden shrink-0 relative z-30 min-h-[54px] mx-2.5 mb-[max(0.4rem,env(safe-area-inset-bottom))] px-1 rounded-[22px] macos-toolbar border border-[var(--macos-hairline)] grid grid-cols-5 items-center py-1 print:hidden"
       >
         <button
           type="button"

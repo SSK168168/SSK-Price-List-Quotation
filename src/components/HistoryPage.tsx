@@ -211,7 +211,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             'ค้นหาเลขที่ใบเสนอราคา, รหัสลูกค้า, ชื่อร้าน หรือสาขา...',
             'Search by quotation number, customer code, name, or branch...'
           )}
-          className="w-full min-h-[40px] sm:min-h-[42px] bg-[var(--macos-surface)] border border-[var(--macos-hairline)] rounded-full pl-10 pr-10 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF] transition-colors"
+          className="w-full min-h-[40px] sm:min-h-[42px] macos-glass-btn rounded-full pl-10 pr-10 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF] transition-all"
         />
         {searchQuery && (
           <button
@@ -247,7 +247,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             >
               <table className="w-full text-center border-collapse text-xs sm:text-sm">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
+                  <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#E5E5EA]">
                     <th className="p-3.5">{t('เลขที่ใบเสนอราคา', 'Quotation No.')}</th>
                     <th className="p-3.5">{t('วันที่', 'Date')}</th>
                     <th className="p-3.5">{t('ชื่อร้าน / ลูกค้า', 'Customer Name')}</th>

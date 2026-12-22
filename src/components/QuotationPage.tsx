@@ -773,7 +773,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] disabled:opacity-50 text-white shadow-[0_1px_4px_rgba(0,122,255,0.28)] transition-colors whitespace-nowrap cursor-pointer"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold macos-nav-active disabled:opacity-50 transition-all whitespace-nowrap cursor-pointer"
           >
             <Save className="w-4 h-4 shrink-0" />
             <span>
@@ -1536,7 +1536,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 border-b border-[var(--macos-hairline)] font-bold text-[#1D1D1F] dark:text-[#F5F5F7] text-center">
+                  <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] font-bold text-[#1D1D1F] dark:text-[#F5F5F7] text-center">
                     <th className="p-3 text-center w-10 whitespace-nowrap">No.</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('รหัสสินค้า', 'Code')}</th>
                     <th className="p-3 text-center min-w-[230px]">{t('รายละเอียดสินค้า', 'Description')}</th>

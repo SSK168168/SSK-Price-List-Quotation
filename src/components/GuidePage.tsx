@@ -322,7 +322,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                       <div className="overflow-x-auto macos-inset-group">
                         <table className="w-full text-left border-collapse text-xs sm:text-sm">
                           <thead>
-                            <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 border-b border-[var(--macos-hairline)] text-[#1D1D1F]/85 dark:text-[#F5F5F7] text-center">
+                            <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] text-[#1D1D1F]/85 dark:text-[#F5F5F7] text-center">
                               <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">
                                 {t('ฟีเจอร์ / เมนู', 'Feature / Menu')}
                               </th>
@@ -524,7 +524,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                   type="button"
                   disabled={activeIndex <= 0}
                   onClick={() => goToChapterIndex(activeIndex - 1)}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-[var(--macos-surface)] text-xs sm:text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full macos-glass-btn text-xs sm:text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all"
                 >
                   <ChevronLeft className="w-4 h-4 shrink-0" />
                   <span>{t('หน้าก่อนหน้า', 'Previous')}</span>
@@ -541,7 +541,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                   type="button"
                   disabled={activeIndex >= filteredChapters.length - 1}
                   onClick={() => goToChapterIndex(activeIndex + 1)}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-full bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-xs sm:text-sm font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-full macos-nav-active text-xs sm:text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all"
                 >
                   <span>{t('หน้าถัดไป', 'Next')}</span>
                   <ChevronRight className="w-4 h-4 shrink-0" />

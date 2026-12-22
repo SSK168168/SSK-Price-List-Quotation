@@ -337,7 +337,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
           )}
         </div>
 
-        <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="shrink-0 px-4 sm:px-5 py-3 bg-white/45 dark:bg-white/[0.03] backdrop-blur-xl border-t border-[var(--macos-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="text-xs text-[var(--macos-text-secondary)] tabular-nums">
             {t('ยอดรวมก่อน VAT ของรายการที่เลือก:', 'Selected subtotal:')}{' '}
             <strong className="text-sm text-[#1D1D1F] dark:text-[#F5F5F7]">
@@ -348,7 +348,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] px-4 py-1.5 rounded-full text-xs font-semibold bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors"
+              className="min-h-[40px] px-4 py-1.5 rounded-full text-xs font-semibold macos-glass-btn text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
             >
               {t('ยกเลิก', 'Cancel')}
             </button>
@@ -356,10 +356,10 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
               type="button"
               onClick={handleConfirm}
               disabled={selectedEntries.length === 0}
-              className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold text-white disabled:opacity-45 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] whitespace-nowrap ${
+              className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold disabled:opacity-45 whitespace-nowrap cursor-pointer transition-all ${
                 isBackorder
-                  ? 'bg-[#FF9500] hover:bg-[#E08600] dark:bg-[#FF9F0A]'
-                  : 'bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF]'
+                  ? 'bg-[#FF9500] hover:bg-[#E08600] dark:bg-[#FF9F0A] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]'
+                  : 'macos-nav-active'
               }`}
             >
               <Check className="w-3.5 h-3.5 shrink-0" />

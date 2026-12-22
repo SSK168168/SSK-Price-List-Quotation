@@ -2,22 +2,37 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 html.dark {
-  --macos-bg: #121318;
-  --macos-surface: #1E2028;
-  --macos-surface-elevated: #262934;
-  --macos-input: #2A2D38;
-  --macos-sidebar: rgba(22, 24, 32, 0.82);
-  --macos-sidebar-solid: #161820;
-  --macos-toolbar: rgba(20, 22, 30, 0.80);
-  --macos-toolbar-solid: #14161E;
-  --macos-hairline: rgba(255, 255, 255, 0.12);
-  --macos-hairline-subtle: rgba(255, 255, 255, 0.07);
-  --macos-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  --macos-shadow-card: 0 16px 40px rgba(0, 0, 0, 0.45), 0 0 20px rgba(10, 132, 255, 0.08);
-  --macos-shadow-sheet: 0 28px 70px rgba(0, 0, 0, 0.65), 0 0 40px rgba(88, 86, 214, 0.15);
+  --macos-bg: #0B0D13;
+  --macos-bg-mesh:
+    radial-gradient(ellipse 80% 60% at 8% 0%, rgba(10, 132, 255, 0.16), transparent 58%),
+    radial-gradient(ellipse 70% 55% at 95% 8%, rgba(94, 92, 230, 0.13), transparent 55%),
+    radial-gradient(ellipse 65% 60% at 75% 100%, rgba(48, 209, 88, 0.06), transparent 60%),
+    linear-gradient(180deg, #0D1017 0%, #090B10 100%);
+  --macos-surface: rgba(24, 27, 36, 0.72);
+  --macos-surface-solid: #181B24;
+  --macos-surface-elevated: rgba(34, 38, 50, 0.84);
+  --macos-input: rgba(255, 255, 255, 0.065);
+  --macos-sidebar: rgba(20, 23, 32, 0.66);
+  --macos-sidebar-solid: #141720;
+  --macos-toolbar: rgba(20, 23, 32, 0.62);
+  --macos-toolbar-solid: #141720;
+  --macos-hairline: rgba(255, 255, 255, 0.11);
+  --macos-hairline-subtle: rgba(255, 255, 255, 0.065);
+  --macos-inner-highlight:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+  --macos-shadow-card:
+    0 12px 36px rgba(0, 0, 0, 0.42),
+    0 2px 8px rgba(0, 0, 0, 0.28);
+  --macos-shadow-sheet:
+    0 28px 80px rgba(0, 0, 0, 0.68),
+    0 0 48px rgba(10, 132, 255, 0.12);
+  --macos-shadow-float:
+    0 16px 40px rgba(0, 0, 0, 0.48),
+    0 2px 10px rgba(0, 0, 0, 0.30);
   --macos-accent: #0A84FF;
   --macos-accent-hover: #409CFF;
-  --macos-focus-ring: rgba(10, 132, 255, 0.50);
+  --macos-focus-ring: rgba(10, 132, 255, 0.52);
   --macos-green: #30D158;
   --macos-red: #FF453A;
   --macos-text: #F5F5F7;
@@ -40,26 +55,41 @@ html.dark {
 }
 
 :root {
-  --macos-bg: #Eef2f8;
-  --macos-surface: #FFFFFF;
-  --macos-surface-elevated: #FFFFFF;
-  --macos-input: #F0F4FA;
-  --macos-sidebar: rgba(238, 242, 248, 0.82);
-  --macos-sidebar-solid: #EEF2F8;
-  --macos-toolbar: rgba(255, 255, 255, 0.80);
-  --macos-toolbar-solid: #FFFFFF;
-  --macos-hairline: rgba(60, 60, 67, 0.12);
-  --macos-hairline-subtle: rgba(60, 60, 67, 0.07);
-  --macos-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(0, 122, 255, 0.08);
-  --macos-shadow-card: 0 12px 36px rgba(0, 90, 200, 0.08);
-  --macos-shadow-sheet: 0 24px 60px rgba(0, 80, 200, 0.16), 0 4px 16px rgba(0, 0, 0, 0.06);
+  --macos-bg: #EBF0F7;
+  --macos-bg-mesh:
+    radial-gradient(ellipse 80% 60% at 8% 0%, rgba(0, 122, 255, 0.11), transparent 58%),
+    radial-gradient(ellipse 70% 55% at 92% 6%, rgba(88, 86, 214, 0.08), transparent 55%),
+    radial-gradient(ellipse 65% 55% at 80% 100%, rgba(52, 199, 89, 0.06), transparent 60%),
+    linear-gradient(180deg, #F1F5FB 0%, #E7EDF6 100%);
+  --macos-surface: rgba(255, 255, 255, 0.76);
+  --macos-surface-solid: #FFFFFF;
+  --macos-surface-elevated: rgba(255, 255, 255, 0.88);
+  --macos-input: rgba(255, 255, 255, 0.62);
+  --macos-sidebar: rgba(246, 249, 255, 0.66);
+  --macos-sidebar-solid: #F2F5FB;
+  --macos-toolbar: rgba(248, 250, 255, 0.64);
+  --macos-toolbar-solid: #F7F9FD;
+  --macos-hairline: rgba(15, 23, 42, 0.09);
+  --macos-hairline-subtle: rgba(15, 23, 42, 0.055);
+  --macos-inner-highlight:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.65);
+  --macos-shadow-card:
+    0 10px 32px rgba(15, 45, 95, 0.065),
+    0 1.5px 4px rgba(15, 23, 42, 0.04);
+  --macos-shadow-sheet:
+    0 24px 68px rgba(15, 40, 85, 0.18),
+    0 4px 16px rgba(15, 23, 42, 0.06);
+  --macos-shadow-float:
+    0 14px 36px rgba(15, 45, 95, 0.10),
+    0 2px 8px rgba(15, 23, 42, 0.05);
   --macos-accent: #007AFF;
   --macos-accent-hover: #0062CC;
-  --macos-focus-ring: rgba(0, 122, 255, 0.40);
+  --macos-focus-ring: rgba(0, 122, 255, 0.42);
   --macos-green: #34C759;
   --macos-red: #FF3B30;
   --macos-text: #111827;
-  --macos-text-secondary: rgba(60, 60, 67, 0.68);
+  --macos-text-secondary: rgba(60, 60, 67, 0.70);
 
   /* Backward-compatible aliases */
   --apple-bg: var(--macos-bg);
@@ -68,7 +98,7 @@ html.dark {
   --apple-glass: var(--macos-toolbar);
   --apple-glass-sidebar: var(--macos-sidebar);
   --apple-border: var(--macos-hairline);
-  --apple-border-strong: rgba(60, 60, 67, 0.22);
+  --apple-border-strong: rgba(15, 23, 42, 0.18);
   --apple-accent: var(--macos-accent);
   --apple-accent-hover: var(--macos-accent-hover);
   --apple-green: var(--macos-green);
@@ -83,6 +113,8 @@ html.dark {
   body {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Noto Sans Thai", sans-serif;
     background-color: var(--macos-bg);
+    background-image: var(--macos-bg-mesh);
+    background-attachment: fixed;
     color: var(--macos-text);
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
@@ -112,6 +144,11 @@ html.dark {
   }
 }
 
+.macos-canvas {
+  background-color: var(--macos-bg);
+  background-image: var(--macos-bg-mesh);
+}
+
 .apple-glass,
 .macos-toolbar {
   background-color: var(--macos-toolbar-solid);
@@ -121,8 +158,14 @@ html.dark {
   .apple-glass,
   .macos-toolbar {
     background-color: var(--macos-toolbar);
-    -webkit-backdrop-filter: saturate(180%) blur(24px);
-    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(195%) blur(30px);
+    backdrop-filter: saturate(195%) blur(30px);
+    box-shadow: var(--macos-inner-highlight), 0 6px 24px rgba(15, 35, 75, 0.055);
+  }
+
+  html.dark .apple-glass,
+  html.dark .macos-toolbar {
+    box-shadow: var(--macos-inner-highlight), 0 8px 28px rgba(0, 0, 0, 0.36);
   }
 }
 
@@ -135,46 +178,124 @@ html.dark {
   .apple-glass-sidebar,
   .macos-sidebar {
     background-color: var(--macos-sidebar);
-    -webkit-backdrop-filter: saturate(180%) blur(24px);
-    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(200%) blur(34px);
+    backdrop-filter: saturate(200%) blur(34px);
+    box-shadow: var(--macos-inner-highlight), var(--macos-shadow-float);
   }
 }
 
 .macos-sidebar-rail {
-  transition: width 220ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 220ms ease;
+  transition:
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 200ms ease;
   will-change: width;
 }
 
 @media (min-width: 1024px) {
   .macos-sidebar-expanded {
-    box-shadow: 12px 0 36px rgba(0, 0, 0, 0.12), 2px 0 8px rgba(0, 0, 0, 0.04);
+    background-color: var(--macos-surface-elevated);
+    box-shadow:
+      var(--macos-inner-highlight),
+      0 22px 54px rgba(15, 35, 80, 0.16),
+      0 4px 14px rgba(15, 23, 42, 0.08);
   }
 
   html.dark .macos-sidebar-expanded {
-    box-shadow: 16px 0 44px rgba(0, 0, 0, 0.5), 2px 0 10px rgba(0, 0, 0, 0.3);
+    background-color: rgba(26, 30, 42, 0.88);
+    box-shadow:
+      var(--macos-inner-highlight),
+      0 26px 64px rgba(0, 0, 0, 0.62),
+      0 4px 16px rgba(0, 0, 0, 0.36);
   }
+}
+
+.macos-nav-active {
+  background: linear-gradient(180deg, #1E90FF 0%, #0071E3 100%);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -0.5px 0 rgba(0, 50, 140, 0.25),
+    0 4px 14px rgba(0, 113, 227, 0.34);
+}
+
+html.dark .macos-nav-active {
+  background: linear-gradient(180deg, #2196FF 0%, #0A84FF 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 4px 16px rgba(10, 132, 255, 0.42);
 }
 
 .apple-card,
 .macos-panel {
-  background-color: var(--macos-surface);
+  background-color: var(--macos-surface-solid);
   border: 1px solid var(--macos-hairline);
   box-shadow: var(--macos-inner-highlight), var(--macos-shadow-card);
-  border-radius: 14px;
+  border-radius: 20px;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .apple-card,
+  .macos-panel {
+    background-color: var(--macos-surface);
+    -webkit-backdrop-filter: saturate(185%) blur(24px);
+    backdrop-filter: saturate(185%) blur(24px);
+  }
 }
 
 .macos-inset-group {
-  background-color: var(--macos-surface);
+  background-color: var(--macos-surface-solid);
   border: 1px solid var(--macos-hairline);
-  box-shadow: var(--macos-inner-highlight), 0 1px 3px rgba(0, 0, 0, 0.04);
-  border-radius: 12px;
+  box-shadow: var(--macos-inner-highlight), 0 2px 8px rgba(15, 23, 42, 0.035);
+  border-radius: 16px;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .macos-inset-group {
+    background-color: var(--macos-surface);
+    -webkit-backdrop-filter: saturate(175%) blur(20px);
+    backdrop-filter: saturate(175%) blur(20px);
+  }
 }
 
 .macos-sheet {
-  background-color: var(--macos-surface);
+  background-color: var(--macos-surface-solid);
   border: 1px solid var(--macos-hairline);
   box-shadow: var(--macos-inner-highlight), var(--macos-shadow-sheet);
-  border-radius: 16px;
+  border-radius: 24px;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .macos-sheet {
+    background-color: var(--macos-surface-elevated);
+    -webkit-backdrop-filter: saturate(195%) blur(32px);
+    backdrop-filter: saturate(195%) blur(32px);
+  }
+}
+
+.macos-glass-btn {
+  background-color: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--macos-hairline);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 2px 6px rgba(15, 35, 75, 0.055);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+}
+
+.macos-glass-btn:hover {
+  background-color: rgba(255, 255, 255, 0.90);
+}
+
+html.dark .macos-glass-btn {
+  background-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+html.dark .macos-glass-btn:hover {
+  background-color: rgba(255, 255, 255, 0.13);
 }
 
 .tabular-nums {

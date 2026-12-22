@@ -215,7 +215,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
         <button
           type="button"
           onClick={openAdd}
-          className="shrink-0 min-h-[38px] sm:min-h-[38px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] transition-colors whitespace-nowrap"
+          className="shrink-0 min-h-[38px] sm:min-h-[38px] inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-semibold macos-nav-active hover:brightness-105 text-white transition-all whitespace-nowrap cursor-pointer"
         >
           <Plus className="w-4 h-4 shrink-0" />
           <span>{t('เพิ่มผู้ใช้งาน', 'Add User')}</span>
@@ -238,7 +238,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
             >
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] text-center">
+                  <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#E5E5EA] text-center">
                     <th className="p-3.5 text-center">{t('ชื่อผู้ใช้', 'Username')}</th>
                     <th className="p-3.5 text-center">{t('สิทธิ์ (Role)', 'Role')}</th>
                     <th className="p-3.5 text-center">{t('ชื่อ-นามสกุล', 'Full Name')}</th>

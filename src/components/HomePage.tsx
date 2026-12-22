@@ -114,35 +114,45 @@ export const HomePage: React.FC<HomePageProps> = ({
   const totalBackorders = backorders.length;
   const recentActivities = useMemo(() => notifications.slice(0, 10), [notifications]);
   const currentUserKey = String(currentUser?.username || '').trim().toLowerCase();
+  const categoryGridCols =
+    categoryCards.length <= 2
+      ? 'grid-cols-2'
+      : categoryCards.length <= 4
+      ? 'grid-cols-2 sm:grid-cols-4'
+      : categoryCards.length <= 6
+      ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+      : categoryCards.length === 14
+      ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7'
+      : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scroll-touch flex flex-col gap-4 pb-6 w-full max-w-full overflow-x-hidden">
-      {/* Row 1: macOS Category Cards Section */}
-      <section className="shrink-0 space-y-2.5">
-        <div className="flex items-center justify-between gap-2 px-1">
+    <div className="flex-1 min-h-0 overflow-y-auto scroll-touch flex flex-col gap-3 sm:gap-3.5 pb-4 lg:pb-1 w-full max-w-full overflow-x-hidden">
+      {/* Row 1: macOS Category Cards Section (7×2 balanced on xl desktop, zero orphan cards) */}
+      <section className="shrink-0 space-y-2">
+        <div className="flex items-center justify-between gap-2 px-0.5">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-6 h-6 rounded-lg bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 flex items-center justify-center text-[#007AFF] dark:text-[#0A84FF]">
+            <div className="w-6 h-6 rounded-lg bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 flex items-center justify-center text-[#007AFF] dark:text-[#0A84FF] shrink-0">
               <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
             </div>
-            <h3 className="text-sm sm:text-base font-bold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+            <h3 className="text-sm sm:text-[15px] font-bold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
               {t('ประเภทสินค้าหลัก', 'Main Product Categories')}
             </h3>
-            <span className="text-[11px] font-semibold text-[var(--macos-text-secondary)] tabular-nums hidden sm:inline">
-              ({categoryCards.length} {t('หมวดหมู่', 'categories')})
+            <span className="text-[11px] font-medium text-[var(--macos-text-secondary)] tabular-nums hidden sm:inline">
+              · {categoryCards.length} {t('หมวดหมู่', 'categories')}
             </span>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('products')}
-            className="text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:underline flex items-center gap-1 shrink-0 cursor-pointer py-1 px-2 rounded-full hover:bg-[#007AFF]/8 transition-colors"
+            className="text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:underline flex items-center gap-1 shrink-0 cursor-pointer py-1 px-2 rounded-lg hover:bg-[#007AFF]/8 transition-colors"
           >
             <span>{t('ดูสินค้าทั้งหมด', 'View all')}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Category Cards Grid with continuous macOS continuous corners, vibrant tints, and unclipped text */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-2.5 sm:gap-3">
+        {/* Balanced Category Cards Grid: fills full width evenly for both small counts (4) and 14 categories (7×2) */}
+        <div className={`grid ${categoryGridCols} gap-2 sm:gap-2.5`}>
           {categoryCards.map((cat) => {
             const theme = getCategoryVisualTheme(cat.name, cat.codes);
 
@@ -150,59 +160,50 @@ export const HomePage: React.FC<HomePageProps> = ({
               <button
                 key={cat.key}
                 type="button"
+                title={cat.name}
                 data-visual-key={theme.visualKey}
                 onClick={() => onSelectCategory(cat.key)}
-                className="w-full text-left macos-panel p-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.04] transition-all duration-150 cursor-pointer group flex flex-col justify-between gap-2.5 min-w-0 rounded-2xl overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md hover:scale-[1.01] active:scale-[0.99]"
+                className="w-full text-left macos-panel px-3 py-2.5 hover:bg-white/90 dark:hover:bg-white/[0.09] transition-all duration-150 cursor-pointer group flex flex-col justify-between gap-2 min-w-0 rounded-[18px] overflow-hidden active:scale-[0.985]"
               >
-                <div className="flex items-start justify-between gap-2 w-full min-w-0">
+                <div className="flex items-center justify-between gap-2 w-full min-w-0">
                   <div
-                    className={`w-9 h-9 rounded-xl ${theme.bg} ${theme.text} flex items-center justify-center shrink-0 border ${theme.border} shadow-xs`}
+                    className={`w-8 h-8 rounded-[11px] ${theme.bg} ${theme.text} flex items-center justify-center shrink-0 border ${theme.border} shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]`}
                   >
                     <CategoryIcon visualKey={theme.visualKey} className="w-4 h-4" />
                   </div>
-                  {cat.codes && cat.codes.length > 0 && (
-                    <span
-                      title={cat.codes.join(', ')}
-                      className="text-[10px] font-mono-nums font-semibold px-2 py-0.5 rounded-full bg-[#F2F2F7] dark:bg-[#323236] text-[var(--macos-text-secondary)] border border-[var(--macos-hairline)] truncate max-w-[calc(100%-2.75rem)] text-right"
-                    >
-                      {cat.codes.slice(0, 2).join(', ')}
-                    </span>
-                  )}
-                </div>
-                <div className="min-w-0 flex-1 flex flex-col justify-end">
-                  <h4 className="text-[12.5px] sm:text-[13px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors leading-snug line-clamp-2 break-words min-h-[2.4em]">
-                    {cat.name}
-                  </h4>
-                  <div className="flex items-baseline gap-1 mt-1 text-[var(--macos-text-secondary)]">
-                    <span className="text-sm font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums leading-none">
+                  <div className="text-right min-w-0">
+                    <div className="text-[14px] sm:text-[15px] font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums leading-tight">
                       {cat.count.toLocaleString('en-US')}
-                    </span>
-                    <span className="text-[11px] font-normal">
+                    </div>
+                    <div className="text-[10px] font-normal text-[var(--macos-text-secondary)] leading-tight">
                       {t('รายการ', 'items')}
-                    </span>
+                    </div>
                   </div>
                 </div>
+                <h4 className="text-[12px] sm:text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors leading-[1.35] line-clamp-2 break-words min-h-[2.7em]">
+                  {cat.name}
+                </h4>
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* Row 2: macOS 3-Column Bento Grid: Recent Activity, Quick Shortcuts, Category Share */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3.5 sm:gap-4">
-        {/* Column 1: Recent Activity (macOS Notification Inset List) */}
-        <section className="md:col-span-1 lg:col-span-4 macos-panel p-3.5 sm:p-4 flex flex-col min-w-0 rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+      {/* Row 2: Equal-height Responsive 3-Column Bento Grid */}
+      <div className="lg:flex-1 lg:min-h-[340px] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-3.5 items-stretch">
+        {/* Column 1: Recent Activity */}
+        <section className="md:col-span-1 lg:col-span-4 macos-panel p-3.5 sm:p-4 flex flex-col min-w-0 min-h-0 lg:h-full rounded-[20px]">
           <div className="shrink-0 pb-2.5 border-b border-[var(--macos-hairline-subtle)] flex items-center justify-between gap-2">
             <div className="min-w-0 flex items-center gap-2">
-              <div className="w-6 h-6 rounded-lg bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 flex items-center justify-center text-[#007AFF] dark:text-[#0A84FF]">
+              <div className="w-6 h-6 rounded-lg bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 flex items-center justify-center text-[#007AFF] dark:text-[#0A84FF] shrink-0">
                 <Activity className="w-3.5 h-3.5 shrink-0" />
               </div>
               <h3 className="text-sm font-bold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
                 {t('กิจกรรมล่าสุด', 'Recent Activity')}
               </h3>
               {unreadNotifications > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-[#FF3B30]/12 text-[#FF3B30] dark:bg-[#FF453A]/18 dark:text-[#FF453A] text-[10px] font-bold tabular-nums shrink-0">
-                  {unreadNotifications > 99 ? '99+' : unreadNotifications}
+                <span className="text-[11px] font-bold text-[#FF3B30] dark:text-[#FF453A] tabular-nums shrink-0">
+                  ({unreadNotifications > 99 ? '99+' : unreadNotifications})
                 </span>
               )}
             </div>
@@ -210,16 +211,16 @@ export const HomePage: React.FC<HomePageProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenNotifications()}
-                className="text-[11px] font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:underline shrink-0 cursor-pointer py-0.5 px-1.5 rounded-full hover:bg-[#007AFF]/8 transition-colors"
+                className="text-[11px] font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:underline shrink-0 cursor-pointer py-0.5 px-1.5 rounded-lg hover:bg-[#007AFF]/8 transition-colors"
               >
                 {t('ดูทั้งหมด', 'View all')}
               </button>
             )}
           </div>
 
-          <div className="divide-y divide-[var(--macos-hairline-subtle)] max-h-[380px] overflow-y-auto scroll-touch pt-1 pr-0.5">
+          <div className="flex-1 min-h-0 max-h-[420px] lg:max-h-none divide-y divide-[var(--macos-hairline-subtle)] overflow-y-auto scroll-touch pt-1 pr-1">
             {recentActivities.length === 0 ? (
-              <div className="py-12 flex flex-col items-center justify-center text-center px-4">
+              <div className="py-10 flex flex-col items-center justify-center text-center px-4">
                 <Bell className="w-8 h-8 text-[#C7C7CC] dark:text-[#636366] mb-2" />
                 <p className="text-xs font-medium text-[var(--macos-text-secondary)]">
                   {t('ยังไม่มีกิจกรรมล่าสุด', 'No recent activity yet')}
@@ -263,9 +264,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                     >
                       {renderActivityIcon(item.category)}
                     </div>
-                    <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex-1 min-w-0 space-y-0.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors leading-tight">
+                        <span className="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors leading-tight truncate">
                           {item.title}
                         </span>
                         {!isRead && (
@@ -275,7 +276,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           />
                         )}
                       </div>
-                      <p className="text-[12px] text-[var(--macos-text-secondary)] leading-relaxed line-clamp-2 break-words">
+                      <p className="text-[11.5px] text-[var(--macos-text-secondary)] leading-relaxed line-clamp-2 break-words">
                         {displayMessage}
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--macos-text-secondary)] opacity-85 tabular-nums">
@@ -300,23 +301,26 @@ export const HomePage: React.FC<HomePageProps> = ({
         </section>
 
         {/* Column 2: Backorder KPI + Quick Shortcuts */}
-        <div className="md:col-span-1 lg:col-span-3 flex flex-col gap-3.5 min-w-0">
+        <div className="md:col-span-1 lg:col-span-3 flex flex-col gap-3 min-w-0 min-h-0 lg:h-full">
           {/* Backorder Records KPI Card */}
           <button
             type="button"
             onClick={() => onNavigate('backorder-records')}
-            className="w-full text-left macos-panel p-4 hover:bg-black/[0.015] dark:hover:bg-white/[0.03] transition-all cursor-pointer flex items-center justify-between gap-3 min-w-0 rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md hover:scale-[1.01] active:scale-[0.99]"
+            className="w-full text-left macos-panel p-3.5 sm:p-4 hover:bg-white/90 dark:hover:bg-white/[0.09] transition-all cursor-pointer flex items-center justify-between gap-3 min-w-0 rounded-[20px] active:scale-[0.99] shrink-0"
           >
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                 <span className="text-xs font-semibold text-[var(--macos-text-secondary)]">
                   {t('ยอดรายการค้างส่ง', 'Backorder Records')}
                 </span>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FF9500]/15 dark:bg-[#FF9F0A]/20 text-amber-700 dark:text-[#FF9F0A] whitespace-nowrap">
+                <span aria-hidden="true" className="text-[var(--macos-text-secondary)] text-[10px]">
+                  ·
+                </span>
+                <span className="text-[11px] font-semibold text-amber-600 dark:text-[#FF9F0A] whitespace-nowrap">
                   {t('รอดำเนินการ', 'Pending')}
                 </span>
               </div>
-              <div className="text-2xl font-bold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums leading-tight">
+              <div className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums leading-tight">
                 {totalBackorders}{' '}
                 <span className="text-xs font-normal text-[var(--macos-text-secondary)]">
                   {t('รายการ', 'items')}
@@ -329,8 +333,8 @@ export const HomePage: React.FC<HomePageProps> = ({
           </button>
 
           {/* Quick Actions Panel */}
-          <section className="flex-1 macos-panel p-3.5 sm:p-4 flex flex-col justify-between gap-3 min-w-0 rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
-            <div className="space-y-2.5">
+          <section className="flex-1 min-h-0 macos-panel p-3.5 sm:p-4 flex flex-col justify-between gap-3 min-w-0 rounded-[20px]">
+            <div className="space-y-3">
               <div>
                 <h3 className="text-sm font-bold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7]">
                   {t('ทางลัดด่วน', 'Quick Actions')}
@@ -340,71 +344,76 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </p>
               </div>
 
-              <div className="space-y-2.5 pt-0.5">
+              <button
+                type="button"
+                onClick={() => onNavigate('quotation')}
+                className="w-full min-h-[44px] flex items-center justify-between px-4 py-2.5 rounded-[14px] macos-nav-active hover:brightness-105 text-white text-xs font-semibold transition-all active:scale-[0.985] cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <FileText className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{t('+ สร้างใบเสนอราคาใหม่', '+ Create New Quotation')}</span>
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
+
+              <div className="rounded-[15px] bg-black/[0.03] dark:bg-white/[0.045] border border-[var(--macos-hairline-subtle)] divide-y divide-[var(--macos-hairline-subtle)] overflow-hidden">
                 <button
                   type="button"
-                  onClick={() => onNavigate('quotation')}
-                  className="w-full min-h-[44px] flex items-center justify-between px-4 py-2.5 rounded-full bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white text-xs font-semibold shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_2px_8px_rgba(0,122,255,0.25)] transition-all active:scale-[0.98] cursor-pointer"
+                  onClick={() => onNavigate('products')}
+                  className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2 min-w-0">
-                    <FileText className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{t('+ สร้างใบเสนอราคาใหม่', '+ Create New Quotation')}</span>
+                    <Package className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0" />
+                    <span className="truncate">{t('ดูรายการสินค้าทั้งหมด', 'View All Products')}</span>
                   </span>
-                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  <ChevronRight className="w-3.5 h-3.5 text-[var(--macos-text-secondary)] shrink-0" />
                 </button>
 
-                <div className="rounded-xl bg-[#F2F2F7]/75 dark:bg-[#1E1E22]/75 border border-[var(--macos-hairline)] divide-y divide-[var(--macos-hairline-subtle)] overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('products')}
-                    className="w-full min-h-[42px] flex items-center justify-between px-3.5 py-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <Package className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0" />
-                      <span className="truncate">{t('ดูรายการสินค้าทั้งหมด', 'View All Products')}</span>
-                    </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-[var(--macos-text-secondary)] shrink-0" />
-                  </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('backorder-records')}
+                  className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <ClipboardList className="w-4 h-4 text-[#FF9500] dark:text-[#FF9F0A] shrink-0" />
+                    <span className="truncate">{t('ข้อมูลค้างส่ง', 'Backorder Records')}</span>
+                  </span>
+                  <span className="text-[11.5px] font-bold text-amber-700 dark:text-[#FF9F0A] tabular-nums shrink-0">
+                    {totalBackorders} {t('รายการ', 'items')}
+                  </span>
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('backorder-records')}
-                    className="w-full min-h-[42px] flex items-center justify-between px-3.5 py-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <ClipboardList className="w-4 h-4 text-[#FF9500] dark:text-[#FF9F0A] shrink-0" />
-                      <span className="truncate">{t('ข้อมูลค้างส่ง', 'Backorder Records')}</span>
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[#FF9500]/15 dark:bg-[#FF9F0A]/20 text-amber-800 dark:text-[#FF9F0A] text-[11px] font-bold tabular-nums shrink-0">
-                      {totalBackorders}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('customers')}
-                    className="w-full min-h-[42px] flex items-center justify-between px-3.5 py-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <Users className="w-4 h-4 text-[#34C759] dark:text-[#30D158] shrink-0" />
-                      <span className="truncate">{t('ฐานข้อมูลลูกค้า', 'Customer Directory')}</span>
-                    </span>
-                    <span className="text-[11px] text-[var(--macos-text-secondary)] tabular-nums shrink-0">
-                      {customersCount} {t('ราย', 'customers')}
-                    </span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('customers')}
+                  className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Users className="w-4 h-4 text-[#34C759] dark:text-[#30D158] shrink-0" />
+                    <span className="truncate">{t('ฐานข้อมูลลูกค้า', 'Customer Directory')}</span>
+                  </span>
+                  <span className="text-[11.5px] text-[var(--macos-text-secondary)] tabular-nums shrink-0">
+                    {customersCount} {t('ราย', 'customers')}
+                  </span>
+                </button>
               </div>
+            </div>
+
+            <div className="hidden lg:flex items-center justify-between pt-2.5 border-t border-[var(--macos-hairline-subtle)] text-[11px] text-[var(--macos-text-secondary)] tabular-nums">
+              <span>{t('สินค้าทั้งหมดในระบบ', 'Total catalog')}</span>
+              <span className="font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                {totalProducts.toLocaleString('en-US')} {t('รายการ', 'items')}
+              </span>
             </div>
           </section>
         </div>
 
-        {/* Column 3: Category Share Horizontal Bars (macOS Storage / System Settings Style) */}
-        <section className="md:col-span-2 lg:col-span-5 macos-panel p-3.5 sm:p-4 flex flex-col min-w-0 rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
-          <div className="shrink-0 pb-2.5 border-b border-[var(--macos-hairline-subtle)] space-y-1">
+        {/* Column 3: Category Share Horizontal Bars */}
+        <section className="md:col-span-2 lg:col-span-5 macos-panel p-3.5 sm:p-4 flex flex-col min-w-0 min-h-0 lg:h-full rounded-[20px]">
+          <div className="shrink-0 pb-2.5 border-b border-[var(--macos-hairline-subtle)] space-y-0.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-6 h-6 rounded-lg bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 flex items-center justify-center text-[#007AFF] dark:text-[#0A84FF]">
+                <div className="w-6 h-6 rounded-lg bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 flex items-center justify-center text-[#007AFF] dark:text-[#0A84FF] shrink-0">
                   <PieChart className="w-3.5 h-3.5 shrink-0" />
                 </div>
                 <h3 className="text-sm font-bold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
@@ -420,9 +429,9 @@ export const HomePage: React.FC<HomePageProps> = ({
             </p>
           </div>
 
-          {/* Segmented Top Proportional Bar (macOS System Storage Bar) */}
-          <div className="pt-3 pb-2 shrink-0">
-            <div className="w-full h-3 rounded-full bg-[#F2F2F7] dark:bg-[#323236] overflow-hidden flex p-0.5 gap-0.5 border border-[var(--macos-hairline)] shadow-inner">
+          {/* Segmented Top Proportional Bar */}
+          <div className="pt-2.5 pb-2 shrink-0">
+            <div className="w-full h-2.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden flex p-0.5 gap-0.5 border border-[var(--macos-hairline-subtle)]">
               {categoryCards.map((cat) => {
                 const pct = totalProducts > 0 ? (cat.count / totalProducts) * 100 : 0;
                 if (pct < 0.5) return null;
@@ -439,8 +448,8 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           </div>
 
-          {/* Category List with full unclipped names, percentage pill, and smooth progress bars */}
-          <div className="divide-y divide-[var(--macos-hairline-subtle)] max-h-[340px] overflow-y-auto scroll-touch pr-1">
+          {/* Category List */}
+          <div className="flex-1 min-h-0 max-h-[320px] lg:max-h-none divide-y divide-[var(--macos-hairline-subtle)] overflow-y-auto scroll-touch pr-1">
             {categoryCards.map((cat) => {
               const pct = totalProducts > 0 ? Math.round((cat.count / totalProducts) * 100) : 0;
               const theme = getCategoryVisualTheme(cat.name, cat.codes);
@@ -450,7 +459,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   key={cat.key}
                   type="button"
                   onClick={() => onSelectCategory(cat.key)}
-                  className="w-full text-left py-2 px-1.5 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.05] transition-colors cursor-pointer group flex flex-col gap-1.5"
+                  className="w-full text-left py-2 px-1.5 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.05] transition-colors cursor-pointer group flex flex-col gap-1"
                 >
                   <div className="flex items-center justify-between gap-2 min-w-0">
                     <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -459,7 +468,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       >
                         <CategoryIcon visualKey={theme.visualKey} className="w-3 h-3" />
                       </span>
-                      <span className="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors break-words leading-tight">
+                      <span className="text-[12px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors truncate leading-tight">
                         {cat.name}
                       </span>
                     </div>
@@ -470,7 +479,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       </span>
                     </div>
                   </div>
-                  <div className="w-full h-1.5 rounded-full bg-[#F2F2F7] dark:bg-[#323236] overflow-hidden">
+                  <div className="w-full h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
                     <div
                       className={`h-full rounded-full ${theme.bar} transition-all duration-500`}
                       style={{ width: `${Math.max(pct, 1.5)}%` }}
@@ -484,7 +493,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       </div>
 
       {/* Embedded Plain Footer */}
-      <footer className="shrink-0 pt-2 pb-1 text-[11px] text-[var(--macos-text-secondary)] text-center">
+      <footer className="shrink-0 pt-0.5 text-[11px] text-[var(--macos-text-secondary)] text-center">
         {t('ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'Srisongsakul Lohakit')}
       </footer>
     </div>

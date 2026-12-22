@@ -115,37 +115,41 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
     });
   };
 
-  const renderCategoryBadge = (cat: AuditLogCategory) => {
+  const getCategoryMeta = (cat: AuditLogCategory) => {
     if (cat === 'product_price') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-sky-100 text-sky-800 dark:bg-[#0A84FF]/18 dark:text-[#409CFF]">
-          <Tag className="w-3 h-3" />
-          {t('แก้ไขราคาสินค้า', 'Price Edit')}
-        </span>
-      );
+      return {
+        label: t('แก้ไขราคาสินค้า', 'Price Edit'),
+        icon: <Tag className="w-3.5 h-3.5" />,
+        iconBox:
+          'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#409CFF]',
+        accentText: 'text-[#007AFF] dark:text-[#409CFF]',
+      };
     }
     if (cat === 'payment_term') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
-          <CreditCard className="w-3 h-3" />
-          {t('เปลี่ยนเงื่อนไขชำระ', 'Payment Term')}
-        </span>
-      );
+      return {
+        label: t('เปลี่ยนเงื่อนไขชำระ', 'Payment Term'),
+        icon: <CreditCard className="w-3.5 h-3.5" />,
+        iconBox:
+          'bg-[#5856D6]/12 text-[#5856D6] dark:bg-[#5E5CE6]/20 dark:text-[#8E8CFF]',
+        accentText: 'text-[#5856D6] dark:text-[#8E8CFF]',
+      };
     }
     if (cat === 'quotation_delete') {
-      return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#FF3B30]/[0.12] text-rose-800 dark:bg-[#FF453A]/[0.14] dark:text-[#FF6961]">
-          <FileX className="w-3 h-3" />
-          {t('ลบใบเสนอราคา', 'Quote Deleted')}
-        </span>
-      );
+      return {
+        label: t('ลบใบเสนอราคา', 'Quote Deleted'),
+        icon: <FileX className="w-3.5 h-3.5" />,
+        iconBox:
+          'bg-[#FF3B30]/12 text-[#D70015] dark:bg-[#FF453A]/18 dark:text-[#FF6961]',
+        accentText: 'text-[#D70015] dark:text-[#FF6961]',
+      };
     }
-    return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-        <Trash2 className="w-3 h-3" />
-        {t('ลบค้างส่ง', 'Backorder Deleted')}
-      </span>
-    );
+    return {
+      label: t('ลบค้างส่ง', 'Backorder Deleted'),
+      icon: <Trash2 className="w-3.5 h-3.5" />,
+      iconBox:
+        'bg-[#FF9500]/14 text-amber-700 dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]',
+      accentText: 'text-amber-700 dark:text-[#FF9F0A]',
+    };
   };
 
   const filterButtons: Array<{
@@ -160,35 +164,36 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
   ];
 
   return (
-    <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden">
-      {/* Header */}
-      <div className="shrink-0 macos-panel p-3 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-        <div className="flex items-center sm:items-start gap-2.5 sm:gap-3 min-w-0">
-          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#007AFF] dark:bg-[#0A84FF] text-white flex items-center justify-center shrink-0 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]">
-            <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
+    <div className="flex flex-col gap-3 flex-1 min-w-0 min-h-0 overflow-hidden w-full">
+      {/* macOS Pane Header */}
+      <header className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-0.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-[11px] macos-nav-active flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-[18px] h-[18px]" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+            <h2 className="text-[19px] sm:text-[21px] font-bold tracking-[-0.025em] text-[#1D1D1F] dark:text-[#F5F5F7] leading-tight truncate">
               {t('ประวัติ', 'History')}
             </h2>
-            <p className="hidden sm:block text-xs text-[var(--macos-text-secondary)]">
+            <p className="hidden sm:block text-[12px] text-[var(--macos-text-secondary)] truncate">
               {t(
-                'บันทึกผู้ดำเนินการ เวลา และค่าเดิมย้อนหลังเมื่อแก้ไขราคาสินค้า เปลี่ยนเงื่อนไขชำระ หรือลบใบเสนอราคา/ค้างส่ง',
-                'Tracks who changed product prices, altered payment terms, or deleted quotations/backorders with full prior values.'
+                'บันทึกเวลา ค่าเดิม–ค่าใหม่ และรายการที่ถูกลบย้อนหลัง',
+                'Tracks timestamps, before/after values, and deleted records.'
               )}
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+
+        <div className="flex items-center gap-2 shrink-0">
           {onDeleteAll && (
             <button
               type="button"
               onClick={onDeleteAll}
               disabled={refreshing || auditLogs.length === 0}
-              className="min-h-[34px] sm:min-h-[38px] px-3 sm:px-4 py-1 sm:py-1.5 rounded-full border border-[#FF3B30]/25 dark:border-[#FF453A]/30 bg-[#FF3B30]/[0.09] dark:bg-[#FF453A]/[0.14] hover:bg-[#FF3B30]/[0.15] dark:hover:bg-[#FF453A]/22 text-xs font-semibold text-[#D70015] dark:text-[#FF453A] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+              className="h-[34px] px-3.5 rounded-full macos-glass-btn hover:!bg-[#FF3B30]/[0.09] dark:hover:!bg-[#FF453A]/[0.16] text-[12px] font-medium text-[#D70015] dark:text-[#FF453A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>{t('ล้างประวัติทั้งหมด', 'Clear Audit History')}</span>
+              <span>{t('ล้างประวัติทั้งหมด', 'Clear All')}</span>
             </button>
           )}
           {onRefresh && (
@@ -196,51 +201,57 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
               type="button"
               onClick={handleManualRefresh}
               disabled={refreshing}
-              className="min-h-[34px] sm:min-h-[38px] px-3 sm:px-4 py-1 sm:py-1.5 rounded-full border border-[var(--macos-hairline)] bg-[var(--macos-surface)] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60 transition-colors"
+              className="h-[34px] px-3.5 rounded-full macos-glass-btn text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-all"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               <span>{t('รีเฟรชประวัติ', 'Refresh')}</span>
             </button>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* Filter Tabs + Search */}
-      <div className="shrink-0 macos-panel p-2.5 sm:p-3.5 space-y-2 sm:space-y-3">
-        <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
+      {/* Unified macOS Segmented Control + Search Field Toolbar */}
+      <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div
+          role="tablist"
+          aria-label={t('ตัวกรองประเภทประวัติ', 'History category filter')}
+          className="flex items-center overflow-x-auto max-w-full p-[3px] rounded-full bg-black/[0.055] dark:bg-white/[0.08] border border-[var(--macos-hairline-subtle)] backdrop-blur-xl gap-[2px] self-start"
+        >
           {filterButtons.map((btn) => {
             const active = category === btn.key;
             return (
               <button
                 key={btn.key}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => {
                   setCategory(btn.key);
                   setCurrentPage(1);
                 }}
-                className={`shrink-0 whitespace-nowrap min-h-[34px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`shrink-0 whitespace-nowrap h-[29px] px-3 rounded-full text-[12px] inline-flex items-center gap-1.5 transition-all cursor-pointer ${
                   active
-                    ? 'bg-[#007AFF] dark:bg-[#0A84FF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]'
-                    : 'bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F] dark:text-[#D1D1D6] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
+                    ? 'bg-white/95 dark:bg-white/[0.18] text-[#1D1D1F] dark:text-[#F5F5F7] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_6px_rgba(15,35,75,0.12)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_2px_6px_rgba(0,0,0,0.35)]'
+                    : 'text-[#1D1D1F]/70 dark:text-[#E5E5EA]/70 hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] font-medium'
                 }`}
               >
                 <span>{btn.label}</span>
                 <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                  className={`text-[11px] tabular-nums ${
                     active
-                      ? 'bg-white/20 text-white'
-                      : 'bg-white dark:bg-[#242428] text-[#48484A] dark:text-[#D1D1D6]'
+                      ? 'text-[#007AFF] dark:text-[#409CFF] font-semibold'
+                      : 'text-[var(--macos-text-secondary)]'
                   }`}
                 >
-                  {counts[btn.key]}
+                  {counts[btn.key].toLocaleString('en-US')}
                 </span>
               </button>
             );
           })}
         </div>
 
-        <div className="relative">
-          <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="relative w-full lg:w-[320px] xl:w-[360px] shrink-0">
+          <Search className="w-3.5 h-3.5 text-[var(--macos-text-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             ref={searchInputRef}
             type="text"
@@ -268,10 +279,10 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
               }
             }}
             placeholder={t(
-              'ค้นหาผู้แก้ไข, รหัสสินค้า, ชื่อลูกค้า, เลขใบเสนอราคา, PO...',
-              'Search actor, product code, customer, quote #, PO...'
+              'ค้นหารหัสสินค้า, ชื่อลูกค้า, PO, ผู้แก้ไข...',
+              'Search code, customer, PO, actor...'
             )}
-            className="w-full min-h-[40px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-full pl-10 pr-9 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
+            className="w-full h-[34px] bg-black/[0.045] dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.08] rounded-[9px] pl-8 pr-8 text-[13px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:bg-white dark:focus:bg-[#1C1C1E] focus:border-[#007AFF] dark:focus:border-[#0A84FF] focus:ring-2 focus:ring-[#007AFF]/20 transition-all"
           />
           {query && (
             <button
@@ -281,25 +292,25 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                 setCurrentPage(1);
               }}
               aria-label={t('ล้างคำค้นหา', 'Clear search')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.06] dark:hover:bg-white/[0.1]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
       </div>
 
-      {/* Log Entries */}
-      <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
+      {/* macOS Inset Grouped History List */}
+      <div className="flex-1 min-h-0 flex flex-col macos-panel rounded-2xl overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
         {pageItems.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center py-12 px-4 text-center space-y-1.5">
+          <div className="flex-1 flex flex-col items-center justify-center py-14 px-4 text-center space-y-1.5">
             <ShieldCheck className="w-8 h-8 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
-            <div className="text-sm font-semibold text-[var(--macos-text-secondary)]">
+            <div className="text-[13.5px] font-semibold text-[#1D1D1F]/80 dark:text-[#F5F5F7]/80">
               {auditLogs.length === 0
                 ? t('ยังไม่มีประวัติในระบบ', 'No history entries recorded yet')
                 : t('ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา', 'No matching audit entries found')}
             </div>
-            <p className="text-xs text-[var(--macos-text-secondary)]">
+            <p className="text-[12px] text-[var(--macos-text-secondary)] max-w-md">
               {t(
                 'ระบบจะบันทึกอัตโนมัติเมื่อมีการแก้ราคาสินค้า เปลี่ยนเงื่อนไขชำระ หรือลบใบเสนอราคา/ค้างส่ง',
                 'Entries are logged automatically on product price edits, payment term updates, and quotation/backorder deletions.'
@@ -309,13 +320,24 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
         ) : (
           <div
             ref={listScrollRef}
-            className="flex-1 min-h-0 overflow-y-auto scroll-touch p-2.5 sm:p-3.5 space-y-2.5 bg-[#F5F5F7]/45 dark:bg-[#161618]/35"
+            className="flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]"
           >
             {pageItems.map((entry, idx) => {
               const isExpanded = expandedId === entry.id;
               const hasPreview = Array.isArray(entry.itemsPreview) && entry.itemsPreview.length > 0;
               const before = entry.before || {};
               const after = entry.after || {};
+              const meta = getCategoryMeta(entry.category);
+
+              const beforePrice = Number(before.price) || 0;
+              const afterPrice = Number(after.price) || 0;
+              const priceChanged = Math.abs(beforePrice - afterPrice) > 0.001;
+              const beforeDisc = String(before.discount ?? '-');
+              const afterDisc = String(after.discount ?? '-');
+              const discChanged = beforeDisc !== afterDisc;
+              const beforeCash = String(before.cashPercent ?? '-');
+              const afterCash = String(after.cashPercent ?? '-');
+              const cashChanged = beforeCash !== afterCash;
 
               return (
                 <div
@@ -355,256 +377,294 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                       else searchInputRef.current?.focus();
                     }
                   }}
-                className="macos-panel p-3.5 sm:p-4 space-y-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] dark:focus-visible:ring-[#0A84FF]"
-              >
-                {/* Top Meta Row */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    {renderCategoryBadge(entry.category)}
-                    <span className="text-sm font-bold text-[#1D1D1F] dark:text-[#F5F5F7] break-words">
-                      {entry.targetLabel}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--macos-text-secondary)] tabular-nums shrink-0">
-                    {shouldShowAuditLogActor(entry) && (
-                      <span className="inline-flex items-center gap-1 font-semibold text-[#1D1D1F]/85 dark:text-[#F5F5F7]">
-                        <UserCheck className="w-3.5 h-3.5 text-[#007AFF] dark:text-[#0A84FF]" />
-                        {entry.actorName}
-                        {entry.actorName !== entry.actorUsername ? ` (@${entry.actorUsername})` : ''}
-                        <span className="text-[10px] font-medium text-[var(--macos-text-secondary)]">
-                          · {entry.actorRole}
-                        </span>
-                      </span>
-                    )}
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5" />
-                      {formatTimestamp(entry.createdAt)}
-                    </span>
-                    {onDeleteEntry && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void onDeleteEntry(entry.id);
-                        }}
-                        title={t('ลบรายการนี้', 'Delete this record')}
-                        aria-label={t('ลบประวัติรายการนี้', 'Delete this record')}
-                        className="p-1.5 rounded-full text-[var(--macos-text-secondary)] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.10] dark:hover:bg-[#FF453A]/20 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Human Summary */}
-                <div className="text-xs sm:text-sm font-medium text-[#1D1D1F]/85 dark:text-[#F5F5F7]">
-                  {entry.summary}
-                </div>
-
-                {/* Before / After Comparison Box */}
-                {entry.category === 'product_price' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs tabular-nums">
-                    <div className="rounded-xl border border-[var(--macos-hairline)] bg-[#F2F2F7]/75 dark:bg-[#1E1E22]/75 p-2.5 space-y-1">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--macos-text-secondary)]">
-                        {t('ค่าเดิม (Before)', 'Previous Value')}
-                      </div>
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
-                        <span>
-                          {t('ราคา:', 'Price:')}{' '}
-                          <strong>{formatPrice(Number(before.price) || 0)} ฿</strong>
-                        </span>
-                        <span>
-                          {t('ส่วนลด:', 'Disc:')}{' '}
-                          <strong>{String(before.discount ?? '-')}</strong>
-                        </span>
-                        <span>
-                          {t('เงินสด:', 'Cash:')}{' '}
-                          <strong>{String(before.cashPercent ?? '-')}</strong>
-                        </span>
-                      </div>
+                  className="group px-3.5 sm:px-5 py-3 hover:bg-[#007AFF]/[0.03] dark:hover:bg-[#0A84FF]/[0.06] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#007AFF] dark:focus-visible:ring-[#0A84FF]"
+                >
+                  <div className="flex items-start gap-3">
+                    {/* macOS Category Icon Tile */}
+                    <div
+                      className={`w-8 h-8 rounded-[9px] flex items-center justify-center shrink-0 mt-0.5 ${meta.iconBox}`}
+                    >
+                      {meta.icon}
                     </div>
-                    <div className="rounded-xl border border-[#007AFF]/20 dark:border-[#0A84FF]/30 bg-[#007AFF]/[0.07] dark:bg-[#0A84FF]/12 p-2.5 space-y-1">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#007AFF] dark:text-[#409CFF]">
-                        {t('ค่าใหม่ (After)', 'New Value')}
-                      </div>
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[#1D1D1F] dark:text-[#F5F5F7]">
-                        <span>
-                          {t('ราคา:', 'Price:')}{' '}
-                          <strong className="text-[#007AFF] dark:text-[#409CFF]">
-                            {formatPrice(Number(after.price) || 0)} ฿
-                          </strong>
-                        </span>
-                        <span>
-                          {t('ส่วนลด:', 'Disc:')}{' '}
-                          <strong>{String(after.discount ?? '-')}</strong>
-                        </span>
-                        <span>
-                          {t('เงินสด:', 'Cash:')}{' '}
-                          <strong>{String(after.cashPercent ?? '-')}</strong>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                )}
 
-                {entry.category === 'payment_term' && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-500/20 dark:border-indigo-400/25 bg-indigo-500/[0.06] dark:bg-indigo-950/25 px-3 py-2 text-xs">
-                    <span className="text-[var(--macos-text-secondary)]">
-                      {t('เงื่อนไขเดิม:', 'Previous:')}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-[var(--macos-surface)] border border-[var(--macos-hairline)] font-semibold text-[#1D1D1F]/85 dark:text-[#F5F5F7] line-through decoration-rose-400">
-                      {String(
-                        before.paymentTermLabel ||
-                          formatPaymentTermDisplay(String(before.paymentTerm || ''))
-                      )}
-                    </span>
-                    <ArrowRight className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                    <span className="text-[var(--macos-text-secondary)]">
-                      {t('เงื่อนไขใหม่:', 'Updated:')}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-bold">
-                      {String(
-                        after.paymentTermLabel ||
-                          formatPaymentTermDisplay(String(after.paymentTerm || ''))
-                      )}
-                    </span>
-                  </div>
-                )}
-
-                {(entry.category === 'quotation_delete' ||
-                  entry.category === 'backorder_delete') && (
-                  <div className="rounded-xl border border-[#FF3B30]/20 dark:border-[#FF453A]/25 bg-[#FF3B30]/[0.06] dark:bg-[#FF453A]/[0.10] p-3 space-y-2 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-[#D70015] dark:text-[#FF6961]">
-                        {t('ข้อมูลเดิมก่อนถูกลบ (ตรวจสอบย้อนหลัง)', 'Deleted Record Snapshot')}
-                      </span>
-                      {hasPreview && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedId((prev) => (prev === entry.id ? null : entry.id))
-                          }
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold bg-[var(--macos-surface)] border border-[#FF3B30]/20 dark:border-[#FF453A]/30 text-[#D70015] dark:text-[#FF6961] hover:bg-[#FF3B30]/[0.10] dark:hover:bg-[#FF453A]/20 cursor-pointer transition-colors"
-                        >
-                          <span>
-                            {isExpanded
-                              ? t('ซ่อนรายการสินค้าเดิม', 'Hide previous items')
-                              : t(
-                                  `ดูรายการสินค้าเดิม (${entry.itemsPreview?.length || 0} รายการ)`,
-                                  `View previous items (${entry.itemsPreview?.length || 0})`
-                                )}
+                    {/* Main Content */}
+                    <div className="flex-1 min-w-0 space-y-1">
+                      {/* Title + Right Metadata */}
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-1 md:gap-4 min-w-0">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                          <span className="text-[13.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] break-words leading-snug">
+                            {entry.targetLabel}
                           </span>
-                          {isExpanded ? (
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          ) : (
-                            <ChevronDown className="w-3.5 h-3.5" />
+                          <span className={`text-[11px] font-medium ${meta.accentText} shrink-0`}>
+                            {meta.label}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-[var(--macos-text-secondary)] tabular-nums shrink-0">
+                          {shouldShowAuditLogActor(entry) && (
+                            <>
+                              <span className="inline-flex items-center gap-1 font-medium text-[#1D1D1F]/80 dark:text-[#E5E5EA]">
+                                <UserCheck className="w-3 h-3 text-[#007AFF] dark:text-[#409CFF]" />
+                                {entry.actorName}
+                                {entry.actorName !== entry.actorUsername
+                                  ? ` (@${entry.actorUsername})`
+                                  : ''}
+                                <span className="font-normal text-[var(--macos-text-secondary)]">
+                                  · {entry.actorRole}
+                                </span>
+                              </span>
+                              <span className="hidden sm:inline" aria-hidden="true">·</span>
+                            </>
                           )}
-                        </button>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3 opacity-70" />
+                            {formatTimestamp(entry.createdAt)}
+                          </span>
+                          {onDeleteEntry && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void onDeleteEntry(entry.id);
+                              }}
+                              title={t('ลบรายการนี้', 'Delete this record')}
+                              aria-label={t('ลบประวัติรายการนี้', 'Delete this record')}
+                              className="p-1 rounded-[6px] text-[var(--macos-text-secondary)] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.10] dark:hover:bg-[#FF453A]/20 opacity-75 group-hover:opacity-100 transition-all cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Product Price Inline Diff */}
+                      {entry.category === 'product_price' && (
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] tabular-nums pt-0.5">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="text-[var(--macos-text-secondary)] text-[11.5px]">
+                              {t('ราคา', 'Price')}
+                            </span>
+                            {priceChanged ? (
+                              <>
+                                <span className="text-[var(--macos-text-secondary)] line-through decoration-[#FF3B30]/60">
+                                  {formatPrice(beforePrice)} ฿
+                                </span>
+                                <ArrowRight className="w-3 h-3 text-[var(--macos-text-secondary)] shrink-0" />
+                                <strong className="text-[#007AFF] dark:text-[#409CFF] font-semibold">
+                                  {formatPrice(afterPrice)} ฿
+                                </strong>
+                              </>
+                            ) : (
+                              <span className="text-[#1D1D1F]/80 dark:text-[#D1D1D6]">
+                                {formatPrice(afterPrice)} ฿
+                              </span>
+                            )}
+                          </span>
+
+                          <span className="hidden sm:inline text-[var(--macos-hairline)] select-none" aria-hidden="true">
+                            |
+                          </span>
+
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="text-[var(--macos-text-secondary)] text-[11.5px]">
+                              {t('ส่วนลด', 'Disc')}
+                            </span>
+                            {discChanged ? (
+                              <>
+                                <span className="text-[var(--macos-text-secondary)] line-through decoration-[#FF3B30]/60">
+                                  {beforeDisc}
+                                </span>
+                                <ArrowRight className="w-3 h-3 text-[var(--macos-text-secondary)] shrink-0" />
+                                <strong className="text-[#007AFF] dark:text-[#409CFF] font-semibold">
+                                  {afterDisc}
+                                </strong>
+                              </>
+                            ) : (
+                              <span className="text-[#1D1D1F]/80 dark:text-[#D1D1D6]">
+                                {afterDisc}
+                              </span>
+                            )}
+                          </span>
+
+                          <span className="hidden sm:inline text-[var(--macos-hairline)] select-none" aria-hidden="true">
+                            |
+                          </span>
+
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="text-[var(--macos-text-secondary)] text-[11.5px]">
+                              {t('เงินสด', 'Cash')}
+                            </span>
+                            {cashChanged ? (
+                              <>
+                                <span className="text-[var(--macos-text-secondary)] line-through decoration-[#FF3B30]/60">
+                                  {beforeCash}
+                                </span>
+                                <ArrowRight className="w-3 h-3 text-[var(--macos-text-secondary)] shrink-0" />
+                                <strong className="text-[#007AFF] dark:text-[#409CFF] font-semibold">
+                                  {afterCash}
+                                </strong>
+                              </>
+                            ) : (
+                              <span className="text-[#1D1D1F]/80 dark:text-[#D1D1D6]">
+                                {afterCash}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Payment Term Inline Diff */}
+                      {entry.category === 'payment_term' && (
+                        <div className="flex flex-wrap items-center gap-2 text-[12.5px] pt-0.5">
+                          <span className="text-[11.5px] text-[var(--macos-text-secondary)]">
+                            {t('เงื่อนไขชำระ', 'Payment Term')}
+                          </span>
+                          <span className="text-[var(--macos-text-secondary)] line-through decoration-[#FF3B30]/60">
+                            {String(
+                              before.paymentTermLabel ||
+                                formatPaymentTermDisplay(String(before.paymentTerm || ''))
+                            )}
+                          </span>
+                          <ArrowRight className="w-3 h-3 text-[#5856D6] dark:text-[#8E8CFF] shrink-0" />
+                          <strong className="text-[#5856D6] dark:text-[#8E8CFF] font-semibold">
+                            {String(
+                              after.paymentTermLabel ||
+                                formatPaymentTermDisplay(String(after.paymentTerm || ''))
+                            )}
+                          </strong>
+                        </div>
+                      )}
+
+                      {/* Deleted Record Compact Summary & Expandable Items */}
+                      {(entry.category === 'quotation_delete' ||
+                        entry.category === 'backorder_delete') && (
+                        <div className="pt-1 space-y-2 text-[12px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] tabular-nums text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
+                              <span>
+                                <span className="text-[var(--macos-text-secondary)]">
+                                  {t('วันที่เอกสาร', 'Doc Date')}:{' '}
+                                </span>
+                                <strong className="font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
+                                  {String(before.date || '-')}
+                                </strong>
+                              </span>
+                              <span>
+                                <span className="text-[var(--macos-text-secondary)]">
+                                  {t('ลูกค้า', 'Customer')}:{' '}
+                                </span>
+                                <strong className="font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
+                                  {String(before.customerName || '-')}
+                                  {before.customerBranch ? ` (${String(before.customerBranch)})` : ''}
+                                </strong>
+                              </span>
+                              <span>
+                                <span className="text-[var(--macos-text-secondary)]">
+                                  {entry.category === 'quotation_delete'
+                                    ? t('เงื่อนไขชำระ', 'Payment Term')
+                                    : t('เลขที่ PO', 'PO #')}
+                                  :{' '}
+                                </span>
+                                <strong className="font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
+                                  {entry.category === 'quotation_delete'
+                                    ? String(
+                                        before.paymentTermLabel ||
+                                          formatPaymentTermDisplay(String(before.paymentTerm || ''))
+                                      )
+                                    : String(before.poNumber || '-')}
+                                </strong>
+                              </span>
+                              <span>
+                                <span className="text-[var(--macos-text-secondary)]">
+                                  {t('ยอดสุทธิเดิม', 'Grand Total')}:{' '}
+                                </span>
+                                <strong className="text-[#D70015] dark:text-[#FF6961] font-semibold">
+                                  {formatPrice(Number(before.grandTotal) || 0)} ฿
+                                </strong>
+                              </span>
+                            </div>
+
+                            {hasPreview && (
+                              <button
+                                type="button"
+                                aria-expanded={isExpanded}
+                                onClick={() =>
+                                  setExpandedId((prev) => (prev === entry.id ? null : entry.id))
+                                }
+                                className="inline-flex items-center gap-1 h-[26px] px-2.5 rounded-[7px] text-[11px] font-medium border border-[var(--macos-hairline)] bg-white/80 dark:bg-[#2C2C2E] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
+                              >
+                                <span>
+                                  {isExpanded
+                                    ? t('ซ่อนรายการสินค้า', 'Hide items')
+                                    : t(
+                                        `ดูรายการสินค้า (${entry.itemsPreview?.length || 0})`,
+                                        `View items (${entry.itemsPreview?.length || 0})`
+                                      )}
+                                </span>
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+
+                          {Boolean(before.note) && (
+                            <div className="text-[11.5px] text-[var(--macos-text-secondary)]">
+                              {t('หมายเหตุเดิม:', 'Note:')} {String(before.note)}
+                            </div>
+                          )}
+
+                          {isExpanded && hasPreview && (
+                            <div className="overflow-x-auto rounded-[10px] border border-[var(--macos-hairline)] bg-black/[0.015] dark:bg-white/[0.025]">
+                              <table className="w-full text-left text-[11.5px] border-collapse">
+                                <thead>
+                                  <tr className="bg-[#F2F2F7]/90 dark:bg-[#1E1E22]/90 text-[#1D1D1F]/80 dark:text-[#D1D1D6] border-b border-[var(--macos-hairline)] text-center">
+                                    <th className="p-2 text-center font-semibold">{t('รหัส', 'Code')}</th>
+                                    <th className="p-2 text-center font-semibold">{t('รายการสินค้า', 'Product')}</th>
+                                    <th className="p-2 text-center font-semibold">{t('จำนวน', 'Qty')}</th>
+                                    <th className="p-2 text-center font-semibold">{t('ราคาเดิม', 'Price')}</th>
+                                    <th className="p-2 text-center font-semibold">{t('ส่วนลด', 'Disc')}</th>
+                                    <th className="p-2 text-center font-semibold">{t('รวมเงิน', 'Amount')}</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[var(--macos-hairline-subtle)] tabular-nums">
+                                  {entry.itemsPreview!.map((it, i) => (
+                                    <tr key={`${entry.id}-it-${i}`}>
+                                      <td className="p-2 font-mono-nums font-medium text-[#007AFF] dark:text-[#409CFF]">
+                                        {it.code}
+                                      </td>
+                                      <td className="p-2 text-[#1D1D1F] dark:text-[#F5F5F7]">
+                                        {it.name}
+                                      </td>
+                                      <td className="p-2 text-right">
+                                        {it.qty} {it.unit}
+                                      </td>
+                                      <td className="p-2 text-right">
+                                        {formatPrice(it.price)}
+                                      </td>
+                                      <td className="p-2 text-center">
+                                        {it.statusMode === 'free'
+                                          ? t('แถม', 'Free')
+                                          : it.statusMode === 'dash'
+                                            ? '-'
+                                            : it.discount || '0%'}
+                                      </td>
+                                      <td className="p-2 text-right font-semibold">
+                                        {formatPrice(it.lineTotal ?? 0)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
                       )}
                     </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] tabular-nums">
-                      <div>
-                        <span className="text-[#86868B] dark:text-[#98989D]">
-                          {t('วันที่เอกสาร:', 'Doc Date:')}{' '}
-                        </span>
-                        <strong className="text-[#1D1D1F] dark:text-[#F5F5F7]">
-                          {String(before.date || '-')}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-[#86868B] dark:text-[#98989D]">
-                          {t('ลูกค้า:', 'Customer:')}{' '}
-                        </span>
-                        <strong className="text-[#1D1D1F] dark:text-[#F5F5F7]">
-                          {String(before.customerName || '-')}
-                        </strong>
-                        {Boolean(before.customerBranch) && (
-                          <span className="block text-[10px] text-[#86868B] dark:text-[#98989D]">
-                            {t('สาขา:', 'Branch:')} {String(before.customerBranch)}
-                          </span>
-                        )}
-                      </div>
-                      <div>
-                        <span className="text-[#86868B] dark:text-[#98989D]">
-                          {entry.category === 'quotation_delete'
-                            ? t('เงื่อนไขชำระ:', 'Payment Term:')
-                            : t('เลขที่ PO:', 'PO #:' )}{' '}
-                        </span>
-                        <strong className="text-[#1D1D1F] dark:text-[#F5F5F7]">
-                          {entry.category === 'quotation_delete'
-                            ? String(
-                                before.paymentTermLabel ||
-                                  formatPaymentTermDisplay(String(before.paymentTerm || ''))
-                              )
-                            : String(before.poNumber || '-')}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-[#86868B] dark:text-[#98989D]">
-                          {t('ยอดสุทธิเดิม:', 'Grand Total:')}{' '}
-                        </span>
-                        <strong className="text-rose-700 dark:text-[#FF6961]">
-                          {formatPrice(Number(before.grandTotal) || 0)} ฿
-                        </strong>
-                      </div>
-                    </div>
-
-                    {Boolean(before.note) && (
-                      <div className="text-[11px] text-[#6E6E73] dark:text-[#D1D1D6]">
-                        <span className="font-semibold">{t('หมายเหตุเดิม:', 'Note:')}</span>{' '}
-                        {String(before.note)}
-                      </div>
-                    )}
-
-                    {isExpanded && hasPreview && (
-                      <div className="overflow-x-auto rounded-lg border border-[#FF3B30]/20 dark:border-[#FF453A]/25 bg-white dark:bg-[#3A3A3C]">
-                        <table className="w-full text-left text-[11px] border-collapse">
-                          <thead>
-                            <tr className="bg-[#FF3B30]/[0.09] dark:bg-[#FF453A]/[0.11] text-[#6E6E73] dark:text-[#D1D1D6] border-b border-rose-100 dark:border-[#FF453A]/25 text-center">
-                              <th className="p-2 text-center">{t('รหัส', 'Code')}</th>
-                              <th className="p-2 text-center">{t('รายการสินค้า', 'Product')}</th>
-                              <th className="p-2 text-center">{t('จำนวน', 'Qty')}</th>
-                              <th className="p-2 text-center">{t('ราคาเดิม', 'Price')}</th>
-                              <th className="p-2 text-center">{t('ส่วนลด', 'Disc')}</th>
-                              <th className="p-2 text-center">{t('รวมเงิน', 'Amount')}</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-black/[0.05] dark:divide-white/[0.08] tabular-nums">
-                            {entry.itemsPreview!.map((it, i) => (
-                              <tr key={`${entry.id}-it-${i}`}>
-                                <td className="p-2 font-mono-nums font-semibold text-[#0071E3] dark:text-[#0A84FF]">
-                                  {it.code}
-                                </td>
-                                <td className="p-2 text-[#1D1D1F] dark:text-[#F5F5F7]">
-                                  {it.name}
-                                </td>
-                                <td className="p-2 text-right">
-                                  {it.qty} {it.unit}
-                                </td>
-                                <td className="p-2 text-right">
-                                  {formatPrice(it.price)}
-                                </td>
-                                <td className="p-2 text-center">
-                                  {it.statusMode === 'free'
-                                    ? t('แถม', 'Free')
-                                    : it.statusMode === 'dash'
-                                      ? '-'
-                                      : it.discount || '0%'}
-                                </td>
-                                <td className="p-2 text-right font-semibold">
-                                  {formatPrice(it.lineTotal ?? 0)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
                   </div>
-                )}
-              </div>
+                </div>
               );
             })}
           </div>
