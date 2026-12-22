@@ -395,16 +395,16 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
             >
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
+                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] text-center">
                     <th className="p-3.5 w-12 text-center">{t('เลือก', 'Select')}</th>
-                    <th className="p-3.5 whitespace-nowrap">{t('รหัสสินค้า', 'Code')}</th>
-                    <th className="p-3.5">{t('ชื่อสินค้า', 'Product Name')}</th>
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('รหัสสินค้า', 'Code')}</th>
+                    <th className="p-3.5 text-center">{t('ชื่อสินค้า', 'Product Name')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('บรรจุ/ลัง', 'Pack/Carton')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('หน่วยนับ', 'Unit')}</th>
-                    <th className="p-3.5 text-right whitespace-nowrap">{t('ราคา', 'Price')}</th>
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('ราคา', 'Price')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('ส่วนลด', 'Discount')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('เงินสด', 'Cash')}</th>
-                    <th className="p-3.5">{t('หมายเหตุ', 'Remarks')}</th>
+                    <th className="p-3.5 text-center">{t('หมายเหตุ', 'Remarks')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>

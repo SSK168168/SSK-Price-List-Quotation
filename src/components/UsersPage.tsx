@@ -238,11 +238,11 @@ export const UsersPage: React.FC<UsersPageProps> = ({
             >
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
-                    <th className="p-3.5">{t('ชื่อผู้ใช้', 'Username')}</th>
-                    <th className="p-3.5">{t('สิทธิ์ (Role)', 'Role')}</th>
-                    <th className="p-3.5">{t('ชื่อ-นามสกุล', 'Full Name')}</th>
-                    <th className="p-3.5">{t('เบอร์โทร', 'Phone')}</th>
+                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] text-center">
+                    <th className="p-3.5 text-center">{t('ชื่อผู้ใช้', 'Username')}</th>
+                    <th className="p-3.5 text-center">{t('สิทธิ์ (Role)', 'Role')}</th>
+                    <th className="p-3.5 text-center">{t('ชื่อ-นามสกุล', 'Full Name')}</th>
+                    <th className="p-3.5 text-center">{t('เบอร์โทร', 'Phone')}</th>
                     <th className="p-3.5 text-center">{t('สถานะ', 'Status')}</th>
                     <th className="p-3.5 text-center">{t('จัดการ', 'Actions')}</th>
                   </tr>

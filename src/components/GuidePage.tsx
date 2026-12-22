@@ -322,26 +322,26 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                       <div className="overflow-x-auto macos-inset-group">
                         <table className="w-full text-left border-collapse text-xs sm:text-sm">
                           <thead>
-                            <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 border-b border-[var(--macos-hairline)] text-[#1D1D1F]/85 dark:text-[#F5F5F7]">
-                              <th className="py-2.5 px-3 font-bold whitespace-nowrap">
+                            <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 border-b border-[var(--macos-hairline)] text-[#1D1D1F]/85 dark:text-[#F5F5F7] text-center">
+                              <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">
                                 {t('ฟีเจอร์ / เมนู', 'Feature / Menu')}
                               </th>
                               {showUsersCol && (
-                                <th className="py-2.5 px-3 font-bold whitespace-nowrap">
+                                <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">
                                   {userRole === 'Sale'
                                     ? t('สิทธิ์ของคุณ (Sale)', 'Your Access (Sale)')
                                     : 'Sale'}
                                 </th>
                               )}
                               {showAdminCol && (
-                                <th className="py-2.5 px-3 font-bold whitespace-nowrap">
+                                <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">
                                   {userRole === 'Admin'
                                     ? t('สิทธิ์ของคุณ (Admin)', 'Your Access (Admin)')
                                     : 'Admin'}
                                 </th>
                               )}
                               {showSuperAdminCol && (
-                                <th className="py-2.5 px-3 font-bold whitespace-nowrap">
+                                <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">
                                   {t('สิทธิ์ของคุณ (Super Admin)', 'Your Access (Super Admin)')}
                                 </th>
                               )}

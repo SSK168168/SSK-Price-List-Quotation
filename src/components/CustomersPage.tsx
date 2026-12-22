@@ -273,13 +273,13 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
             >
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
-                    <th className="px-2.5 py-3 whitespace-nowrap">{t('รหัสลูกค้า', 'Customer Code')}</th>
-                    <th className="px-2.5 py-3">{t('ชื่อลูกค้า', 'Customer Name')}</th>
-                    <th className="px-2.5 py-3 whitespace-nowrap">{t('สาขา', 'Branch')}</th>
-                    <th className="px-2.5 py-3 whitespace-nowrap">{t('เบอร์โทร', 'Phone')}</th>
-                    <th className="px-2.5 py-3 whitespace-nowrap">{t('เลขผู้เสียภาษี', 'Tax ID')}</th>
-                    <th className="px-2.5 py-3 whitespace-nowrap">{t('การขนส่ง', 'Shipping')}</th>
+                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] text-center">
+                    <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('รหัสลูกค้า', 'Customer Code')}</th>
+                    <th className="px-2.5 py-3 text-center">{t('ชื่อลูกค้า', 'Customer Name')}</th>
+                    <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('สาขา', 'Branch')}</th>
+                    <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('เบอร์โทร', 'Phone')}</th>
+                    <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('เลขผู้เสียภาษี', 'Tax ID')}</th>
+                    <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('การขนส่ง', 'Shipping')}</th>
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('ชำระเงิน', 'Terms')}</th>
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                   </tr>

@@ -562,13 +562,13 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                       <div className="overflow-x-auto rounded-lg border border-[#FF3B30]/20 dark:border-[#FF453A]/25 bg-white dark:bg-[#3A3A3C]">
                         <table className="w-full text-left text-[11px] border-collapse">
                           <thead>
-                            <tr className="bg-[#FF3B30]/[0.09] dark:bg-[#FF453A]/[0.11] text-[#6E6E73] dark:text-[#D1D1D6] border-b border-rose-100 dark:border-[#FF453A]/25">
-                              <th className="p-2">{t('รหัส', 'Code')}</th>
-                              <th className="p-2">{t('รายการสินค้า', 'Product')}</th>
-                              <th className="p-2 text-right">{t('จำนวน', 'Qty')}</th>
-                              <th className="p-2 text-right">{t('ราคาเดิม', 'Price')}</th>
+                            <tr className="bg-[#FF3B30]/[0.09] dark:bg-[#FF453A]/[0.11] text-[#6E6E73] dark:text-[#D1D1D6] border-b border-rose-100 dark:border-[#FF453A]/25 text-center">
+                              <th className="p-2 text-center">{t('รหัส', 'Code')}</th>
+                              <th className="p-2 text-center">{t('รายการสินค้า', 'Product')}</th>
+                              <th className="p-2 text-center">{t('จำนวน', 'Qty')}</th>
+                              <th className="p-2 text-center">{t('ราคาเดิม', 'Price')}</th>
                               <th className="p-2 text-center">{t('ส่วนลด', 'Disc')}</th>
-                              <th className="p-2 text-right">{t('รวมเงิน', 'Amount')}</th>
+                              <th className="p-2 text-center">{t('รวมเงิน', 'Amount')}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-black/[0.05] dark:divide-white/[0.08] tabular-nums">

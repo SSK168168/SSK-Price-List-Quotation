@@ -1190,19 +1190,19 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 border-b border-[var(--macos-hairline)] font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
+                    <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 border-b border-[var(--macos-hairline)] font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] text-center">
                       <th className="p-3 text-center w-10 whitespace-nowrap">No.</th>
-                      <th className="p-3 whitespace-nowrap">{t('รหัสสินค้า', 'Code')}</th>
-                      <th className="p-3 min-w-[200px]">{t('รายละเอียดสินค้า', 'Description')}</th>
-                      <th className="p-3 whitespace-nowrap w-36">{t('วันส่งรายการนี้', 'Item Date')}</th>
+                      <th className="p-3 text-center whitespace-nowrap">{t('รหัสสินค้า', 'Code')}</th>
+                      <th className="p-3 text-center min-w-[200px]">{t('รายละเอียดสินค้า', 'Description')}</th>
+                      <th className="p-3 text-center whitespace-nowrap w-36">{t('วันส่งรายการนี้', 'Item Date')}</th>
                       <th className="p-3 text-center w-22 whitespace-nowrap">{t('จำนวน', 'Qty')}</th>
                       <th className="p-3 text-center w-20 whitespace-nowrap">{t('หน่วย', 'Unit')}</th>
-                      <th className="p-3 text-right w-28 whitespace-nowrap">{t('ราคา', 'Price')}</th>
+                      <th className="p-3 text-center w-28 whitespace-nowrap">{t('ราคา', 'Price')}</th>
                       <th className="p-3 text-center w-24 whitespace-nowrap">{t('ส่วนลด', 'Discount')}</th>
                       <th className="p-3 text-center w-22 whitespace-nowrap">{t('ลดพิเศษ %', 'Extra %')}</th>
                       <th className="p-3 text-center w-20 whitespace-nowrap">{t('สถานะ', 'Status')}</th>
                       <th className="p-3 text-center w-16 whitespace-nowrap">{t('เงินสด', 'Cash')}</th>
-                      <th className="p-3 text-right w-28 whitespace-nowrap">{t('จำนวนเงิน', 'Amount')}</th>
+                      <th className="p-3 text-center w-28 whitespace-nowrap">{t('จำนวนเงิน', 'Amount')}</th>
                       <th className="p-3 text-center w-24 whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                     </tr>
                   </thead>

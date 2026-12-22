@@ -362,16 +362,16 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
             >
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
-                    <th className="p-3 whitespace-nowrap">{t('วันที่', 'Date')}</th>
-                    <th className="p-3 whitespace-nowrap">{t('เลขที่ PO', 'PO No.')}</th>
-                    <th className="p-3 whitespace-nowrap">{t('รหัสลูกค้า', 'Cust ID')}</th>
-                    <th className="p-3 min-w-[160px]">{t('ชื่อลูกค้า', 'Customer Name')}</th>
-                    <th className="p-3 min-w-[130px]">{t('การขนส่ง', 'Shipping')}</th>
-                    <th className="p-3 min-w-[200px]">{t('สินค้า', 'Product')}</th>
+                  <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] font-semibold text-[#1D1D1F] dark:text-[#D1D1D6] text-center">
+                    <th className="p-3 text-center whitespace-nowrap">{t('วันที่', 'Date')}</th>
+                    <th className="p-3 text-center whitespace-nowrap">{t('เลขที่ PO', 'PO No.')}</th>
+                    <th className="p-3 text-center whitespace-nowrap">{t('รหัสลูกค้า', 'Cust ID')}</th>
+                    <th className="p-3 text-center min-w-[160px]">{t('ชื่อลูกค้า', 'Customer Name')}</th>
+                    <th className="p-3 text-center min-w-[130px]">{t('การขนส่ง', 'Shipping')}</th>
+                    <th className="p-3 text-center min-w-[200px]">{t('สินค้า', 'Product')}</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('จำนวน', 'Qty')}</th>
-                    <th className="p-3 text-right whitespace-nowrap">{t('ยอดสุทธิ', 'Amount')}</th>
-                    <th className="p-3 min-w-[120px]">{t('หมายเหตุ', 'Note')}</th>
+                    <th className="p-3 text-center whitespace-nowrap">{t('ยอดสุทธิ', 'Amount')}</th>
+                    <th className="p-3 text-center min-w-[120px]">{t('หมายเหตุ', 'Note')}</th>
                     {!readOnly && (
                       <th className="p-3 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                     )}
