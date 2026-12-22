@@ -180,6 +180,7 @@ import {
   popTopBackOverlay,
   pushPageToStack,
   resolvePopNavigation,
+  resolveProductCategoryFilterOnNavigation,
 } from './shared/historyBack';
 import { useBackHandler } from './hooks/useBackHandler';
 import type {
@@ -324,6 +325,7 @@ export default function App({
 
   const [activePage, setActivePage] = useState<PageId>('home');
   const [productCategoryFilter, setProductCategoryFilter] = useState<string>('');
+  const [productsNavVersion, setProductsNavVersion] = useState(0);
   const [products, setProducts] = useState<Product[]>(() => initialCache?.products ?? []);
   const [customers, setCustomers] = useState<Customer[]>(() => initialCache?.customers ?? []);
   const [quotations, setQuotations] = useState<QuotationRecord[]>(() => initialCache?.quotations ?? []);
@@ -688,6 +690,7 @@ export default function App({
       setDraft(createBlankDraft('', lang, ''));
       setIsEditingBackorder(false);
       setBackorderDraft(createBlankBackorderDraft());
+      setProductCategoryFilter('');
       setActivePage('home');
       showAlert(title, message, 'warning');
     },
@@ -1982,6 +1985,7 @@ export default function App({
       setDraft(createBlankDraft('', lang, ''));
       setIsEditingBackorder(false);
       setBackorderDraft(createBlankBackorderDraft());
+      setProductCategoryFilter('');
       setActivePage('home');
     });
   };
@@ -3799,7 +3803,10 @@ export default function App({
   useBackHandler(dialog.open, () => setDialog((d) => ({ ...d, open: false })));
 
   const navigateToPage = useCallback(
-    (nextPage: PageId | ((prev: PageId) => PageId)) => {
+    (
+      nextPage: PageId | ((prev: PageId) => PageId),
+      options?: { categoryFilter?: string }
+    ) => {
       const currentPage = activePageRef.current;
       const resolvedPage = typeof nextPage === 'function' ? nextPage(currentPage) : nextPage;
       const role = userRef.current?.role;
@@ -3814,6 +3821,14 @@ export default function App({
       }
       if (resolvedPage === 'audit-log' && !canViewAuditLogs(role)) {
         return;
+      }
+      const nextCatFilter = resolveProductCategoryFilterOnNavigation({
+        nextPage: resolvedPage,
+        explicitCategoryFilter: options?.categoryFilter,
+      });
+      setProductCategoryFilter(nextCatFilter);
+      if (resolvedPage === 'products' && !options?.categoryFilter) {
+        setProductsNavVersion((v) => v + 1);
       }
       if (resolvedPage !== currentPage) {
         const nextStack = pushPageToStack(pageStackRef.current, resolvedPage);
@@ -3895,6 +3910,12 @@ export default function App({
         if (currentPage === 'backorders' && isEditingBackorderRef.current) {
           setIsEditingBackorder(false);
           setBackorderDraft(createBlankBackorderDraft());
+        }
+        setProductCategoryFilter(
+          resolveProductCategoryFilterOnNavigation({ nextPage: decision.nextPage })
+        );
+        if (decision.nextPage === 'products') {
+          setProductsNavVersion((v) => v + 1);
         }
         activePageRef.current = decision.nextPage;
         setActivePage(decision.nextPage);
@@ -4478,8 +4499,7 @@ export default function App({
                   userRole={user.role}
                   onNavigate={navigateToPage}
                   onSelectCategory={(code) => {
-                    setProductCategoryFilter(code);
-                    navigateToPage('products');
+                    navigateToPage('products', { categoryFilter: code });
                   }}
                   onOpenNotifications={(notificationId) => handleOpenNotifications(notificationId)}
                 />
@@ -4494,6 +4514,7 @@ export default function App({
                   editingQuoteNumber={isEditingQuotation ? draft.quoteNumber : null}
                   userRole={user.role}
                   initialCategoryFilter={productCategoryFilter}
+                  categoryResetVersion={productsNavVersion}
                   onToggleSelect={handleToggleProductSelection}
                   onCreateProduct={handleCreateProduct}
                   onUpdateProduct={handleUpdateProduct}

@@ -23,10 +23,12 @@ import {
   moveListIndex,
   shouldHandleEscapeKey,
 } from '../shared/keyboardNav';
+import { paginateItems } from '../shared/pagination';
 import type { SelectedCopyItem } from '../shared/quotationHistoryHelpers';
 import { formatPrice } from '../shared/quotationMath';
 import { sortQuotationsForHistory } from '../shared/quotationSort';
 import type { QuotationRecord, UserRole } from '../shared/types';
+import { PaginationBar } from './PaginationBar';
 import { QuotationA4Sheet } from './QuotationA4Sheet';
 import { QuoteCopySelectModal, type QuoteCopyMode } from './QuoteCopySelectModal';
 import { ResponsiveA4Preview } from './ResponsiveA4Preview';
@@ -68,6 +70,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
 }) => {
   const { t, lang } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
   const [previewRecord, setPreviewRecord] = useState<QuotationRecord | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [copyModalState, setCopyModalState] = useState<{
@@ -80,6 +83,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   useBackHandler(Boolean(copyModalState), () => setCopyModalState(null));
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const desktopScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
   const previewDialogRef = useRef<HTMLDivElement | null>(null);
   const exportRef = useRef<HTMLDivElement | null>(null);
@@ -105,6 +110,17 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         (q.salesPhone || '').toLowerCase().includes(kw)
     );
   }, [sortedQuotations, deferredSearchQuery]);
+
+  const { pageItems, safePage, totalPages, totalItems, startItem, endItem } = useMemo(
+    () => paginateItems(filtered, currentPage),
+    [filtered, currentPage]
+  );
+
+  const handlePageChange = (nextPage: number) => {
+    setCurrentPage(nextPage);
+    if (desktopScrollRef.current) desktopScrollRef.current.scrollTop = 0;
+    if (mobileScrollRef.current) mobileScrollRef.current.scrollTop = 0;
+  };
 
   useEffect(() => {
     if (!previewRecord) return;
@@ -155,8 +171,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           </h2>
           <p className="text-xs sm:text-sm text-[var(--macos-text-secondary)] tabular-nums">
             {t(
-              `ทั้งหมด ${filtered.length} ฉบับ`,
-              `${filtered.length} quotations`
+              `ทั้งหมด ${filtered.length.toLocaleString('en-US')} ฉบับ`,
+              `${filtered.length.toLocaleString('en-US')} quotations`
             )}
           </p>
         </div>
@@ -170,15 +186,22 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           type="text"
           data-search-input="true"
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setCurrentPage(1);
+          }}
           onKeyDown={(e) => {
             if (isImeComposingEvent(e)) return;
             if (e.key === 'Escape') {
               e.preventDefault();
-              if (searchQuery) setSearchQuery('');
-              else e.currentTarget.blur();
+              if (searchQuery) {
+                setSearchQuery('');
+                setCurrentPage(1);
+              } else {
+                e.currentTarget.blur();
+              }
             } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-              if (filtered.length > 0) {
+              if (pageItems.length > 0) {
                 e.preventDefault();
                 focusRow(0);
               }
@@ -195,6 +218,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             type="button"
             onClick={() => {
               setSearchQuery('');
+              setCurrentPage(1);
               searchInputRef.current?.focus();
             }}
             className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors"
@@ -217,7 +241,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         ) : (
           <>
             {/* Desktop / Tablet Table */}
-            <div className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
+            <div
+              ref={desktopScrollRef}
+              className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
+            >
               <table className="w-full text-center border-collapse text-xs sm:text-sm">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
@@ -231,7 +258,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
-                  {filtered.map((q, rowIdx) => (
+                  {pageItems.map((q, rowIdx) => (
                     <tr
                       key={q.quoteNumber}
                       ref={(el) => {
@@ -243,11 +270,23 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         if (e.target !== e.currentTarget) return;
                         if (e.key === 'ArrowDown') {
                           e.preventDefault();
-                          if (rowIdx < filtered.length - 1) focusRow(rowIdx + 1);
+                          if (rowIdx < pageItems.length - 1) focusRow(rowIdx + 1);
                         } else if (e.key === 'ArrowUp') {
                           e.preventDefault();
                           if (rowIdx === 0) searchInputRef.current?.focus();
                           else focusRow(rowIdx - 1);
+                        } else if (e.key === 'ArrowLeft') {
+                          if (safePage > 1) {
+                            e.preventDefault();
+                            handlePageChange(safePage - 1);
+                            requestAnimationFrame(() => focusRow(0));
+                          }
+                        } else if (e.key === 'ArrowRight') {
+                          if (safePage < totalPages) {
+                            e.preventDefault();
+                            handlePageChange(safePage + 1);
+                            requestAnimationFrame(() => focusRow(0));
+                          }
                         } else if (e.key === 'Enter') {
                           e.preventDefault();
                           setPreviewRecord(q);
@@ -381,8 +420,11 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             </div>
 
             {/* Mobile Cards (swipe-to-reveal actions only; tap card to open preview) */}
-            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]">
-              {filtered.map((q) => (
+            <div
+              ref={mobileScrollRef}
+              className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]"
+            >
+              {pageItems.map((q) => (
                 <SwipeableRow
                   key={q.quoteNumber}
                   actions={[
@@ -480,6 +522,15 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             </div>
           </>
         )}
+
+        <PaginationBar
+          safePage={safePage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          startItem={startItem}
+          endItem={endItem}
+          onPageChange={handlePageChange}
+        />
       </div>
 
       {/* History Preview Modal */}

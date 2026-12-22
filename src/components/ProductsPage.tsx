@@ -3,8 +3,6 @@ import { createPortal } from 'react-dom';
 import {
   CheckSquare,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   PackageOpen,
   Pencil,
@@ -16,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { PaginationBar } from './PaginationBar';
 import { SwipeableRow } from './SwipeableRow';
 import { buildCategoryCards, matchesCategoryCard } from '../shared/categoryRules';
 import { getCategoryLabel } from '../shared/i18n';
@@ -25,6 +24,7 @@ import {
   shouldHandleEscapeKey,
   shouldTriggerDialogEnter,
 } from '../shared/keyboardNav';
+import { paginateItems } from '../shared/pagination';
 import {
   detectCategoryCode,
   formatPrice,
@@ -42,6 +42,7 @@ interface ProductsPageProps {
   editingQuoteNumber: string | null;
   userRole: UserRole;
   initialCategoryFilter?: string;
+  categoryResetVersion?: number;
   onToggleSelect: (product: Product, checked: boolean) => void;
   onCreateProduct: (data: Partial<Product>) => Promise<void>;
   onUpdateProduct: (id: string, data: Partial<Product>) => Promise<void>;
@@ -59,6 +60,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   editingQuoteNumber,
   userRole,
   initialCategoryFilter = '',
+  categoryResetVersion = 0,
   onToggleSelect,
   onCreateProduct,
   onUpdateProduct,
@@ -68,14 +70,12 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   const { lang, t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>(initialCategoryFilter);
+  const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
-    if (initialCategoryFilter !== undefined) {
-      setCategoryFilter(initialCategoryFilter);
-    }
-  }, [initialCategoryFilter]);
-
-  const [currentPage, setCurrentPage] = useState(1);
+    setCategoryFilter(initialCategoryFilter ?? '');
+    setCurrentPage(1);
+  }, [initialCategoryFilter, categoryResetVersion]);
 
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -95,6 +95,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   const [fNote, setFNote] = useState('-');
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const desktopScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
   const detailDialogRef = useRef<HTMLDivElement | null>(null);
   const formDialogRef = useRef<HTMLDivElement | null>(null);
@@ -129,12 +131,16 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
     });
   }, [products, categoryFilter, activeCategoryCard, deferredSearchQuery]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / ROWS_PER_PAGE));
-  const safePage = Math.min(currentPage, totalPages);
-  const pageItems = filteredProducts.slice(
-    (safePage - 1) * ROWS_PER_PAGE,
-    safePage * ROWS_PER_PAGE
+  const { pageItems, safePage, totalPages, totalItems, startItem, endItem } = useMemo(
+    () => paginateItems(filteredProducts, currentPage, ROWS_PER_PAGE),
+    [filteredProducts, currentPage]
   );
+
+  const handlePageChange = (nextPage: number) => {
+    setCurrentPage(nextPage);
+    if (desktopScrollRef.current) desktopScrollRef.current.scrollTop = 0;
+    if (mobileScrollRef.current) mobileScrollRef.current.scrollTop = 0;
+  };
 
   useEffect(() => {
     if (!detailProduct && !formOpen) return;
@@ -383,7 +389,10 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
         ) : (
           <>
             {/* Desktop / Tablet Table */}
-            <div className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
+            <div
+              ref={desktopScrollRef}
+              className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
+            >
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
@@ -427,13 +436,13 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                           } else if (e.key === 'ArrowLeft') {
                             if (safePage > 1) {
                               e.preventDefault();
-                              setCurrentPage((prev) => Math.max(1, prev - 1));
+                              handlePageChange(safePage - 1);
                               requestAnimationFrame(() => focusRow(0));
                             }
                           } else if (e.key === 'ArrowRight') {
                             if (safePage < totalPages) {
                               e.preventDefault();
-                              setCurrentPage((prev) => Math.min(totalPages, prev + 1));
+                              handlePageChange(safePage + 1);
                               requestAnimationFrame(() => focusRow(0));
                             }
                           } else if (e.key === 'Enter') {
@@ -546,7 +555,10 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
             </div>
 
             {/* Mobile Cards (swipe-to-reveal actions only; tap card to open details) */}
-            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]">
+            <div
+              ref={mobileScrollRef}
+              className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]"
+            >
               {pageItems.map((p) => {
                 const isSelected = !isEditingQuotation && selectedProductIds.has(p.id);
                 return (
@@ -646,43 +658,14 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
         )}
 
         {/* Pagination */}
-        <div className="shrink-0 px-3 sm:px-4 py-2 sm:py-3 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)] flex flex-col sm:flex-row items-center justify-between gap-1.5 sm:gap-2 text-xs text-[var(--macos-text-secondary)]">
-          <span className="tabular-nums">
-            {t('แสดง', 'Showing')}{' '}
-            {filteredProducts.length === 0
-              ? 0
-              : ((safePage - 1) * ROWS_PER_PAGE + 1).toLocaleString('en-US')}{' '}
-            - {Math.min(safePage * ROWS_PER_PAGE, filteredProducts.length).toLocaleString('en-US')}{' '}
-            {t('จากทั้งหมด', 'of')} {filteredProducts.length.toLocaleString('en-US')}{' '}
-            {t('รายการ', 'items')}
-          </span>
-          {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-2 w-full sm:w-auto">
-              <button
-                type="button"
-                disabled={safePage === 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1 px-4 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-white dark:bg-[#323236] text-[#1D1D1F] dark:text-[#F5F5F7] disabled:opacity-40 transition-colors"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                <span>{t('ก่อนหน้า', 'Prev')}</span>
-              </button>
-              <span className="px-2 font-semibold tabular-nums whitespace-nowrap text-[#1D1D1F] dark:text-[#F5F5F7]">
-                {t('หน้า', 'Page')} {safePage.toLocaleString('en-US')} /{' '}
-                {totalPages.toLocaleString('en-US')}
-              </span>
-              <button
-                type="button"
-                disabled={safePage === totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1 px-4 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-white dark:bg-[#323236] text-[#1D1D1F] dark:text-[#F5F5F7] disabled:opacity-40 transition-colors"
-              >
-                <span>{t('ถัดไป', 'Next')}</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
+        <PaginationBar
+          safePage={safePage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          startItem={startItem}
+          endItem={endItem}
+          onPageChange={handlePageChange}
+        />
       </div>
 
       {/* Product Detail Modal */}

@@ -22,8 +22,10 @@ import {
 } from '../shared/auditLog';
 import { getLocale } from '../shared/i18n';
 import { isImeComposingEvent } from '../shared/keyboardNav';
+import { paginateItems } from '../shared/pagination';
 import { formatPrice } from '../shared/quotationMath';
 import type { AuditLogCategory, AuditLogEntry } from '../shared/types';
+import { PaginationBar } from './PaginationBar';
 
 interface AuditLogPageProps {
   auditLogs: AuditLogEntry[];
@@ -41,9 +43,11 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
   const { lang, t } = useLanguage();
   const [category, setCategory] = useState<'all' | AuditLogCategory>('all');
   const [query, setQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
   const entryRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const focusEntry = (index: number) => {
@@ -74,6 +78,18 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
     () => filterAuditLogs(auditLogs, { category, query }),
     [auditLogs, category, query]
   );
+
+  const { pageItems, safePage, totalPages, totalItems, startItem, endItem } = useMemo(
+    () => paginateItems(filtered, currentPage),
+    [filtered, currentPage]
+  );
+
+  const handlePageChange = (nextPage: number) => {
+    setCurrentPage(nextPage);
+    if (listScrollRef.current) {
+      listScrollRef.current.scrollTop = 0;
+    }
+  };
 
   const handleManualRefresh = async () => {
     if (!onRefresh || refreshing) return;
@@ -144,18 +160,18 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden">
       {/* Header */}
-      <div className="macos-panel p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[#007AFF] dark:bg-[#0A84FF] text-white flex items-center justify-center shrink-0 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]">
-            <ShieldCheck className="w-5 h-5" />
+      <div className="shrink-0 macos-panel p-3 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex items-center sm:items-start gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[#007AFF] dark:bg-[#0A84FF] text-white flex items-center justify-center shrink-0 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]">
+            <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7]">
+            <h2 className="text-base sm:text-lg font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
               {t('ประวัติ', 'History')}
             </h2>
-            <p className="text-xs text-[var(--macos-text-secondary)]">
+            <p className="hidden sm:block text-xs text-[var(--macos-text-secondary)]">
               {t(
                 'บันทึกผู้ดำเนินการ เวลา และค่าเดิมย้อนหลังเมื่อแก้ไขราคาสินค้า เปลี่ยนเงื่อนไขชำระ หรือลบใบเสนอราคา/ค้างส่ง',
                 'Tracks who changed product prices, altered payment terms, or deleted quotations/backorders with full prior values.'
@@ -169,7 +185,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
               type="button"
               onClick={onDeleteAll}
               disabled={refreshing || auditLogs.length === 0}
-              className="min-h-[38px] px-4 py-1.5 rounded-full border border-[#FF3B30]/25 dark:border-[#FF453A]/30 bg-[#FF3B30]/[0.09] dark:bg-[#FF453A]/[0.14] hover:bg-[#FF3B30]/[0.15] dark:hover:bg-[#FF453A]/22 text-xs font-semibold text-[#D70015] dark:text-[#FF453A] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+              className="min-h-[34px] sm:min-h-[38px] px-3 sm:px-4 py-1 sm:py-1.5 rounded-full border border-[#FF3B30]/25 dark:border-[#FF453A]/30 bg-[#FF3B30]/[0.09] dark:bg-[#FF453A]/[0.14] hover:bg-[#FF3B30]/[0.15] dark:hover:bg-[#FF453A]/22 text-xs font-semibold text-[#D70015] dark:text-[#FF453A] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{t('ล้างประวัติทั้งหมด', 'Clear Audit History')}</span>
@@ -180,7 +196,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
               type="button"
               onClick={handleManualRefresh}
               disabled={refreshing}
-              className="min-h-[38px] px-4 py-1.5 rounded-full border border-[var(--macos-hairline)] bg-[var(--macos-surface)] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60 transition-colors"
+              className="min-h-[34px] sm:min-h-[38px] px-3 sm:px-4 py-1 sm:py-1.5 rounded-full border border-[var(--macos-hairline)] bg-[var(--macos-surface)] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60 transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               <span>{t('รีเฟรชประวัติ', 'Refresh')}</span>
@@ -190,16 +206,19 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
       </div>
 
       {/* Filter Tabs + Search */}
-      <div className="macos-panel p-3.5 space-y-3">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="shrink-0 macos-panel p-2.5 sm:p-3.5 space-y-2 sm:space-y-3">
+        <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
           {filterButtons.map((btn) => {
             const active = category === btn.key;
             return (
               <button
                 key={btn.key}
                 type="button"
-                onClick={() => setCategory(btn.key)}
-                className={`min-h-[34px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                onClick={() => {
+                  setCategory(btn.key);
+                  setCurrentPage(1);
+                }}
+                className={`shrink-0 whitespace-nowrap min-h-[34px] px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#007AFF] dark:bg-[#0A84FF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]'
                     : 'bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F] dark:text-[#D1D1D6] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C]'
@@ -227,18 +246,22 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
             type="text"
             data-search-input="true"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setCurrentPage(1);
+            }}
             onKeyDown={(e) => {
               if (isImeComposingEvent(e)) return;
               if (e.key === 'Escape') {
                 e.preventDefault();
                 if (query) {
                   setQuery('');
+                  setCurrentPage(1);
                 } else {
                   e.currentTarget.blur();
                 }
               } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-                if (filtered.length > 0) {
+                if (pageItems.length > 0) {
                   e.preventDefault();
                   focusEntry(0);
                 }
@@ -253,7 +276,10 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
           {query && (
             <button
               type="button"
-              onClick={() => setQuery('')}
+              onClick={() => {
+                setQuery('');
+                setCurrentPage(1);
+              }}
               aria-label={t('ล้างคำค้นหา', 'Clear search')}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.06] dark:hover:bg-white/[0.1]"
             >
@@ -264,55 +290,71 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
       </div>
 
       {/* Log Entries */}
-      {filtered.length === 0 ? (
-        <div className="macos-panel py-12 px-4 text-center space-y-1.5">
-          <ShieldCheck className="w-8 h-8 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
-          <div className="text-sm font-semibold text-[var(--macos-text-secondary)]">
-            {auditLogs.length === 0
-              ? t('ยังไม่มีประวัติในระบบ', 'No history entries recorded yet')
-              : t('ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา', 'No matching audit entries found')}
+      <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
+        {pageItems.length === 0 ? (
+          <div className="flex-1 flex flex-col items-center justify-center py-12 px-4 text-center space-y-1.5">
+            <ShieldCheck className="w-8 h-8 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
+            <div className="text-sm font-semibold text-[var(--macos-text-secondary)]">
+              {auditLogs.length === 0
+                ? t('ยังไม่มีประวัติในระบบ', 'No history entries recorded yet')
+                : t('ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา', 'No matching audit entries found')}
+            </div>
+            <p className="text-xs text-[var(--macos-text-secondary)]">
+              {t(
+                'ระบบจะบันทึกอัตโนมัติเมื่อมีการแก้ราคาสินค้า เปลี่ยนเงื่อนไขชำระ หรือลบใบเสนอราคา/ค้างส่ง',
+                'Entries are logged automatically on product price edits, payment term updates, and quotation/backorder deletions.'
+              )}
+            </p>
           </div>
-          <p className="text-xs text-[var(--macos-text-secondary)]">
-            {t(
-              'ระบบจะบันทึกอัตโนมัติเมื่อมีการแก้ราคาสินค้า เปลี่ยนเงื่อนไขชำระ หรือลบใบเสนอราคา/ค้างส่ง',
-              'Entries are logged automatically on product price edits, payment term updates, and quotation/backorder deletions.'
-            )}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          {filtered.map((entry, idx) => {
-            const isExpanded = expandedId === entry.id;
-            const hasPreview = Array.isArray(entry.itemsPreview) && entry.itemsPreview.length > 0;
-            const before = entry.before || {};
-            const after = entry.after || {};
+        ) : (
+          <div
+            ref={listScrollRef}
+            className="flex-1 min-h-0 overflow-y-auto scroll-touch p-2.5 sm:p-3.5 space-y-2.5 bg-[#F5F5F7]/45 dark:bg-[#161618]/35"
+          >
+            {pageItems.map((entry, idx) => {
+              const isExpanded = expandedId === entry.id;
+              const hasPreview = Array.isArray(entry.itemsPreview) && entry.itemsPreview.length > 0;
+              const before = entry.before || {};
+              const after = entry.after || {};
 
-            return (
-              <div
-                key={entry.id}
-                ref={(el) => {
-                  entryRefs.current[idx] = el;
-                }}
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (isImeComposingEvent(e)) return;
-                  if (e.target !== e.currentTarget) return;
-                  if (e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    if (idx < filtered.length - 1) focusEntry(idx + 1);
-                  } else if (e.key === 'ArrowUp') {
-                    e.preventDefault();
-                    if (idx === 0) searchInputRef.current?.focus();
-                    else focusEntry(idx - 1);
-                  } else if (e.key === 'Enter' && hasPreview) {
-                    e.preventDefault();
-                    setExpandedId((prev) => (prev === entry.id ? null : entry.id));
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    if (isExpanded) setExpandedId(null);
-                    else searchInputRef.current?.focus();
-                  }
-                }}
+              return (
+                <div
+                  key={entry.id}
+                  ref={(el) => {
+                    entryRefs.current[idx] = el;
+                  }}
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (isImeComposingEvent(e)) return;
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      if (idx < pageItems.length - 1) focusEntry(idx + 1);
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      if (idx === 0) searchInputRef.current?.focus();
+                      else focusEntry(idx - 1);
+                    } else if (e.key === 'ArrowLeft') {
+                      if (safePage > 1) {
+                        e.preventDefault();
+                        handlePageChange(safePage - 1);
+                        requestAnimationFrame(() => focusEntry(0));
+                      }
+                    } else if (e.key === 'ArrowRight') {
+                      if (safePage < totalPages) {
+                        e.preventDefault();
+                        handlePageChange(safePage + 1);
+                        requestAnimationFrame(() => focusEntry(0));
+                      }
+                    } else if (e.key === 'Enter' && hasPreview) {
+                      e.preventDefault();
+                      setExpandedId((prev) => (prev === entry.id ? null : entry.id));
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      if (isExpanded) setExpandedId(null);
+                      else searchInputRef.current?.focus();
+                    }
+                  }}
                 className="macos-panel p-3.5 sm:p-4 space-y-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF] dark:focus-visible:ring-[#0A84FF]"
               >
                 {/* Top Meta Row */}
@@ -563,10 +605,20 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        )}
+
+        <PaginationBar
+          safePage={safePage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          startItem={startItem}
+          endItem={endItem}
+          onPageChange={handlePageChange}
+        />
+      </div>
     </div>
   );
 };

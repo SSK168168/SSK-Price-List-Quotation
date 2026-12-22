@@ -7,7 +7,9 @@ import {
   isTopmostDialog,
   shouldHandleEscapeKey,
 } from '../shared/keyboardNav';
+import { paginateItems } from '../shared/pagination';
 import type { UserAccount, UserRole, UserStatus } from '../shared/types';
+import { PaginationBar } from './PaginationBar';
 import { SwipeableRow } from './SwipeableRow';
 import { useBackHandler } from '../hooks/useBackHandler';
 
@@ -31,6 +33,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
   const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
 
   useBackHandler(formOpen, () => setFormOpen(false));
 
@@ -40,8 +43,21 @@ export const UsersPage: React.FC<UsersPageProps> = ({
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [status, setStatus] = useState<UserStatus>('Active');
+  const desktopScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
   const formDialogRef = useRef<HTMLDivElement | null>(null);
+
+  const { pageItems, safePage, totalPages, totalItems, startItem, endItem } = paginateItems(
+    users,
+    currentPage
+  );
+
+  const handlePageChange = (nextPage: number) => {
+    setCurrentPage(nextPage);
+    if (desktopScrollRef.current) desktopScrollRef.current.scrollTop = 0;
+    if (mobileScrollRef.current) mobileScrollRef.current.scrollTop = 0;
+  };
 
   useEffect(() => {
     if (!formOpen) return;
@@ -216,7 +232,10 @@ export const UsersPage: React.FC<UsersPageProps> = ({
           </div>
         ) : (
           <>
-            <div className="hidden lg:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
+            <div
+              ref={desktopScrollRef}
+              className="hidden lg:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
+            >
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
@@ -229,7 +248,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
-                  {users.map((u, rowIdx) => {
+                  {pageItems.map((u, rowIdx) => {
                     const isSelf =
                       u.username.toLowerCase() === currentUsername.toLowerCase();
                     return (
@@ -244,10 +263,22 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                           if (e.target !== e.currentTarget) return;
                           if (e.key === 'ArrowDown') {
                             e.preventDefault();
-                            if (rowIdx < users.length - 1) focusRow(rowIdx + 1);
+                            if (rowIdx < pageItems.length - 1) focusRow(rowIdx + 1);
                           } else if (e.key === 'ArrowUp') {
                             e.preventDefault();
                             if (rowIdx > 0) focusRow(rowIdx - 1);
+                          } else if (e.key === 'ArrowLeft') {
+                            if (safePage > 1) {
+                              e.preventDefault();
+                              handlePageChange(safePage - 1);
+                              requestAnimationFrame(() => focusRow(0));
+                            }
+                          } else if (e.key === 'ArrowRight') {
+                            if (safePage < totalPages) {
+                              e.preventDefault();
+                              handlePageChange(safePage + 1);
+                              requestAnimationFrame(() => focusRow(0));
+                            }
                           } else if (e.key === 'Enter') {
                             e.preventDefault();
                             openEdit(u);
@@ -306,8 +337,11 @@ export const UsersPage: React.FC<UsersPageProps> = ({
               </table>
             </div>
 
-            <div className="lg:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]">
-              {users.map((u) => {
+            <div
+              ref={mobileScrollRef}
+              className="lg:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]"
+            >
+              {pageItems.map((u) => {
                 const isSelf =
                   u.username.toLowerCase() === currentUsername.toLowerCase();
                 return (
@@ -360,6 +394,15 @@ export const UsersPage: React.FC<UsersPageProps> = ({
             </div>
           </>
         )}
+
+        <PaginationBar
+          safePage={safePage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          startItem={startItem}
+          endItem={endItem}
+          onPageChange={handlePageChange}
+        />
       </div>
 
       {formOpen &&

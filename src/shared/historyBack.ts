@@ -80,6 +80,17 @@ export function pushPageToStack(stack: readonly PageId[], nextPage: PageId): Pag
   return [...base, nextPage];
 }
 
+export function resolveProductCategoryFilterOnNavigation(params: {
+  nextPage: PageId;
+  explicitCategoryFilter?: string;
+}): string {
+  if (params.nextPage !== 'products') {
+    return '';
+  }
+  const explicit = typeof params.explicitCategoryFilter === 'string' ? params.explicitCategoryFilter.trim() : '';
+  return explicit;
+}
+
 export function resolvePopNavigation(params: {
   currentPage: PageId;
   pageStack: readonly PageId[];

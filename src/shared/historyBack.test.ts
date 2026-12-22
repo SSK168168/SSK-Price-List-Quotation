@@ -11,6 +11,7 @@ import {
   pushPageToStack,
   registerBackOverlay,
   resolvePopNavigation,
+  resolveProductCategoryFilterOnNavigation,
 } from './historyBack';
 
 test('isAppHistoryState validates guard and page entries accurately', () => {
@@ -185,4 +186,27 @@ test('LIFO overlay stack pops most recently opened modal first and ignores unmou
 
   assert.equal(hasBackOverlays(), false);
   assert.equal(popTopBackOverlay(), false);
+});
+
+test('resolveProductCategoryFilterOnNavigation resets to all categories unless explicitly entering products with a category', () => {
+  assert.equal(
+    resolveProductCategoryFilterOnNavigation({ nextPage: 'products' }),
+    ''
+  );
+  assert.equal(
+    resolveProductCategoryFilterOnNavigation({ nextPage: 'products', explicitCategoryFilter: '' }),
+    ''
+  );
+  assert.equal(
+    resolveProductCategoryFilterOnNavigation({ nextPage: 'products', explicitCategoryFilter: 'col:tools' }),
+    'col:tools'
+  );
+  assert.equal(
+    resolveProductCategoryFilterOnNavigation({ nextPage: 'home', explicitCategoryFilter: 'col:tools' }),
+    ''
+  );
+  assert.equal(
+    resolveProductCategoryFilterOnNavigation({ nextPage: 'quotation', explicitCategoryFilter: 'col:hardware' }),
+    ''
+  );
 });

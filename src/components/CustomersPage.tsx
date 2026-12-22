@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { PaginationBar } from './PaginationBar';
 import { SwipeableRow } from './SwipeableRow';
 import { getPaymentTermLabel } from '../shared/i18n';
 import {
@@ -18,6 +19,7 @@ import {
   shouldHandleEscapeKey,
   shouldTriggerDialogEnter,
 } from '../shared/keyboardNav';
+import { paginateItems } from '../shared/pagination';
 import { normalizePaymentTermValue } from '../shared/quotationMath';
 import { sortCustomers, type CustomerSortMode } from '../shared/customerUtils';
 import type { Customer, UserRole } from '../shared/types';
@@ -40,6 +42,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
 }) => {
   const { lang, t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
   const [sortMode, setSortMode] = useState<CustomerSortMode>(() => {
     try {
       return (localStorage.getItem('sskCustomerSortMode') as CustomerSortMode) || 'code';
@@ -65,6 +68,8 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   const [paymentTerm, setPaymentTerm] = useState('30');
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const desktopScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
   const detailDialogRef = useRef<HTMLDivElement | null>(null);
   const formDialogRef = useRef<HTMLDivElement | null>(null);
@@ -88,6 +93,17 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
         c.taxId.toLowerCase().includes(kw)
     );
   }, [sortedCustomers, deferredSearchQuery]);
+
+  const { pageItems, safePage, totalPages, totalItems, startItem, endItem } = useMemo(
+    () => paginateItems(filtered, currentPage),
+    [filtered, currentPage]
+  );
+
+  const handlePageChange = (nextPage: number) => {
+    setCurrentPage(nextPage);
+    if (desktopScrollRef.current) desktopScrollRef.current.scrollTop = 0;
+    if (mobileScrollRef.current) mobileScrollRef.current.scrollTop = 0;
+  };
 
   useEffect(() => {
     if (!formOpen && !detailCustomer) return;
@@ -174,8 +190,8 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
           </h2>
           <p className="text-[11px] sm:text-sm text-[var(--macos-text-secondary)] tabular-nums">
             {t(
-              `ทั้งหมด ${customers.length} รายชื่อ`,
-              `${customers.length} customers`
+              `ทั้งหมด ${customers.length.toLocaleString('en-US')} รายชื่อ`,
+              `${customers.length.toLocaleString('en-US')} customers`
             )}
           </p>
         </div>
@@ -197,15 +213,22 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
           type="text"
           data-search-input="true"
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setCurrentPage(1);
+          }}
           onKeyDown={(e) => {
             if (isImeComposingEvent(e)) return;
             if (e.key === 'Escape') {
               e.preventDefault();
-              if (searchQuery) setSearchQuery('');
-              else e.currentTarget.blur();
+              if (searchQuery) {
+                setSearchQuery('');
+                setCurrentPage(1);
+              } else {
+                e.currentTarget.blur();
+              }
             } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-              if (filtered.length > 0) {
+              if (pageItems.length > 0) {
                 e.preventDefault();
                 focusRow(0);
               }
@@ -222,6 +245,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
             type="button"
             onClick={() => {
               setSearchQuery('');
+              setCurrentPage(1);
               searchInputRef.current?.focus();
             }}
             className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors"
@@ -243,7 +267,10 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
           </div>
         ) : (
           <>
-            <div className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
+            <div
+              ref={desktopScrollRef}
+              className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
+            >
               <table className="w-full text-left border-collapse text-sm">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
@@ -258,7 +285,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
-                  {filtered.map((c, rowIdx) => (
+                  {pageItems.map((c, rowIdx) => (
                     <tr
                       key={c.id}
                       ref={(el) => {
@@ -270,11 +297,23 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                         if (e.target !== e.currentTarget) return;
                         if (e.key === 'ArrowDown') {
                           e.preventDefault();
-                          if (rowIdx < filtered.length - 1) focusRow(rowIdx + 1);
+                          if (rowIdx < pageItems.length - 1) focusRow(rowIdx + 1);
                         } else if (e.key === 'ArrowUp') {
                           e.preventDefault();
                           if (rowIdx === 0) searchInputRef.current?.focus();
                           else focusRow(rowIdx - 1);
+                        } else if (e.key === 'ArrowLeft') {
+                          if (safePage > 1) {
+                            e.preventDefault();
+                            handlePageChange(safePage - 1);
+                            requestAnimationFrame(() => focusRow(0));
+                          }
+                        } else if (e.key === 'ArrowRight') {
+                          if (safePage < totalPages) {
+                            e.preventDefault();
+                            handlePageChange(safePage + 1);
+                            requestAnimationFrame(() => focusRow(0));
+                          }
                         } else if (e.key === 'Enter') {
                           e.preventDefault();
                           setDetailCustomer(c);
@@ -358,8 +397,11 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
             </div>
 
             {/* Mobile Cards (swipe-to-reveal actions only; tap card to open details) */}
-            <div className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]">
-              {filtered.map((c) => (
+            <div
+              ref={mobileScrollRef}
+              className="md:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]"
+            >
+              {pageItems.map((c) => (
                 <SwipeableRow
                   key={c.id}
                   actions={[
@@ -419,6 +461,15 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
             </div>
           </>
         )}
+
+        <PaginationBar
+          safePage={safePage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          startItem={startItem}
+          endItem={endItem}
+          onPageChange={handlePageChange}
+        />
       </div>
 
       {/* Customer Detail Modal */}

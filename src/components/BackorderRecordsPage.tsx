@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useBackHandler } from '../hooks/useBackHandler';
+import { PaginationBar } from './PaginationBar';
 import { SwipeableRow } from './SwipeableRow';
 import {
   flattenAndSortBackorderRows,
@@ -29,6 +30,7 @@ import {
   shouldHandleEscapeKey,
   shouldTriggerDialogEnter,
 } from '../shared/keyboardNav';
+import { paginateItems } from '../shared/pagination';
 import { calculateQuotationLine, formatPrice } from '../shared/quotationMath';
 import type { BackorderRecord } from '../shared/types';
 
@@ -62,6 +64,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
   const { lang, t } = useLanguage();
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [search, setSearch] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
   const [detailRecordId, setDetailRecordId] = useState<string | null>(null);
 
   const detailRecord = useMemo(
@@ -78,6 +81,9 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
   };
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileTableScrollRef = useRef<HTMLDivElement | null>(null);
+  const cardsScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
   const detailDialogRef = useRef<HTMLDivElement | null>(null);
 
@@ -171,6 +177,23 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
     [filteredRecords, referenceDate]
   );
 
+  const rowPagination = useMemo(
+    () => paginateItems(sortedRows, currentPage),
+    [sortedRows, currentPage]
+  );
+
+  const cardPagination = useMemo(
+    () => paginateItems(storeGroups, currentPage),
+    [storeGroups, currentPage]
+  );
+
+  const handlePageChange = (nextPage: number) => {
+    setCurrentPage(nextPage);
+    if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0;
+    if (mobileTableScrollRef.current) mobileTableScrollRef.current.scrollTop = 0;
+    if (cardsScrollRef.current) cardsScrollRef.current.scrollTop = 0;
+  };
+
   const renderRelativeDayLabel = (dateStr: string) => {
     const diff = getDayDifferenceFromToday(dateStr, referenceDate);
     if (diff === null) return null;
@@ -204,7 +227,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
             {t('ข้อมูลค้างส่ง', 'Saved Backorders')}
           </h2>
           <p className="text-xs sm:text-sm text-[var(--macos-text-secondary)] tabular-nums">
-            {sortedRows.length} {t('รายการสินค้า', 'items')}
+            {sortedRows.length.toLocaleString('en-US')} {t('รายการสินค้า', 'items')}
             {readOnly && ` · ${t('ดูอย่างเดียว', 'View Only')}`}
           </p>
         </div>
@@ -218,7 +241,10 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
           >
             <button
               type="button"
-              onClick={() => setViewMode('table')}
+              onClick={() => {
+                setViewMode('table');
+                setCurrentPage(1);
+              }}
               aria-pressed={viewMode === 'table'}
               className={`min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
                 viewMode === 'table'
@@ -231,7 +257,10 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('cards')}
+              onClick={() => {
+                setViewMode('cards');
+                setCurrentPage(1);
+              }}
               aria-pressed={viewMode === 'cards'}
               className={`min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
                 viewMode === 'cards'
@@ -254,15 +283,22 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
           type="text"
           data-search-input="true"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setCurrentPage(1);
+          }}
           onKeyDown={(e) => {
             if (isImeComposingEvent(e)) return;
             if (e.key === 'Escape') {
               e.preventDefault();
-              if (search) setSearch('');
-              else e.currentTarget.blur();
+              if (search) {
+                setSearch('');
+                setCurrentPage(1);
+              } else {
+                e.currentTarget.blur();
+              }
             } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-              if (viewMode === 'table' && sortedRows.length > 0) {
+              if (viewMode === 'table' && rowPagination.pageItems.length > 0) {
                 e.preventDefault();
                 focusRow(0);
               }
@@ -277,7 +313,10 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
         {search && (
           <button
             type="button"
-            onClick={() => setSearch('')}
+            onClick={() => {
+              setSearch('');
+              setCurrentPage(1);
+            }}
             className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors"
             aria-label="Clear search"
           >
@@ -289,7 +328,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
       {/* Content Area */}
       <div
         className={
-          viewMode === 'table' && sortedRows.length > 0
+          sortedRows.length > 0
             ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
             : 'flex-1 min-h-0 overflow-y-auto scroll-touch pr-0.5 sm:pr-1 pb-4'
         }
@@ -317,7 +356,10 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
           /* FORMAT 1: Table View (sorted closest to real today on top) */
           <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
             {/* Desktop Table */}
-            <div className="hidden lg:block flex-1 min-h-0 overflow-x-auto overflow-y-auto">
+            <div
+              ref={tableScrollRef}
+              className="hidden lg:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
+            >
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-[#F2F2F7]/95 dark:bg-[#1E1E22]/95 backdrop-blur-md border-b border-[var(--macos-hairline)] font-semibold text-[#1D1D1F] dark:text-[#D1D1D6]">
@@ -336,7 +378,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
-                  {sortedRows.map((row: FlattenedBackorderRow, rowIdx) => {
+                  {rowPagination.pageItems.map((row: FlattenedBackorderRow, rowIdx) => {
                     const imgCount = row.record.images?.length || 0;
                     return (
                     <tr
@@ -350,11 +392,23 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                         if (e.target !== e.currentTarget) return;
                         if (e.key === 'ArrowDown') {
                           e.preventDefault();
-                          if (rowIdx < sortedRows.length - 1) focusRow(rowIdx + 1);
+                          if (rowIdx < rowPagination.pageItems.length - 1) focusRow(rowIdx + 1);
                         } else if (e.key === 'ArrowUp') {
                           e.preventDefault();
                           if (rowIdx === 0) searchInputRef.current?.focus();
                           else focusRow(rowIdx - 1);
+                        } else if (e.key === 'ArrowLeft') {
+                          if (rowPagination.safePage > 1) {
+                            e.preventDefault();
+                            handlePageChange(rowPagination.safePage - 1);
+                            requestAnimationFrame(() => focusRow(0));
+                          }
+                        } else if (e.key === 'ArrowRight') {
+                          if (rowPagination.safePage < rowPagination.totalPages) {
+                            e.preventDefault();
+                            handlePageChange(rowPagination.safePage + 1);
+                            requestAnimationFrame(() => focusRow(0));
+                          }
                         } else if (e.key === 'Enter') {
                           e.preventDefault();
                           openDetailModal(row.record);
@@ -462,8 +516,11 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
             </div>
 
             {/* Mobile & Tablet List inside Table View */}
-            <div className="lg:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]">
-              {sortedRows.map((row) => (
+            <div
+              ref={mobileTableScrollRef}
+              className="lg:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]"
+            >
+              {rowPagination.pageItems.map((row) => (
                 <SwipeableRow
                   key={row.rowKey}
                   actions={
@@ -539,11 +596,25 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                 </SwipeableRow>
               ))}
             </div>
+
+            <PaginationBar
+              safePage={rowPagination.safePage}
+              totalPages={rowPagination.totalPages}
+              totalItems={rowPagination.totalItems}
+              startItem={rowPagination.startItem}
+              endItem={rowPagination.endItem}
+              onPageChange={handlePageChange}
+            />
           </div>
         ) : (
           /* FORMAT 2: Store Cards View (grouped by store, sorted closest to today) */
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            {storeGroups.map((group) => (
+          <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
+            <div
+              ref={cardsScrollRef}
+              className="flex-1 min-h-0 overflow-y-auto scroll-touch p-3 sm:p-4 bg-[#F5F5F7]/45 dark:bg-[#161618]/35"
+            >
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {cardPagination.pageItems.map((group) => (
               <div
                 key={group.storeKey}
                 className="macos-panel overflow-hidden flex flex-col"
@@ -733,6 +804,18 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                 </div>
               </div>
             ))}
+              </div>
+            </div>
+
+            <PaginationBar
+              safePage={cardPagination.safePage}
+              totalPages={cardPagination.totalPages}
+              totalItems={cardPagination.totalItems}
+              startItem={cardPagination.startItem}
+              endItem={cardPagination.endItem}
+              onPageChange={handlePageChange}
+              itemLabel={t('ร้านค้า', 'stores')}
+            />
           </div>
         )}
       </div>
