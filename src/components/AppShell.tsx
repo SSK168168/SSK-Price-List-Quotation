@@ -112,6 +112,28 @@ export const AppShell: React.FC<AppShellProps> = ({
   const sidebarCloseTimerRef = useRef<number | null>(null);
   const syncDialogRef = useRef<HTMLDivElement | null>(null);
   const mobileMoreDialogRef = useRef<HTMLDivElement | null>(null);
+  const mobileSheetRef = useRef<HTMLDivElement | null>(null);
+  const mobileBackdropRef = useRef<HTMLDivElement | null>(null);
+  const sheetDragRef = useRef<{
+    active: boolean;
+    startY: number;
+    startX: number;
+    startTime: number;
+    currentY: number;
+    isDragging: boolean;
+    fromHandle: boolean;
+    pointerId: number | null;
+  }>({
+    active: false,
+    startY: 0,
+    startX: 0,
+    startTime: 0,
+    currentY: 0,
+    isDragging: false,
+    fromHandle: false,
+    pointerId: null,
+  });
+  const sheetClosingTimerRef = useRef<number | null>(null);
 
   const isSidebarExpanded = sidebarHovered || sidebarFocused;
 
@@ -120,8 +142,187 @@ export const AppShell: React.FC<AppShellProps> = ({
       if (sidebarCloseTimerRef.current !== null) {
         window.clearTimeout(sidebarCloseTimerRef.current);
       }
+      if (sheetClosingTimerRef.current !== null) {
+        window.clearTimeout(sheetClosingTimerRef.current);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    if (!mobileMoreOpen) {
+      if (sheetClosingTimerRef.current !== null) {
+        window.clearTimeout(sheetClosingTimerRef.current);
+        sheetClosingTimerRef.current = null;
+      }
+      sheetDragRef.current.active = false;
+      sheetDragRef.current.isDragging = false;
+      sheetDragRef.current.currentY = 0;
+      sheetDragRef.current.pointerId = null;
+      return;
+    }
+    const sheet = mobileSheetRef.current;
+    const backdrop = mobileBackdropRef.current;
+    if (sheet) {
+      sheet.style.transition = '';
+      sheet.style.transform = '';
+    }
+    if (backdrop) {
+      backdrop.style.transition = '';
+      backdrop.style.opacity = '';
+    }
+  }, [mobileMoreOpen]);
+
+  const applySheetDragOffset = (offsetY: number) => {
+    const sheet = mobileSheetRef.current;
+    const backdrop = mobileBackdropRef.current;
+    const clamped = Math.max(0, offsetY);
+    if (sheet) {
+      sheet.style.transition = 'none';
+      sheet.style.transform = `translate3d(0, ${clamped}px, 0)`;
+    }
+    if (backdrop) {
+      backdrop.style.transition = 'none';
+      const height = sheet?.offsetHeight || 420;
+      const progress = Math.min(1, clamped / height);
+      backdrop.style.opacity = String(Math.max(0, 1 - progress * 0.9));
+    }
+  };
+
+  const resetSheetPosition = () => {
+    const sheet = mobileSheetRef.current;
+    const backdrop = mobileBackdropRef.current;
+    if (sheet) {
+      sheet.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+      sheet.style.transform = 'translate3d(0, 0, 0)';
+    }
+    if (backdrop) {
+      backdrop.style.transition = 'opacity 220ms ease';
+      backdrop.style.opacity = '1';
+    }
+  };
+
+  const dismissSheetAnimated = () => {
+    const sheet = mobileSheetRef.current;
+    const backdrop = mobileBackdropRef.current;
+    if (sheetClosingTimerRef.current !== null) return;
+    if (sheet) {
+      sheet.style.transition = 'transform 200ms cubic-bezier(0.32, 0.72, 0, 1)';
+      sheet.style.transform = 'translate3d(0, 100%, 0)';
+    }
+    if (backdrop) {
+      backdrop.style.transition = 'opacity 200ms ease';
+      backdrop.style.opacity = '0';
+    }
+    sheetClosingTimerRef.current = window.setTimeout(() => {
+      sheetClosingTimerRef.current = null;
+      setMobileMoreOpen(false);
+    }, 200);
+  };
+
+  const beginSheetDrag = (clientX: number, clientY: number, fromHandle: boolean, pointerId: number | null) => {
+    if (sheetClosingTimerRef.current !== null) return;
+    const sheet = mobileSheetRef.current;
+    if (!fromHandle && sheet && sheet.scrollTop > 2) return;
+    sheetDragRef.current = {
+      active: true,
+      startX: clientX,
+      startY: clientY,
+      startTime: performance.now(),
+      currentY: 0,
+      isDragging: fromHandle,
+      fromHandle,
+      pointerId,
+    };
+  };
+
+  const moveSheetDrag = (clientX: number, clientY: number, onPreventScroll?: () => void) => {
+    const st = sheetDragRef.current;
+    if (!st.active) return;
+    const deltaY = clientY - st.startY;
+    const deltaX = clientX - st.startX;
+
+    if (!st.isDragging) {
+      if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 6) {
+        st.active = false;
+        return;
+      }
+      if (deltaY < -6) {
+        st.active = false;
+        return;
+      }
+      const sheet = mobileSheetRef.current;
+      if (deltaY > 6 && (!sheet || sheet.scrollTop <= 2)) {
+        st.isDragging = true;
+      } else {
+        return;
+      }
+    }
+
+    if (deltaY > 0) {
+      onPreventScroll?.();
+      st.currentY = deltaY;
+      applySheetDragOffset(deltaY);
+    } else {
+      st.currentY = 0;
+      applySheetDragOffset(0);
+    }
+  };
+
+  const endSheetDrag = () => {
+    const st = sheetDragRef.current;
+    if (!st.active) return;
+    const elapsed = Math.max(1, performance.now() - st.startTime);
+    const velocity = st.currentY / elapsed;
+    const shouldClose = st.isDragging && (st.currentY > 90 || (st.currentY > 36 && velocity > 0.45));
+    st.active = false;
+    st.isDragging = false;
+    st.pointerId = null;
+
+    if (shouldClose) {
+      dismissSheetAnimated();
+    } else if (st.currentY > 0) {
+      resetSheetPosition();
+    }
+    st.currentY = 0;
+  };
+
+  const handleSheetTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea')) return;
+    const fromHandle = Boolean(target?.closest('[data-sheet-handle="true"]'));
+    const touch = e.touches[0];
+    beginSheetDrag(touch.clientX, touch.clientY, fromHandle, null);
+  };
+
+  const handleSheetTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    moveSheetDrag(touch.clientX, touch.clientY);
+  };
+
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea')) return;
+    const fromHandle = Boolean(target?.closest('[data-sheet-handle="true"]'));
+    if (!fromHandle) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    beginSheetDrag(e.clientX, e.clientY, true, e.pointerId);
+  };
+
+  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || sheetDragRef.current.pointerId !== e.pointerId) return;
+    moveSheetDrag(e.clientX, e.clientY, () => e.preventDefault());
+  };
+
+  const handleSheetPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || sheetDragRef.current.pointerId !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    endSheetDrag();
+  };
 
   const handleSidebarMouseEnter = () => {
     if (sidebarCloseTimerRef.current !== null) {
@@ -863,35 +1064,52 @@ export const AppShell: React.FC<AppShellProps> = ({
         createPortal(
           <div
             ref={mobileMoreDialogRef}
-            className="md:hidden fixed inset-0 z-50 flex items-end bg-black/40 dark:bg-black/60 backdrop-blur-sm"
+            className="md:hidden fixed inset-0 z-50 flex items-end"
             role="dialog"
             aria-modal="true"
             aria-label={t('เมนูเพิ่มเติม', 'More options')}
           >
             <div
-              className="fixed inset-0"
-              onClick={() => setMobileMoreOpen(false)}
+              ref={mobileBackdropRef}
+              className="fixed inset-0 bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity"
+              onClick={dismissSheetAnimated}
               aria-hidden="true"
             />
-            <div className="relative z-10 w-full max-h-[85dvh] overflow-y-auto overflow-x-hidden scroll-touch bg-[#F5F5F7] dark:bg-[#1E1E22] rounded-t-3xl border-t border-[var(--macos-hairline)] shadow-[var(--macos-inner-highlight),var(--macos-shadow-sheet)] p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3">
-              <div className="w-10 h-1 bg-black/15 dark:bg-white/25 rounded-full mx-auto" />
-              <div className="flex items-center justify-between pb-2.5 border-b border-[var(--macos-hairline)]">
-                <div>
-                  <div className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                    {user.name}
+            <div
+              ref={mobileSheetRef}
+              onTouchStart={handleSheetTouchStart}
+              onTouchMove={handleSheetTouchMove}
+              onTouchEnd={endSheetDrag}
+              onTouchCancel={endSheetDrag}
+              onPointerDown={handleSheetPointerDown}
+              onPointerMove={handleSheetPointerMove}
+              onPointerUp={handleSheetPointerUp}
+              onPointerCancel={handleSheetPointerUp}
+              className="relative z-10 w-full max-h-[85dvh] overflow-y-auto overflow-x-hidden scroll-touch overscroll-contain bg-[#F5F5F7] dark:bg-[#1E1E22] rounded-t-3xl border-t border-[var(--macos-hairline)] shadow-[var(--macos-inner-highlight),var(--macos-shadow-sheet)] px-4 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 will-change-transform"
+            >
+              <div
+                data-sheet-handle="true"
+                className="touch-none select-none cursor-grab active:cursor-grabbing -mx-4 px-4 pt-1.5 pb-1"
+              >
+                <div className="w-10 h-1.5 bg-black/15 dark:bg-white/25 rounded-full mx-auto mb-2.5" />
+                <div className="flex items-center justify-between pb-2.5 border-b border-[var(--macos-hairline)]">
+                  <div>
+                    <div className="text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                      {user.name}
+                    </div>
+                    <div className="text-xs text-[#007AFF] dark:text-[#0A84FF] font-medium tabular-nums">
+                      {t('อัปเดตล่าสุด', 'Last updated')} {syncDisplay.timeLabel}
+                    </div>
                   </div>
-                  <div className="text-xs text-[#007AFF] dark:text-[#0A84FF] font-medium tabular-nums">
-                    {t('อัปเดตล่าสุด', 'Last updated')} {syncDisplay.timeLabel}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={dismissSheetAnimated}
+                    aria-label={t('ปิดเมนู', 'Close menu')}
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setMobileMoreOpen(false)}
-                  aria-label={t('ปิดเมนู', 'Close menu')}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
-                >
-                  <X className="w-5 h-5" />
-                </button>
               </div>
 
               <div className="macos-inset-group divide-y divide-[var(--macos-hairline-subtle)] overflow-hidden">
