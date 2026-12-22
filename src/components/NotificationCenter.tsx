@@ -557,30 +557,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             </div>
           )}
 
-          {devicePopupState === 'granted' && effectivePushStatus === 'unavailable' && (
-            <div className="px-4 py-2.5 bg-[#FF9500]/[0.10] dark:bg-[#FF9F0A]/[0.14] border-b border-[var(--macos-hairline-subtle)] flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
-              <span className="leading-relaxed">
-                {pushDiag.missingServerOnStaticHost
-                  ? t(
-                      'ยังเชื่อมต่อแจ้งเตือนตอนปิดแอปไม่ได้: ไม่พบ URL ของ Node Push Server (กรุณาตั้งค่า Web Push Relay ใน Google Sheets แล้วรีเฟรชแอป)',
-                      'Closed-app push unavailable: Node Push Server URL is not configured yet.'
-                    )
-                  : t(
-                      'เชื่อมต่อเซิร์ฟเวอร์แจ้งเตือนปิดแอปไม่สำเร็จ (Node Server อาจปิดอยู่หรือติดสิทธิ์เข้าถึง) — ป๊อบอัพขณะเปิดแอปยังใช้งานได้ปกติ',
-                      'Unable to reach the background push server right now (in-app alerts remain active).'
-                    )}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  void handleRetryPushSubscription();
-                }}
-                className="shrink-0 min-h-[32px] px-3 py-1 rounded-full text-[11px] font-semibold bg-[#FF9500] hover:bg-[#E08600] text-white transition-colors"
-              >
-                {t('เชื่อมต่อใหม่', 'Retry')}
-              </button>
-            </div>
-          )}
+
 
           {devicePopupState === 'ios-install-required' && (
             <div className="px-4 py-2.5 bg-[#FF9500]/[0.10] dark:bg-[#FF9F0A]/[0.14] border-b border-[var(--macos-hairline-subtle)] text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
