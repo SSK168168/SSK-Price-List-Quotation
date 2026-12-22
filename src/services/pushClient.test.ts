@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   doesVapidKeyMatch,
+  normalizePushServerUrl,
   uint8ArrayToUrlBase64,
   urlBase64ToUint8Array,
 } from './pushClient.ts';
@@ -24,4 +25,18 @@ test('doesVapidKeyMatch detects matching and rotated VAPID public keys', () => {
   assert.equal(doesVapidKeyMatch(bytesA.buffer, `${keyA}=`), true);
   assert.equal(doesVapidKeyMatch(bytesA.buffer, keyB), false);
   assert.equal(doesVapidKeyMatch(null, keyA), false);
+});
+
+test('normalizePushServerUrl validates HTTPS origins and rejects GAS or insecure hosts', () => {
+  assert.equal(
+    normalizePushServerUrl('https://ssk-push.onrender.com/api/push'),
+    'https://ssk-push.onrender.com'
+  );
+  assert.equal(normalizePushServerUrl('http://localhost:3000/'), 'http://localhost:3000');
+  assert.equal(
+    normalizePushServerUrl('https://script.google.com/macros/s/AKfycb123/exec'),
+    null
+  );
+  assert.equal(normalizePushServerUrl('http://example.com'), null);
+  assert.equal(normalizePushServerUrl(''), null);
 });

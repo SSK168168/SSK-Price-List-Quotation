@@ -3440,6 +3440,7 @@ function handleSync_(ss, mapping, actor, clientId, knownHashes) {
     notifications: notifHash
   };
 
+  var pushCfg = getPushRelayConfig_();
   var payload = {
     success: true,
     status: 200,
@@ -3447,6 +3448,7 @@ function handleSync_(ss, mapping, actor, clientId, knownHashes) {
     nextQuoteNumber: getNextQuoteNumber_(quoteRes.items),
     sheetsConfig: buildSheetsConfig_(ss, mapping),
     serviceAccount: getGasServiceStatus_(),
+    pushServerUrl: pushCfg ? pushCfg.url : '',
     currentUser: actor,
     onlineUsers: onlineUsers
   };
@@ -5182,12 +5184,25 @@ function supabaseRestRequest_(method, path, bodyObj, extraHeaders) {
   }
 }
 
+function normalizePushServerOrigin_(rawUrl) {
+  var cleaned = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!cleaned || cleaned.indexOf('https://') !== 0) {
+    return '';
+  }
+  var match = cleaned.match(/^(https:\/\/[^\/?#]+)/i);
+  var origin = match ? match[1].replace(/\/+$/, '') : '';
+  if (!origin || origin.toLowerCase().indexOf('script.google.com') !== -1) {
+    return '';
+  }
+  return origin;
+}
+
 function getPushRelayConfig_() {
   try {
     var props = PropertiesService.getScriptProperties();
-    var url = String(props.getProperty(PROP_PUSH_SERVER_URL) || '').trim().replace(/\/+$/, '');
+    var url = normalizePushServerOrigin_(props.getProperty(PROP_PUSH_SERVER_URL));
     var secret = String(props.getProperty(PROP_GAS_PUSH_SECRET) || '').trim();
-    if (!url || !secret || url.indexOf('https://') !== 0) {
+    if (!url || !secret) {
       return null;
     }
     return {
@@ -5203,27 +5218,34 @@ function configurePushRelay() {
   var ui = SpreadsheetApp.getUi();
   var props = PropertiesService.getScriptProperties();
   var currentUrl = props.getProperty(PROP_PUSH_SERVER_URL) || '';
+  var currentSecret = String(props.getProperty(PROP_GAS_PUSH_SECRET) || '').trim();
 
   var urlPrompt = ui.prompt(
     'ตั้งค่า URL เซิร์ฟเวอร์แอป (Web Push Relay)',
-    'กรอก URL หน้าเว็บแอปที่ขึ้นต้นด้วย https:// (เช่น https://your-app.run.app)' +
+    'กรอก URL ของ Node Server (server.ts) ที่ขึ้นต้นด้วย https:// (เช่น https://your-app.onrender.com — ไม่ใช่ลิงก์ Google Apps Script /exec)' +
       (currentUrl ? '\nปัจจุบัน: ' + currentUrl : ''),
     ui.ButtonSet.OK_CANCEL
   );
   if (urlPrompt.getSelectedButton() !== ui.Button.OK) return;
-  var nextUrl = String(urlPrompt.getResponseText() || currentUrl).trim().replace(/\/+$/, '');
-  if (!nextUrl || nextUrl.indexOf('https://') !== 0) {
+  var rawUrlInput = String(urlPrompt.getResponseText() || currentUrl).trim();
+  if (rawUrlInput.toLowerCase().indexOf('script.google.com') !== -1) {
+    ui.alert('ไม่สามารถใช้ลิงก์ Google Apps Script (/exec) เป็น Web Push Relay ได้ กรุณาใส่ URL ของ Node Server (เช่น Render / Cloud Run)');
+    return;
+  }
+  var nextUrl = normalizePushServerOrigin_(rawUrlInput);
+  if (!nextUrl) {
     ui.alert('URL เซิร์ฟเวอร์ต้องขึ้นต้นด้วย https://');
     return;
   }
 
   var secretPrompt = ui.prompt(
     'ตั้งค่ารหัสลับ GAS_PUSH_SECRET',
-    'กรอกค่า GAS_PUSH_SECRET ให้ตรงกับที่ตั้งไว้บนเซิร์ฟเวอร์แอป (เก็บอย่างปลอดภัยใน Script Properties)',
+    'กรอกค่า GAS_PUSH_SECRET ให้ตรงกับที่ตั้งไว้บนเซิร์ฟเวอร์แอป' +
+      (currentSecret ? ' (เว้นว่างเพื่อใช้ค่าเดิม)' : ''),
     ui.ButtonSet.OK_CANCEL
   );
   if (secretPrompt.getSelectedButton() !== ui.Button.OK) return;
-  var nextSecret = String(secretPrompt.getResponseText() || '').trim();
+  var nextSecret = String(secretPrompt.getResponseText() || currentSecret).trim();
   if (!nextSecret || nextSecret.length < 8) {
     ui.alert('รหัสลับต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
     return;
@@ -5231,7 +5253,45 @@ function configurePushRelay() {
 
   props.setProperty(PROP_PUSH_SERVER_URL, nextUrl);
   props.setProperty(PROP_GAS_PUSH_SECRET, nextSecret);
-  ui.alert('บันทึกการตั้งค่าแจ้งเตือนปิดแอป (Web Push Relay) เรียบร้อยแล้ว');
+
+  try {
+    var verifyRes = UrlFetchApp.fetch(nextUrl + '/api/push/gas-event?verify=1', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        'x-gas-webhook-secret': nextSecret
+      },
+      payload: JSON.stringify({ verify: true }),
+      muteHttpExceptions: true
+    });
+    var code = verifyRes.getResponseCode();
+    var bodyText = String(verifyRes.getContentText() || '').trim();
+    if (code >= 200 && code < 300 && bodyText.indexOf('"verified":true') !== -1) {
+      var parsed = {};
+      try { parsed = JSON.parse(bodyText); } catch (e) {}
+      var subCount = typeof parsed.totalSubscriptions === 'number' ? parsed.totalSubscriptions : 0;
+      ui.alert(
+        'บันทึกและทดสอบเชื่อมต่อ Web Push Relay สำเร็จ!\n' +
+        'URL: ' + nextUrl + '\n' +
+        'อุปกรณ์ที่ลงทะเบียนรับแจ้งเตือนบนเซิร์ฟเวอร์ขณะนี้: ' + subCount + ' เครื่อง\n' +
+        '(อย่าลืมกด "ติดตั้ง Trigger อัตโนมัติ" ในเมนู SSK ระบบซิงค์ หากยังไม่เคยติดตั้ง)'
+      );
+      return;
+    }
+    if (code === 401) {
+      ui.alert('บันทึกการตั้งค่าแล้ว แต่ GAS_PUSH_SECRET ไม่ตรงกับเซิร์ฟเวอร์ (HTTP 401) กรุณาตรวจสอบค่า GAS_PUSH_SECRET บนเซิร์ฟเวอร์ให้ตรงกัน');
+      return;
+    }
+    ui.alert(
+      'บันทึกการตั้งค่าแล้ว แต่เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ' + code + ')\n' +
+      'กรุณาตรวจสอบว่า URL ' + nextUrl + ' เป็น Node Server ที่เปิดใช้งานสาธารณะ (ไม่ติดหน้าล็อกอิน Google หรือเป็นเว็บ Static)'
+    );
+  } catch (err) {
+    ui.alert(
+      'บันทึกการตั้งค่าแล้ว แต่ไม่สามารถเชื่อมต่อไปยัง ' + nextUrl + ' ได้ (' +
+      (err && err.message ? err.message : String(err)) + ')'
+    );
+  }
 }
 
 function relayGasPushNotification_(item) {
@@ -5515,6 +5575,7 @@ function formatGasPrice_(val) {
 }
 
 function fetchExistingSupabaseProductsMap_(records) {
+  if (!getSupabaseServerConfig_()) return null;
   if (!records || records.length === 0 || records.length > 50) return null;
   var map = {};
   try {
@@ -5651,7 +5712,9 @@ function summarizeGasEditedProducts_(records, existingById, e) {
 }
 
 function syncEditedProductRangeToSupabase_(sheet, range, e) {
-  if (!getSupabaseServerConfig_()) return;
+  var cfg = getSupabaseServerConfig_();
+  var pushCfg = getPushRelayConfig_();
+  if (!cfg && !pushCfg) return;
   var startRow = range.getRow();
   var numRows = range.getNumRows();
   var firstDataRow = Math.max(2, startRow);
@@ -5673,11 +5736,10 @@ function syncEditedProductRangeToSupabase_(sheet, range, e) {
     e.range.getNumRows() === 1 &&
     e.range.getNumColumns() === 1;
   // Skip slow pre-read GET on single-cell edits (zero extra round-trip -> sub-second sync)
-  var existingById = isSingleCellEdit ? null : fetchExistingSupabaseProductsMap_(records);
+  var existingById = !cfg || isSingleCellEdit ? null : fetchExistingSupabaseProductsMap_(records);
   var summary = summarizeGasEditedProducts_(records, existingById, e);
   var alertId = 'gas-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000);
   var ts = new Date().toISOString();
-  var cfg = getSupabaseServerConfig_();
   var upsertRequest = cfg
     ? {
         url: cfg.url + '/rest/v1/products?on_conflict=id',
@@ -5709,7 +5771,9 @@ function syncEditedProductRangeToSupabase_(sheet, range, e) {
 }
 
 function syncDeletedProductRowsToSupabase_(ss, mapping) {
-  if (!getSupabaseServerConfig_()) return;
+  var cfg = getSupabaseServerConfig_();
+  var pushCfg = getPushRelayConfig_();
+  if (!cfg && !pushCfg) return;
   var sheet = ss.getSheetByName(mapping.products);
   if (!sheet) return;
   var lastRow = sheet.getLastRow();
@@ -5727,11 +5791,13 @@ function syncDeletedProductRowsToSupabase_(ss, mapping) {
   }
   if (activeIds.length === 0) return;
 
-  supabaseRestRequest_(
-    'POST',
-    '/rest/v1/rpc/cleanup_deleted_products',
-    { active_ids: activeIds }
-  );
+  if (cfg) {
+    supabaseRestRequest_(
+      'POST',
+      '/rest/v1/rpc/cleanup_deleted_products',
+      { active_ids: activeIds }
+    );
+  }
   var alertId = 'gas-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000);
   var ts = new Date().toISOString();
   addNotification_(

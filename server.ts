@@ -23,6 +23,7 @@ import {
   isValidPushSubscriptionInput,
   isValidPushUsername,
 } from './server/pushService.ts';
+import { pushCorsMiddleware } from './server/pushCors.ts';
 import {
   compressJsonBufferCached,
   createStaticGzipMiddleware,
@@ -1075,6 +1076,16 @@ async function startServer() {
     return null;
   };
 
+  const CLIENT_PUSH_CORS_PATHS = [
+    '/api/push/public-key',
+    '/api/push/status',
+    '/api/push/subscribe',
+    '/api/push/unsubscribe',
+    '/api/push/badge-sync',
+    '/api/push/dispatch',
+  ];
+  app.use(CLIENT_PUSH_CORS_PATHS, pushCorsMiddleware);
+
   app.get('/api/push/public-key', (_req, res) => {
     res.json({
       configured: true,
@@ -1244,6 +1255,15 @@ async function startServer() {
       res.status(401).json({
         success: false,
         message: 'Unauthorized webhook request.',
+      });
+      return;
+    }
+
+    if (req.query.verify === '1' || req.body?.verify === true) {
+      res.json({
+        success: true,
+        verified: true,
+        totalSubscriptions: pushService.getSubscriptionCount(),
       });
       return;
     }

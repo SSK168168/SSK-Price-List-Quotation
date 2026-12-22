@@ -1,5 +1,50 @@
 import { isGasRuntime } from './gasBridge';
+import { isLikelyStaticHost } from '../shared/gasRemoteHelpers';
 import type { NotificationCategory, RealtimeNotification } from '../shared/types';
+
+export const PUSH_SERVER_URL_STORAGE_KEY = 'ssk_push_server_url';
+
+export function normalizePushServerUrl(rawUrl?: string | null): string | null {
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === 'script.google.com') return null;
+    if (parsed.protocol === 'https:') {
+      return parsed.origin;
+    }
+    if (
+      parsed.protocol === 'http:' &&
+      (host === 'localhost' || host === '127.0.0.1' || host === '[::1]')
+    ) {
+      return parsed.origin;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function syncPushServerUrlFromSync(rawUrl?: string | null): boolean {
+  if (typeof window === 'undefined') return false;
+  const normalized = normalizePushServerUrl(rawUrl);
+  try {
+    const prev = normalizePushServerUrl(window.localStorage.getItem(PUSH_SERVER_URL_STORAGE_KEY));
+    if (normalized) {
+      if (prev === normalized) return false;
+      window.localStorage.setItem(PUSH_SERVER_URL_STORAGE_KEY, normalized);
+      return true;
+    }
+    if (rawUrl === '' && prev) {
+      window.localStorage.removeItem(PUSH_SERVER_URL_STORAGE_KEY);
+      return true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
 
 export function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -38,13 +83,49 @@ export function doesVapidKeyMatch(
 export function getPushApiBaseUrl(): string {
   try {
     const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> })?.env;
-    const raw = typeof metaEnv?.VITE_PUSH_SERVER_URL === 'string'
-      ? metaEnv.VITE_PUSH_SERVER_URL.trim()
-      : '';
-    return raw ? raw.replace(/\/+$/, '') : '';
+    const raw =
+      typeof metaEnv?.VITE_PUSH_SERVER_URL === 'string'
+        ? metaEnv.VITE_PUSH_SERVER_URL.trim()
+        : '';
+    const envNormalized = normalizePushServerUrl(raw);
+    if (envNormalized) return envNormalized;
   } catch {
-    return '';
+    // ignore env lookup errors
   }
+  if (typeof window !== 'undefined') {
+    try {
+      const search = window.location.search;
+      if (search) {
+        const params = new URLSearchParams(search);
+        const fromQuery = normalizePushServerUrl(
+          params.get('push') || params.get('pushServer')
+        );
+        if (fromQuery) {
+          window.localStorage.setItem(PUSH_SERVER_URL_STORAGE_KEY, fromQuery);
+          return fromQuery;
+        }
+      }
+      const stored = normalizePushServerUrl(
+        window.localStorage.getItem(PUSH_SERVER_URL_STORAGE_KEY)
+      );
+      if (stored) return stored;
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return '';
+}
+
+export function getPushServerDiagnostic(): {
+  apiBase: string;
+  missingServerOnStaticHost: boolean;
+} {
+  const apiBase = getPushApiBaseUrl();
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  return {
+    apiBase,
+    missingServerOnStaticHost: !apiBase && isLikelyStaticHost(host),
+  };
 }
 
 function buildPushApiUrl(path: string): string {
@@ -124,6 +205,8 @@ export async function registerAppServiceWorker(): Promise<ServiceWorkerRegistrat
           type: 'classic',
         });
       }
+    } else {
+      void reg.update().catch(() => undefined);
     }
     return reg;
   } catch {

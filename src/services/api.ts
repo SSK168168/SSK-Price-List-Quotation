@@ -260,6 +260,7 @@ export interface SyncSnapshotResponse {
   nextQuoteNumber?: string;
   sheetsConfig: SheetsSyncConfig | null;
   serviceAccount?: ServiceAccountPublicStatus;
+  pushServerUrl?: string;
   currentUser?: UserAccount | null;
   onlineUsers?: ActiveUserPresence[];
 }

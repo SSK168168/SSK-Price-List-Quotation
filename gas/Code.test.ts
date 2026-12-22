@@ -57,6 +57,18 @@ function createMockGasEnvironment(
         }
         return out;
       },
+      getValues: () => {
+        const out: unknown[][] = [];
+        for (let r = row - 1; r < row - 1 + numRows; r++) {
+          const src = data.rows[r] || [];
+          const line: unknown[] = [];
+          for (let c = col - 1; c < col - 1 + numCols; c++) {
+            line.push(src[c] === undefined ? '' : src[c]);
+          }
+          out.push(line);
+        }
+        return out;
+      },
       setValues: (vals: unknown[][]) => {
         for (let r = 0; r < vals.length; r++) {
           const targetRow = row - 1 + r;
@@ -337,6 +349,28 @@ function createMockGasEnvironment(
         },
       };
     })(),
+    UrlFetchApp: (() => {
+      const calls: Array<{ url: string; options?: Record<string, unknown> }> = [];
+      return {
+        _calls: calls,
+        fetch: (url: string, options?: Record<string, unknown>) => {
+          calls.push({ url, options });
+          return {
+            getResponseCode: () => 200,
+            getContentText: () => JSON.stringify({ success: true, verified: true }),
+          };
+        },
+        fetchAll: (requests: Array<{ url: string; [k: string]: unknown }>) => {
+          return requests.map((req) => {
+            calls.push({ url: req.url, options: req });
+            return {
+              getResponseCode: () => 200,
+              getContentText: () => JSON.stringify({ success: true }),
+            };
+          });
+        },
+      };
+    })(),
   };
 
   const code = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
@@ -370,6 +404,11 @@ function createMockGasEnvironment(
     },
     sheets,
     cacheMap,
+    scriptProps,
+    ss: ssObj,
+    urlFetchApp: context.UrlFetchApp as {
+      _calls: Array<{ url: string; options?: Record<string, unknown> }>;
+    },
     driveApp: context.DriveApp as {
       _files: Array<{ id: string; name: string; access: string; permission: string }>;
     },
@@ -1498,6 +1537,53 @@ test('GAS Code.gs permanently deletes and clears audit logs with tombstones', ()
     username: 'admin',
   });
   assert.equal((afterClearRes.auditLogs as unknown[]).length, 0);
+});
+
+test('GAS Web Push Relay fires on Price list edits without Supabase and exposes pushServerUrl in /api/sync', () => {
+  const { gas, scriptProps, ss, urlFetchApp } = createMockGasEnvironment({
+    'Price list': [
+      ['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุภัณฑ์', 'หน่วย', 'ราคา', 'ส่วนลด', 'เงินสด', 'หมายเหตุ', 'หมวดหมู่'],
+      ['P-1', 'ค้อน', '-', 'อัน', '100', '0%', '3%', '-', 'เครื่องมือ'],
+    ],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า']],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+    ],
+  });
+
+  scriptProps.set('PUSH_SERVER_URL', 'https://ssk-push.onrender.com/api/push');
+  scriptProps.set('GAS_PUSH_SECRET', 'super-secret-token-1234');
+
+  const syncRes = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    username: 'admin',
+  }) as { pushServerUrl?: string; [k: string]: unknown };
+  assert.equal(syncRes.pushServerUrl, 'https://ssk-push.onrender.com');
+  assert.equal(JSON.stringify(syncRes).includes('super-secret-token-1234'), false);
+
+  const productSheet = ss.getSheetByName('Price list');
+  gas.onSheetEditTrigger({
+    source: ss,
+    oldValue: '100',
+    value: '125',
+    range: {
+      getSheet: () => productSheet,
+      getRow: () => 2,
+      getColumn: () => 5,
+      getNumRows: () => 1,
+      getNumColumns: () => 1,
+    },
+  });
+
+  const pushCall = urlFetchApp._calls.find(
+    (c) => c.url === 'https://ssk-push.onrender.com/api/push/gas-event'
+  );
+  assert.ok(pushCall, 'expected Web Push Relay request to /api/push/gas-event even without Supabase');
+  const headers = (pushCall.options?.headers || {}) as Record<string, string>;
+  assert.equal(headers['x-gas-webhook-secret'], 'super-secret-token-1234');
 });
 
 

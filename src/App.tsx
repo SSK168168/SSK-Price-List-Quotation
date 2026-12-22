@@ -105,6 +105,7 @@ import {
   registerAppServiceWorker,
   removePushSubscription,
   syncPushBadgeState,
+  syncPushServerUrlFromSync,
 } from './services/pushClient';
 import {
   buildCachedSnapshot,
@@ -781,6 +782,28 @@ export default function App({
       setSheetsConfig(snap.sheetsConfig ?? null);
       if (snap.serviceAccount) {
         setServiceAccountStatus(snap.serviceAccount);
+      }
+      if (typeof snap.pushServerUrl === 'string') {
+        const pushUrlChanged = syncPushServerUrlFromSync(snap.pushServerUrl);
+        const activePushUser = snap.currentUser?.username || userRef.current?.username;
+        if (
+          pushUrlChanged &&
+          activePushUser &&
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          window.Notification.permission === 'granted'
+        ) {
+          setPushSubscriptionState('connecting');
+          void ensurePushSubscription(activePushUser).then((res) => {
+            setPushSubscriptionState(
+              res === 'subscribed'
+                ? 'subscribed'
+                : res === 'unsupported'
+                  ? 'unsupported'
+                  : 'unavailable'
+            );
+          });
+        }
       }
       setLastSyncedAt(new Date().toISOString());
 

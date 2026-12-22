@@ -51,6 +51,7 @@ jobs:
         env:
           VITE_BASE_PATH: ${{ steps.pages_env.outputs.base_path }}
           VITE_GAS_WEB_APP_URL: ${{ vars.VITE_GAS_WEB_APP_URL }}
+          VITE_PUSH_SERVER_URL: ${{ vars.VITE_PUSH_SERVER_URL }}
         run: npm run build
 
       - name: Upload GitHub Pages artifact
