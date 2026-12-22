@@ -131,7 +131,7 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
         superAdmin: { th: 'เชื่อมต่อ / ดึง-ส่งข้อมูลครบทุกแท็บ', en: 'Full sync including Users tab' },
       },
       {
-        feature: { th: 'ประวัติการแก้ไข', en: 'Audit Log / Edit History' },
+        feature: { th: 'ประวัติ', en: 'History' },
         users: { th: 'เข้าดูประวัติย้อนหลังได้ทั้งหมด (ไม่สามารถลบข้อมูล)', en: 'View full edit history (read-only)' },
         admin: { th: 'เข้าดูประวัติย้อนหลังได้ทั้งหมด (ไม่สามารถลบข้อมูล)', en: 'View full edit history (read-only)' },
         superAdmin: { th: 'ตรวจสอบย้อนหลังและลบ / ล้างประวัติได้', en: 'View history & delete/clear audit logs' },
@@ -689,12 +689,12 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
   {
     id: 'audit-log',
     title: {
-      th: 'ประวัติการแก้ไข',
-      en: 'Audit Log & Change History',
+      th: 'ประวัติ',
+      en: 'History',
     },
     shortTitle: {
-      th: 'ประวัติการแก้ไข',
-      en: 'Audit Log',
+      th: 'ประวัติ',
+      en: 'History',
     },
     summary: {
       th: 'ตรวจสอบย้อนหลังว่าใครเป็นผู้แก้ไขราคาสินค้า เปลี่ยนเงื่อนไขชำระ หรือลบใบเสนอราคา/ค้างส่ง เมื่อไร พร้อมเทียบค่าเดิมและค่าใหม่',
@@ -744,7 +744,7 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
             en: 'Expand the item preview button on deleted records to inspect the items that belonged to that document.',
           },
           {
-            th: 'ผู้ใช้งานทุกสิทธิ์สามารถเข้าดูและค้นหาประวัติย้อนหลังได้ แต่เฉพาะ Super Admin เท่านั้นที่สามารถลบหรือล้างรายการประวัติการแก้ไขได้',
+            th: 'ผู้ใช้งานทุกสิทธิ์สามารถเข้าดูและค้นหาประวัติย้อนหลังได้ แต่เฉพาะ Super Admin เท่านั้นที่สามารถลบหรือล้างรายการประวัติได้',
             en: 'Every role can view and search edit history, while only Super Admin can delete individual records or clear audit history.',
           },
         ],

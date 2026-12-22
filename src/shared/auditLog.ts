@@ -1,4 +1,9 @@
-import { calculateQuotationLine, normalizePaymentTermValue } from './quotationMath.ts';
+import {
+  calculateQuotationLine,
+  normalizeCashPercentColumn,
+  normalizeDiscountColumn,
+  normalizePaymentTermValue,
+} from './quotationMath.ts';
 import type {
   AuditLogCategory,
   AuditLogEntry,
@@ -22,14 +27,21 @@ export function canDeleteAuditLogs(role?: UserRole | string | null): boolean {
   return role === 'Super Admin';
 }
 
+export function shouldShowAuditLogActor(
+  entry: Pick<AuditLogEntry, 'actorRole'>
+): boolean {
+  return entry.actorRole !== 'Super Admin';
+}
+
 export interface AuditActorInfo {
   username: string;
   name?: string;
   role?: UserRole;
 }
 
-function buildAuditId(prefix: string): string {
-  return `audit-${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+function buildAuditId(prefix: string, suffix?: string | number): string {
+  const extra = suffix !== undefined ? `-${suffix}` : '';
+  return `audit-${prefix}-${Date.now()}${extra}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 export function sanitizeAuditItemSummary(
@@ -64,28 +76,36 @@ export function buildProductPriceAuditEntry(params: {
   after: Product;
   actor: AuditActorInfo;
   createdAt?: string;
+  idSuffix?: string | number;
 }): AuditLogEntry | null {
   const { before, after, actor } = params;
-  const priceChanged = Math.abs((before.price || 0) - (after.price || 0)) > 0.001;
-  const discountChanged = (before.discount || '') !== (after.discount || '');
-  const cashChanged = (before.cashPercent || '') !== (after.cashPercent || '');
+  const beforePrice = Number(before.price) || 0;
+  const afterPrice = Number(after.price) || 0;
+  const beforeDiscount = normalizeDiscountColumn(before.discount);
+  const afterDiscount = normalizeDiscountColumn(after.discount);
+  const beforeCash = normalizeCashPercentColumn(before.cashPercent);
+  const afterCash = normalizeCashPercentColumn(after.cashPercent);
+
+  const priceChanged = Math.abs(beforePrice - afterPrice) > 0.001;
+  const discountChanged = beforeDiscount !== afterDiscount;
+  const cashChanged = beforeCash !== afterCash;
   if (!priceChanged && !discountChanged && !cashChanged) {
     return null;
   }
 
   const parts: string[] = [];
   if (priceChanged) {
-    parts.push(`ราคา ${before.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} → ${after.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ฿`);
+    parts.push(`ราคา ${beforePrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} → ${afterPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ฿`);
   }
   if (discountChanged) {
-    parts.push(`ส่วนลด ${before.discount} → ${after.discount}`);
+    parts.push(`ส่วนลด ${beforeDiscount} → ${afterDiscount}`);
   }
   if (cashChanged) {
-    parts.push(`เงินสด ${before.cashPercent} → ${after.cashPercent}`);
+    parts.push(`เงินสด ${beforeCash} → ${afterCash}`);
   }
 
   return {
-    id: buildAuditId('prod'),
+    id: buildAuditId('prod', params.idSuffix),
     category: 'product_price',
     action: 'updated',
     targetType: 'product',
@@ -99,20 +119,91 @@ export function buildProductPriceAuditEntry(params: {
       code: before.code,
       name: before.name,
       unit: before.unit,
-      price: before.price,
-      discount: before.discount,
-      cashPercent: before.cashPercent,
+      price: beforePrice,
+      discount: beforeDiscount,
+      cashPercent: beforeCash,
     },
     after: {
       code: after.code,
       name: after.name,
       unit: after.unit,
-      price: after.price,
-      discount: after.discount,
-      cashPercent: after.cashPercent,
+      price: afterPrice,
+      discount: afterDiscount,
+      cashPercent: afterCash,
     },
     createdAt: params.createdAt || new Date().toISOString(),
   };
+}
+
+export const MAX_SHEET_PRICE_AUDIT_BATCH = 100;
+
+export function buildProductPriceAuditEntriesFromSheetDiff(params: {
+  beforeProducts: readonly Product[] | undefined;
+  afterProducts: readonly Product[] | undefined;
+  actor: AuditActorInfo;
+  createdAt?: string;
+  limit?: number;
+}): AuditLogEntry[] {
+  const beforeList = params.beforeProducts || [];
+  const afterList = params.afterProducts || [];
+  if (beforeList.length === 0 || afterList.length === 0) return [];
+
+  const beforeByCode = new Map<string, Product>();
+  const duplicateCodes = new Set<string>();
+  const beforeById = new Map<string, Product>();
+
+  for (const prod of beforeList) {
+    if (!prod) continue;
+    const code = String(prod.code || '').trim();
+    if (code && code !== '-') {
+      if (beforeByCode.has(code)) {
+        duplicateCodes.add(code);
+        beforeByCode.delete(code);
+      } else if (!duplicateCodes.has(code)) {
+        beforeByCode.set(code, prod);
+      }
+    }
+    const id = String(prod.id || '').trim();
+    if (id) beforeById.set(id, prod);
+  }
+
+  const limit = params.limit ?? MAX_SHEET_PRICE_AUDIT_BATCH;
+  const createdAt = params.createdAt || new Date().toISOString();
+  const entries: AuditLogEntry[] = [];
+
+  for (let i = 0; i < afterList.length; i++) {
+    if (entries.length >= limit) break;
+    const after = afterList[i];
+    if (!after) continue;
+    const code = String(after.code || '').trim();
+    const id = String(after.id || '').trim();
+
+    let before: Product | undefined;
+    if (code && code !== '-' && !duplicateCodes.has(code)) {
+      before = beforeByCode.get(code);
+    } else if (id) {
+      const candidate = beforeById.get(id);
+      if (
+        candidate &&
+        String(candidate.code || '').trim() === code &&
+        String(candidate.name || '').trim() === String(after.name || '').trim()
+      ) {
+        before = candidate;
+      }
+    }
+    if (!before) continue;
+
+    const entry = buildProductPriceAuditEntry({
+      before,
+      after,
+      actor: params.actor,
+      createdAt,
+      idSuffix: i,
+    });
+    if (entry) entries.push(entry);
+  }
+
+  return entries;
 }
 
 export function buildPaymentTermAuditEntry(params: {
@@ -275,13 +366,12 @@ export function filterAuditLogs(
   return logs.filter((entry) => {
     if (cat !== 'all' && entry.category !== cat) return false;
     if (!kw) return true;
+    const showActor = shouldShowAuditLogActor(entry);
     const haystack = [
       entry.targetId,
       entry.targetLabel,
       entry.summary,
-      entry.actorUsername,
-      entry.actorName,
-      entry.actorRole,
+      ...(showActor ? [entry.actorUsername, entry.actorName, entry.actorRole] : []),
       entry.before ? JSON.stringify(entry.before) : '',
       entry.after ? JSON.stringify(entry.after) : '',
       ...(entry.itemsPreview || []).map((i) => `${i.code} ${i.name}`),

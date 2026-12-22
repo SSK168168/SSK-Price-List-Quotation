@@ -18,6 +18,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import {
   filterAuditLogs,
   formatPaymentTermDisplay,
+  shouldShowAuditLogActor,
 } from '../shared/auditLog';
 import { getLocale } from '../shared/i18n';
 import { isImeComposingEvent } from '../shared/keyboardNav';
@@ -152,7 +153,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
           </div>
           <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7]">
-              {t('ประวัติการแก้ไข', 'Audit Log & Edit History')}
+              {t('ประวัติ', 'History')}
             </h2>
             <p className="text-xs text-[var(--macos-text-secondary)]">
               {t(
@@ -268,7 +269,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
           <ShieldCheck className="w-8 h-8 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
           <div className="text-sm font-semibold text-[var(--macos-text-secondary)]">
             {auditLogs.length === 0
-              ? t('ยังไม่มีประวัติการแก้ไขในระบบ', 'No audit log entries recorded yet')
+              ? t('ยังไม่มีประวัติในระบบ', 'No history entries recorded yet')
               : t('ไม่พบรายการที่ตรงกับเงื่อนไขการค้นหา', 'No matching audit entries found')}
           </div>
           <p className="text-xs text-[var(--macos-text-secondary)]">
@@ -323,14 +324,16 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--macos-text-secondary)] tabular-nums shrink-0">
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#1D1D1F]/85 dark:text-[#F5F5F7]">
-                      <UserCheck className="w-3.5 h-3.5 text-[#007AFF] dark:text-[#0A84FF]" />
-                      {entry.actorName}
-                      {entry.actorName !== entry.actorUsername ? ` (@${entry.actorUsername})` : ''}
-                      <span className="text-[10px] font-medium text-[var(--macos-text-secondary)]">
-                        · {entry.actorRole}
+                    {shouldShowAuditLogActor(entry) && (
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#1D1D1F]/85 dark:text-[#F5F5F7]">
+                        <UserCheck className="w-3.5 h-3.5 text-[#007AFF] dark:text-[#0A84FF]" />
+                        {entry.actorName}
+                        {entry.actorName !== entry.actorUsername ? ` (@${entry.actorUsername})` : ''}
+                        <span className="text-[10px] font-medium text-[var(--macos-text-secondary)]">
+                          · {entry.actorRole}
+                        </span>
                       </span>
-                    </span>
+                    )}
                     <span className="inline-flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
                       {formatTimestamp(entry.createdAt)}

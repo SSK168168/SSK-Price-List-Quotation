@@ -531,7 +531,12 @@ function handleSheetEditTrigger_(e, allowExternalCalls) {
     }
 
     if (editedName === mapping.products) {
+      var prevProductsCache = sheet && range ? getCachedProducts_(ss.getId(), mapping.products) : null;
+      var prevHeaderRow = sheet && range ? getCachedHeaderRow_(ss.getId(), mapping.products) : null;
       invalidateProductsCache_(ss, mapping);
+      if (sheet && range) {
+        recordPriceListEditAuditLogs_(sheet, range, e, prevProductsCache, prevHeaderRow);
+      }
       if (canCallExternal && sheet && range) {
         syncEditedProductRangeToSupabase_(sheet, range, e);
       }
@@ -3206,18 +3211,25 @@ function formatPaymentTermGas_(term) {
   return norm || '30 วัน';
 }
 
-function buildProductPriceAuditGas_(before, after, actor) {
+function buildProductPriceAuditGas_(before, after, actor, idSuffix) {
   if (!before || !after) return null;
-  var priceChanged = Math.abs((Number(before.price) || 0) - (Number(after.price) || 0)) > 0.001;
-  var discChanged = String(before.discount || '') !== String(after.discount || '');
-  var cashChanged = String(before.cashPercent || '') !== String(after.cashPercent || '');
+  var beforePrice = Number(before.price) || 0;
+  var afterPrice = Number(after.price) || 0;
+  var beforeDisc = normalizeDiscountCol_(before.discount);
+  var afterDisc = normalizeDiscountCol_(after.discount);
+  var beforeCash = normalizeCashCol_(before.cashPercent);
+  var afterCash = normalizeCashCol_(after.cashPercent);
+  var priceChanged = Math.abs(beforePrice - afterPrice) > 0.001;
+  var discChanged = beforeDisc !== afterDisc;
+  var cashChanged = beforeCash !== afterCash;
   if (!priceChanged && !discChanged && !cashChanged) return null;
   var parts = [];
-  if (priceChanged) parts.push('ราคา ' + before.price + ' → ' + after.price + ' ฿');
-  if (discChanged) parts.push('ส่วนลด ' + before.discount + ' → ' + after.discount);
-  if (cashChanged) parts.push('เงินสด ' + before.cashPercent + ' → ' + after.cashPercent);
+  if (priceChanged) parts.push('ราคา ' + formatGasPrice_(beforePrice) + ' → ' + formatGasPrice_(afterPrice) + ' ฿');
+  if (discChanged) parts.push('ส่วนลด ' + beforeDisc + ' → ' + afterDisc);
+  if (cashChanged) parts.push('เงินสด ' + beforeCash + ' → ' + afterCash);
+  var extra = idSuffix !== undefined && idSuffix !== null ? '-' + idSuffix : '';
   return {
-    id: 'audit-prod-' + new Date().getTime() + '-' + Math.floor(Math.random() * 1000),
+    id: 'audit-prod-' + new Date().getTime() + extra + '-' + Math.floor(Math.random() * 1000),
     category: 'product_price',
     action: 'updated',
     targetType: 'product',
@@ -3231,20 +3243,146 @@ function buildProductPriceAuditGas_(before, after, actor) {
       code: before.code,
       name: before.name,
       unit: before.unit,
-      price: before.price,
-      discount: before.discount,
-      cashPercent: before.cashPercent
+      price: beforePrice,
+      discount: beforeDisc,
+      cashPercent: beforeCash
     },
     after: {
       code: after.code,
       name: after.name,
       unit: after.unit,
-      price: after.price,
-      discount: after.discount,
-      cashPercent: after.cashPercent
+      price: afterPrice,
+      discount: afterDisc,
+      cashPercent: afterCash
     },
     createdAt: new Date().toISOString()
   };
+}
+
+function recordPriceListEditAuditLogs_(sheet, range, e, prevProductsCache, prevHeaderRow) {
+  try {
+    if (!sheet || !range) return;
+    var startRow = range.getRow();
+    var numRows = range.getNumRows();
+    var firstDataRow = Math.max(2, startRow);
+    var lastDataRow = Math.min(startRow + numRows - 1, firstDataRow + 49);
+    if (lastDataRow < firstDataRow) return;
+
+    var lastCol = Math.max(9, sheet.getLastColumn ? sheet.getLastColumn() : 9);
+    var headerRow = prevHeaderRow;
+    if (!headerRow || headerRow.length === 0) {
+      headerRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    }
+    var resolved = resolveHeaderColumnMap_(headerRow, PRODUCT_ALIASES_, PRODUCT_ORDER_);
+    var colMap = resolved.indices;
+
+    var editColStart = range.getColumn() - 1;
+    var editColEnd = editColStart + range.getNumColumns() - 1;
+    var touchesPrice = colMap.price >= 0 && colMap.price >= editColStart && colMap.price <= editColEnd;
+    var touchesDisc = colMap.discount >= 0 && colMap.discount >= editColStart && colMap.discount <= editColEnd;
+    var touchesCash = colMap.cashPercent >= 0 && colMap.cashPercent >= editColStart && colMap.cashPercent <= editColEnd;
+    if (!touchesPrice && !touchesDisc && !touchesCash) return;
+
+    var readCols = Math.max(lastCol, colMap.code + 1, colMap.name + 1, colMap.unit + 1, colMap.price + 1, colMap.discount + 1, colMap.cashPercent + 1);
+    var rows = sheet.getRange(firstDataRow, 1, lastDataRow - firstDataRow + 1, readCols).getValues();
+    if (!rows || rows.length === 0) return;
+
+    var beforeByCode = {};
+    var duplicateCodes = {};
+    var beforeById = {};
+    var cachedItems = prevProductsCache && Array.isArray(prevProductsCache.items) ? prevProductsCache.items : [];
+    for (var b = 0; b < cachedItems.length; b++) {
+      var item = cachedItems[b];
+      if (!item) continue;
+      var bCode = String(item.code || '').trim();
+      if (bCode && bCode !== '-') {
+        if (beforeByCode[bCode]) {
+          duplicateCodes[bCode] = true;
+          delete beforeByCode[bCode];
+        } else if (!duplicateCodes[bCode]) {
+          beforeByCode[bCode] = item;
+        }
+      }
+      if (item.id) beforeById[String(item.id)] = item;
+    }
+
+    var isSingleCell =
+      range.getNumRows() === 1 &&
+      range.getNumColumns() === 1 &&
+      rows.length === 1;
+    var hasOldValue = isSingleCell && e && e.oldValue !== undefined && e.oldValue !== null;
+    var nowIso = new Date().toISOString();
+    var nowMs = new Date(nowIso).getTime();
+    var actor = { username: 'google-sheets', name: 'Google Sheets', role: 'Admin' };
+    var existingLogs = getAuditLogs_();
+    var newEntries = [];
+
+    for (var i = 0; i < rows.length; i++) {
+      var rowNum = firstDataRow + i;
+      var afterProd = rowCellsToProduct_(rows[i], rowNum, nowIso, colMap);
+      if (!afterProd) continue;
+
+      var aCode = String(afterProd.code || '').trim();
+      var beforeProd = null;
+      if (aCode && aCode !== '-' && !duplicateCodes[aCode] && beforeByCode[aCode]) {
+        beforeProd = beforeByCode[aCode];
+      } else if (beforeById['prod-row-' + rowNum]) {
+        var cand = beforeById['prod-row-' + rowNum];
+        if (String(cand.code || '').trim() === aCode && String(cand.name || '').trim() === String(afterProd.name || '').trim()) {
+          beforeProd = cand;
+        }
+      }
+
+      if (!beforeProd && hasOldValue) {
+        beforeProd = {
+          id: afterProd.id,
+          code: afterProd.code,
+          name: afterProd.name,
+          unit: afterProd.unit,
+          price: afterProd.price,
+          discount: afterProd.discount,
+          cashPercent: afterProd.cashPercent
+        };
+        if (touchesPrice) {
+          beforeProd.price = parsePriceCell_(e.oldValue).price;
+        } else if (touchesDisc) {
+          beforeProd.discount = normalizeDiscountCol_(e.oldValue);
+        } else if (touchesCash) {
+          beforeProd.cashPercent = normalizeCashCol_(e.oldValue);
+        }
+      }
+
+      if (!beforeProd) continue;
+
+      var entry = buildProductPriceAuditGas_(beforeProd, afterProd, actor, i);
+      if (!entry) continue;
+
+      // Avoid duplicate entries if both simple onEdit and installable onSheetEditTrigger fire
+      var isDuplicate = false;
+      for (var d = 0; d < Math.min(existingLogs.length, 15); d++) {
+        var ex = existingLogs[d];
+        if (!ex || ex.category !== 'product_price') continue;
+        if (ex.targetId !== entry.targetId || ex.summary !== entry.summary) continue;
+        var exMs = ex.createdAt ? new Date(ex.createdAt).getTime() : 0;
+        if (!isNaN(exMs) && Math.abs(nowMs - exMs) <= 15000) {
+          isDuplicate = true;
+          break;
+        }
+      }
+      if (!isDuplicate) {
+        newEntries.push(entry);
+      }
+    }
+
+    if (newEntries.length > 0) {
+      var meta = getAuditLogsMeta_();
+      var merged = newEntries.slice().reverse().concat(existingLogs);
+      merged = filterAuditLogsByMeta_(merged, meta);
+      saveAuditLogs_(merged);
+    }
+  } catch (err) {
+    // Non-blocking: never interrupt Google Sheets editing
+  }
 }
 
 function buildPaymentTermAuditGas_(targetType, targetId, targetLabel, beforeTerm, afterTerm, customerName, quoteNumber, actor) {

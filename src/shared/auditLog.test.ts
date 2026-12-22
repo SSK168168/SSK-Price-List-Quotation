@@ -4,12 +4,14 @@ import {
   buildBackorderDeleteAuditEntry,
   buildCustomerPaymentTermAuditEntry,
   buildPaymentTermAuditEntry,
+  buildProductPriceAuditEntriesFromSheetDiff,
   buildProductPriceAuditEntry,
   buildQuotationDeleteAuditEntry,
   canDeleteAuditLogs,
   canViewAuditLogs,
   filterAuditLogs,
   mergeAuditLogs,
+  shouldShowAuditLogActor,
 } from './auditLog.ts';
 import type { BackorderRecord, Customer, Product, QuotationRecord } from './types.ts';
 
@@ -218,3 +220,94 @@ test('filterAuditLogs and mergeAuditLogs filter by category/search and deduplica
   assert.equal(filterAuditLogs(merged, { category: 'all', query: 'วิภา' }).length, 1);
   assert.equal(filterAuditLogs(merged, { category: 'all', query: '01-01-1001' }).length, 1);
 });
+
+test('shouldShowAuditLogActor hides Super Admin entries only and excludes them from search haystack', () => {
+  const superEntry = buildProductPriceAuditEntry({
+    before: baseProduct,
+    after: { ...baseProduct, price: 150 },
+    actor: { username: 'Peck', name: 'เจ้าของระบบ', role: 'Super Admin' },
+  })!;
+  const adminEntry = buildProductPriceAuditEntry({
+    before: baseProduct,
+    after: { ...baseProduct, price: 160 },
+    actor: { username: 'staff1', name: 'สมชาย', role: 'Admin' },
+  })!;
+  const saleEntry = buildPaymentTermAuditEntry({
+    targetType: 'quotation',
+    targetId: 'QT6905009',
+    targetLabel: 'QT6905009 · ร้าน ค',
+    beforeTerm: '30',
+    afterTerm: '60',
+    actor: { username: 'sale1', name: 'นภา', role: 'Sale' },
+  })!;
+
+  assert.equal(shouldShowAuditLogActor(superEntry), false);
+  assert.equal(shouldShowAuditLogActor(adminEntry), true);
+  assert.equal(shouldShowAuditLogActor(saleEntry), true);
+
+  const list = [superEntry, adminEntry, saleEntry];
+  assert.equal(filterAuditLogs(list, { query: 'Peck' }).length, 0);
+  assert.equal(filterAuditLogs(list, { query: 'เจ้าของระบบ' }).length, 0);
+  assert.equal(filterAuditLogs(list, { query: 'Super Admin' }).length, 0);
+  // Still searchable by product code and summary
+  assert.equal(filterAuditLogs(list, { query: '150' }).length, 1);
+  // Admin and Sale actors remain searchable
+  assert.equal(filterAuditLogs(list, { query: 'สมชาย' }).length, 1);
+  assert.equal(filterAuditLogs(list, { query: 'นภา' }).length, 1);
+});
+
+test('buildProductPriceAuditEntriesFromSheetDiff detects price, discount, and cashPercent edits with normalization', () => {
+  const beforeProducts: Product[] = [
+    baseProduct,
+    { ...baseProduct, id: 'p2', code: '01-01-1002', name: 'บานพับ 4"', price: 200, discount: '5%', cashPercent: '3%' },
+    { ...baseProduct, id: 'p3', code: '01-01-1003', name: 'กุญแจลูกบิด', price: 300, discount: '10%', cashPercent: '3%' },
+    { ...baseProduct, id: 'p4', code: '01-01-1004', name: 'ตะปูเกลียว', price: 50, discount: 'net', cashPercent: '0%' },
+  ];
+
+  const afterProducts: Product[] = [
+    // Price, discount, cashPercent all changed
+    { ...beforeProducts[0], price: 120, discount: '15%', cashPercent: '2%' },
+    // Only discount changed
+    { ...beforeProducts[1], discount: '0.08' },
+    // Normalized equivalent values -> should NOT create an audit entry
+    { ...beforeProducts[2], discount: '0.1', cashPercent: '0.03' },
+    // Only cashPercent changed
+    { ...beforeProducts[3], cashPercent: '5%' },
+    // Newly added product -> no before record, skip
+    { ...baseProduct, id: 'p5', code: '01-01-9999', name: 'สินค้าใหม่', price: 999 },
+  ];
+
+  const entries = buildProductPriceAuditEntriesFromSheetDiff({
+    beforeProducts,
+    afterProducts,
+    actor: { username: 'google-sheets', name: 'Google Sheets', role: 'Admin' },
+    createdAt: '2026-06-01T12:00:00.000Z',
+  });
+
+  assert.equal(entries.length, 3);
+  assert.equal(new Set(entries.map((e) => e.id)).size, 3);
+
+  const e0 = entries[0];
+  assert.equal(e0.category, 'product_price');
+  assert.equal(e0.targetLabel, '[01-01-1001] กลอนเหล็ก CR 4"');
+  assert.equal(e0.before?.price, 100);
+  assert.equal(e0.after?.price, 120);
+  assert.equal(e0.before?.discount, '10%');
+  assert.equal(e0.after?.discount, '15%');
+  assert.equal(e0.before?.cashPercent, '3%');
+  assert.equal(e0.after?.cashPercent, '2%');
+  assert.match(e0.summary, /ราคา 100\.00 → 120\.00 ฿/);
+  assert.match(e0.summary, /ส่วนลด 10% → 15%/);
+  assert.match(e0.summary, /เงินสด 3% → 2%/);
+
+  const e1 = entries[1];
+  assert.equal(e1.targetId, '01-01-1002');
+  assert.equal(e1.before?.discount, '5%');
+  assert.equal(e1.after?.discount, '8%');
+
+  const e2 = entries[2];
+  assert.equal(e2.targetId, '01-01-1004');
+  assert.equal(e2.before?.cashPercent, '0%');
+  assert.equal(e2.after?.cashPercent, '5%');
+});
+

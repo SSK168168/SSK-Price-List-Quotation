@@ -338,10 +338,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       : t('เข้าสู่ระบบ', 'Sign In')}
                   </span>
                 </button>
-
-                <p className="hidden sm:block text-center text-[11px] text-[var(--macos-text-secondary)]">
-                  {t('กด Enter เพื่อเข้าสู่ระบบ · Esc เพื่อล้างข้อมูล', 'Press Enter to sign in · Esc to clear')}
-                </p>
               </form>
             </div>
           </div>

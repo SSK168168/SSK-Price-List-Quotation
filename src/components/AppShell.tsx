@@ -234,8 +234,8 @@ export const AppShell: React.FC<AppShellProps> = ({
     },
     {
       id: 'audit-log',
-      label: t('ประวัติการแก้ไข', 'Audit Log'),
-      shortLabel: t('ประวัติแก้ไข', 'Audit Log'),
+      label: t('ประวัติ', 'History'),
+      shortLabel: t('ประวัติ', 'History'),
       icon: <ShieldCheck className="w-5 h-5" />,
     },
   ];
@@ -846,7 +846,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     className="w-full min-h-[46px] flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] active:bg-black/[0.04] dark:active:bg-white/[0.06]"
                   >
                     <ShieldCheck className="w-5 h-5 text-[#007AFF] dark:text-[#0A84FF]" />
-                    <span>{t('ประวัติการแก้ไข', 'Audit Log')}</span>
+                    <span>{t('ประวัติ', 'History')}</span>
                   </button>
                 )}
 

@@ -281,3 +281,48 @@ test('DataStore auto-migrates legacy Users role in db.json to Sale on load', asy
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('DataStore applySheetsPull logs product_price edits for price, discount, and cashPercent changes', async () => {
+  await withTempStore((store) => {
+    const existing = store.getSnapshot().products;
+    assert.ok(existing.length >= 2);
+    const p0 = existing[0];
+    const p1 = existing[1];
+
+    const updatedProducts = existing.map((p, idx) => {
+      if (idx === 0) {
+        return { ...p, price: p.price + 50, discount: '12%', cashPercent: '2%' };
+      }
+      if (idx === 1) {
+        return { ...p, name: `${p.name} (ชื่อใหม่)` };
+      }
+      return p;
+    });
+
+    const applied = store.applySheetsPull({
+      products: updatedProducts,
+      summary: 'ดึงข้อมูลสินค้าจาก Price list',
+      actorUsername: 'Google Sheets',
+    });
+
+    assert.equal(applied.productsUpdated, true);
+    assert.equal(applied.auditLogsUpdated, true);
+
+    const logs = store.getAuditLogs();
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].category, 'product_price');
+    assert.equal(logs[0].targetId, p0.code);
+    assert.equal(logs[0].targetLabel, `[${p0.code}] ${p0.name}`);
+    assert.equal(logs[0].actorUsername, 'google-sheets');
+    assert.equal(logs[0].actorName, 'Google Sheets');
+    assert.equal(logs[0].before?.price, p0.price);
+    assert.equal(logs[0].after?.price, p0.price + 50);
+    assert.equal(logs[0].before?.discount, p0.discount);
+    assert.equal(logs[0].after?.discount, '12%');
+    assert.equal(logs[0].before?.cashPercent, p0.cashPercent);
+    assert.equal(logs[0].after?.cashPercent, '2%');
+    // Name-only change on p1 should NOT create an audit entry
+    assert.equal(logs.some((l) => l.targetId === p1.code), false);
+  });
+});
+

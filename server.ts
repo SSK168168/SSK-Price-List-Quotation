@@ -1498,6 +1498,9 @@ async function startServer() {
         if (applied.usersUpdated) {
           broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
         }
+        if (applied.auditLogsUpdated) {
+          broadcastToAuditRoles(nextSnap.auditLogs);
+        }
         emitRealtimeNotification(applied.notification);
       }
 
@@ -1787,6 +1790,9 @@ async function startServer() {
         if (applied.usersUpdated) {
           broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
         }
+        if (applied.auditLogsUpdated) {
+          broadcastToAuditRoles(nextSnap.auditLogs);
+        }
         emitRealtimeNotification(applied.notification, { excludeUsername: actor.username });
       }
 
@@ -1935,6 +1941,9 @@ async function startServer() {
         }
         if (applied.usersUpdated) {
           broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+        }
+        if (applied.auditLogsUpdated) {
+          broadcastToAuditRoles(nextSnap.auditLogs);
         }
         emitRealtimeNotification(applied.notification, { excludeUsername: actor.username });
       }

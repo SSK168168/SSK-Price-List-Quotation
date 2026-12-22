@@ -1586,5 +1586,121 @@ test('GAS Web Push Relay fires on Price list edits without Supabase and exposes 
   assert.equal(headers['x-gas-webhook-secret'], 'super-secret-token-1234');
 });
 
+test('GAS Price list edits on ราคา, ส่วนลด, เงินสด record product_price audit logs with before/after values and deduplicate dual triggers', () => {
+  const { gas, ss, sheets } = createMockGasEnvironment({
+    'Price list': [
+      ['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุภัณฑ์', 'หน่วย', 'ราคา', 'ส่วนลด', 'เงินสด', 'หมายเหตุ', 'หมวดหมู่'],
+      ['P-100', 'ตะกั่วบัดกรี 60/40', '-', 'ม้วน', '43', 'net', '3%', '-', 'เชื่อม'],
+      ['P-200', 'คีมตัดสายไฟ', '-', 'อัน', '120', '5%', '3%', '-', 'เครื่องมือ'],
+    ],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า']],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+    ],
+  });
+
+  // Prime product cache via /api/sync so multi-cell diffs have before snapshots
+  gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', username: 'admin' });
+
+  const productSheet = ss.getSheetByName('Price list');
+  const rawRows = sheets.get('Price list')!.rows;
+
+  // 1) Edit ราคา on P-100 via BOTH simple onEdit and installable onSheetEditTrigger (must log ONCE)
+  rawRows[1][4] = '45';
+  const priceEditEvent = {
+    source: ss,
+    oldValue: '43',
+    value: '45',
+    range: {
+      getSheet: () => productSheet,
+      getRow: () => 2,
+      getColumn: () => 5,
+      getNumRows: () => 1,
+      getNumColumns: () => 1,
+    },
+  };
+  gas.onEdit(priceEditEvent);
+  gas.onSheetEditTrigger(priceEditEvent);
+
+  // 2) Edit ส่วนลด on P-200 (cold cache fallback using e.oldValue)
+  rawRows[2][5] = '10%';
+  gas.onSheetEditTrigger({
+    source: ss,
+    oldValue: '5%',
+    value: '10%',
+    range: {
+      getSheet: () => productSheet,
+      getRow: () => 3,
+      getColumn: () => 6,
+      getNumRows: () => 1,
+      getNumColumns: () => 1,
+    },
+  });
+
+  // 3) Edit เงินสด on P-100 (cold cache fallback using e.oldValue)
+  rawRows[1][6] = '0%';
+  gas.onSheetEditTrigger({
+    source: ss,
+    oldValue: '3%',
+    value: '0%',
+    range: {
+      getSheet: () => productSheet,
+      getRow: () => 2,
+      getColumn: () => 7,
+      getNumRows: () => 1,
+      getNumColumns: () => 1,
+    },
+  });
+
+  // 4) Edit หมายเหตุ column -> should NOT add an audit entry
+  rawRows[1][7] = 'หมายเหตุใหม่';
+  gas.onSheetEditTrigger({
+    source: ss,
+    oldValue: '-',
+    value: 'หมายเหตุใหม่',
+    range: {
+      getSheet: () => productSheet,
+      getRow: () => 2,
+      getColumn: () => 8,
+      getNumRows: () => 1,
+      getNumColumns: () => 1,
+    },
+  });
+
+  const logsRes = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/audit-logs',
+    username: 'admin',
+  }) as { auditLogs: Array<{ category: string; targetLabel: string; summary: string; actorName: string; actorRole: string; before: Record<string, unknown>; after: Record<string, unknown> }> };
+
+  assert.equal(logsRes.auditLogs.length, 3);
+
+  const cashLog = logsRes.auditLogs[0];
+  assert.equal(cashLog.category, 'product_price');
+  assert.equal(cashLog.targetLabel, '[P-100] ตะกั่วบัดกรี 60/40');
+  assert.equal(cashLog.actorName, 'Google Sheets');
+  assert.equal(cashLog.actorRole, 'Admin');
+  assert.equal(cashLog.before.cashPercent, '3%');
+  assert.equal(cashLog.after.cashPercent, '0%');
+  assert.match(cashLog.summary, /เงินสด 3% → 0%/);
+
+  const discLog = logsRes.auditLogs[1];
+  assert.equal(discLog.category, 'product_price');
+  assert.equal(discLog.targetLabel, '[P-200] คีมตัดสายไฟ');
+  assert.equal(discLog.before.discount, '5%');
+  assert.equal(discLog.after.discount, '10%');
+  assert.match(discLog.summary, /ส่วนลด 5% → 10%/);
+
+  const priceLog = logsRes.auditLogs[2];
+  assert.equal(priceLog.category, 'product_price');
+  assert.equal(priceLog.targetLabel, '[P-100] ตะกั่วบัดกรี 60/40');
+  assert.equal(priceLog.before.price, 43);
+  assert.equal(priceLog.after.price, 45);
+  assert.match(priceLog.summary, /ราคา 43\.00 → 45\.00 ฿/);
+});
+
+
 
 

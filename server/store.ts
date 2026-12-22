@@ -21,6 +21,7 @@ import {
   buildBackorderDeleteAuditEntry,
   buildCustomerPaymentTermAuditEntry,
   buildPaymentTermAuditEntry,
+  buildProductPriceAuditEntriesFromSheetDiff,
   buildProductPriceAuditEntry,
   buildQuotationDeleteAuditEntry,
   MAX_AUDIT_LOG_ENTRIES,
@@ -1627,6 +1628,7 @@ export class DataStore {
     backordersUpdated: boolean;
     categoryRulesUpdated: boolean;
     usersUpdated: boolean;
+    auditLogsUpdated: boolean;
     notification: RealtimeNotification;
   } {
     let productsUpdated = false;
@@ -1635,10 +1637,25 @@ export class DataStore {
     let backordersUpdated = false;
     let categoryRulesUpdated = false;
     let usersUpdated = false;
+    let auditLogsUpdated = false;
 
     if (params.products && params.products.length > 0) {
+      const sheetPriceAudits = buildProductPriceAuditEntriesFromSheetDiff({
+        beforeProducts: this.state.products,
+        afterProducts: params.products,
+        actor: {
+          username: 'google-sheets',
+          name: 'Google Sheets',
+          role: 'Admin',
+        },
+      });
       this.state.products = params.products;
       productsUpdated = true;
+      if (sheetPriceAudits.length > 0) {
+        const existing = this.filterAuditLogsByTombstones(this.state.auditLogs || []);
+        this.state.auditLogs = mergeAuditLogs(existing, sheetPriceAudits);
+        auditLogsUpdated = true;
+      }
     }
     if (params.customers) {
       this.state.customers = params.customers;
@@ -1677,6 +1694,7 @@ export class DataStore {
       backordersUpdated,
       categoryRulesUpdated,
       usersUpdated,
+      auditLogsUpdated,
       notification,
     };
   }
