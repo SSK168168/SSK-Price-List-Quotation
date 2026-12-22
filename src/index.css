@@ -140,6 +140,21 @@ html.dark {
   }
 }
 
+.macos-sidebar-rail {
+  transition: width 220ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 220ms ease;
+  will-change: width;
+}
+
+@media (min-width: 1024px) {
+  .macos-sidebar-expanded {
+    box-shadow: 12px 0 36px rgba(0, 0, 0, 0.12), 2px 0 8px rgba(0, 0, 0, 0.04);
+  }
+
+  html.dark .macos-sidebar-expanded {
+    box-shadow: 16px 0 44px rgba(0, 0, 0, 0.5), 2px 0 10px rgba(0, 0, 0, 0.3);
+  }
+}
+
 .apple-card,
 .macos-panel {
   background-color: var(--macos-surface);

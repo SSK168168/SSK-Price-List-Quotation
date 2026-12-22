@@ -106,9 +106,59 @@ export const AppShell: React.FC<AppShellProps> = ({
   const { lang, t } = useLanguage();
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [syncInfoOpen, setSyncInfoOpen] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [sidebarFocused, setSidebarFocused] = useState(false);
   const sidebarRef = useRef<HTMLElement | null>(null);
+  const sidebarCloseTimerRef = useRef<number | null>(null);
   const syncDialogRef = useRef<HTMLDivElement | null>(null);
   const mobileMoreDialogRef = useRef<HTMLDivElement | null>(null);
+
+  const isSidebarExpanded = sidebarHovered || sidebarFocused;
+
+  useEffect(() => {
+    return () => {
+      if (sidebarCloseTimerRef.current !== null) {
+        window.clearTimeout(sidebarCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSidebarMouseEnter = () => {
+    if (sidebarCloseTimerRef.current !== null) {
+      window.clearTimeout(sidebarCloseTimerRef.current);
+      sidebarCloseTimerRef.current = null;
+    }
+    setSidebarHovered(true);
+  };
+
+  const handleSidebarMouseLeave = () => {
+    if (sidebarCloseTimerRef.current !== null) {
+      window.clearTimeout(sidebarCloseTimerRef.current);
+    }
+    sidebarCloseTimerRef.current = window.setTimeout(() => {
+      setSidebarHovered(false);
+      sidebarCloseTimerRef.current = null;
+    }, 140);
+  };
+
+  const handleSidebarFocusCapture = (e: React.FocusEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    try {
+      if (target.matches(':focus-visible')) {
+        setSidebarFocused(true);
+      }
+    } catch {
+      setSidebarFocused(true);
+    }
+  };
+
+  const handleSidebarBlurCapture = (e: React.FocusEvent<HTMLElement>) => {
+    const next = e.relatedTarget as Node | null;
+    if (!e.currentTarget.contains(next)) {
+      setSidebarFocused(false);
+    }
+  };
 
   useBackHandler(mobileMoreOpen, () => setMobileMoreOpen(false));
   useBackHandler(syncInfoOpen, () => setSyncInfoOpen(false));
@@ -260,11 +310,24 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   return (
     <div className="h-dvh w-screen overflow-hidden flex flex-col md:flex-row bg-[#F5F5F7] dark:bg-[#161618] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors print:block print:h-auto print:w-auto print:overflow-visible print:bg-white">
-      {/* Frosted Glass macOS Sidebar (Desktop & Tablet) */}
+      {/* Frosted Glass macOS Sidebar (Desktop auto-hide rail + expand-on-hover, Tablet slim rail) */}
+      <div
+        aria-hidden="true"
+        className="hidden lg:block w-[68px] shrink-0 print:hidden"
+      />
       <aside
         ref={sidebarRef}
+        data-expanded={isSidebarExpanded ? 'true' : 'false'}
+        onMouseEnter={handleSidebarMouseEnter}
+        onMouseLeave={handleSidebarMouseLeave}
+        onFocusCapture={handleSidebarFocusCapture}
+        onBlurCapture={handleSidebarBlurCapture}
         onKeyDown={handleSidebarKeyDown}
-        className="hidden md:flex flex-col justify-between w-20 lg:w-64 shrink-0 macos-sidebar text-[#1D1D1F] dark:text-[#F5F5F7] border-r border-[var(--macos-hairline)] h-full overflow-hidden print:hidden"
+        className={`hidden md:flex flex-col justify-between w-20 shrink-0 macos-sidebar macos-sidebar-rail text-[#1D1D1F] dark:text-[#F5F5F7] border-r border-[var(--macos-hairline)] h-full overflow-hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 print:hidden ${
+          isSidebarExpanded
+            ? 'lg:w-[250px] macos-sidebar-expanded'
+            : 'lg:w-[68px]'
+        }`}
       >
         {/* Corporate Brand (Click to go Home) */}
         <button
@@ -276,26 +339,34 @@ export const AppShell: React.FC<AppShellProps> = ({
           }}
           title={t('กลับหน้าหลัก', 'Go to Home')}
           aria-label={t('ห.จ.ก.ศรีสองสกุลโลหะกิจ กลับหน้าหลัก', 'Srisongsakul Lohakit - Go to Home')}
-          className="shrink-0 w-full min-h-[56px] py-2 px-4 flex items-center justify-center lg:justify-start gap-3 border-b border-[var(--macos-hairline)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04] active:bg-black/[0.06] dark:active:bg-white/[0.08] transition-colors cursor-pointer text-left"
+          className="shrink-0 w-full min-h-[56px] py-2 px-4 lg:px-0 flex items-center justify-center lg:justify-start border-b border-[var(--macos-hairline)] hover:bg-black/[0.03] dark:hover:bg-white/[0.04] active:bg-black/[0.06] dark:active:bg-white/[0.08] transition-colors cursor-pointer text-left overflow-hidden"
         >
-          <div className="w-9 h-9 rounded-full bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 shadow-xs overflow-hidden shrink-0">
-            <img
-              src={resolvePublicAssetUrl('/assets/aistudio/2022-09-10_12-11-12_b7b4b146.jpg', import.meta.env.BASE_URL)}
-              alt="SSK โลโก้ ห.จ.ก.ศรีสองสกุลโลหะกิจ"
-              className="w-full h-full object-cover scale-[1.14]"
-            />
-          </div>
-          <div className="hidden lg:block min-w-0">
-            <div className="text-[13px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tracking-[-0.015em] leading-tight truncate whitespace-nowrap">
+          <span className="lg:w-[67px] shrink-0 flex items-center justify-center">
+            <span className="w-9 h-9 rounded-full bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 shadow-xs overflow-hidden shrink-0 block">
+              <img
+                src={resolvePublicAssetUrl('/assets/aistudio/2022-09-10_12-11-12_b7b4b146.jpg', import.meta.env.BASE_URL)}
+                alt="SSK โลโก้ ห.จ.ก.ศรีสองสกุลโลหะกิจ"
+                className="w-full h-full object-cover scale-[1.14]"
+              />
+            </span>
+          </span>
+          <span
+            className={`hidden lg:block min-w-0 pr-3 transition-opacity duration-200 ${
+              isSidebarExpanded
+                ? 'opacity-100'
+                : 'opacity-0 pointer-events-none'
+            }`}
+          >
+            <span className="block text-[13px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tracking-[-0.015em] leading-tight truncate whitespace-nowrap">
               {t('ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'Srisongsakul Lohakit')}
-            </div>
-          </div>
+            </span>
+          </span>
         </button>
 
         {/* Navigation Links */}
         <nav
           aria-label={t('เมนูหลัก', 'Main navigation')}
-          className="flex-1 min-h-0 p-2.5 lg:p-3 space-y-1 overflow-y-auto scroll-touch"
+          className="flex-1 min-h-0 p-2.5 lg:px-2.5 lg:py-3 space-y-1 overflow-y-auto overflow-x-hidden scroll-touch"
         >
           {visibleNavItems.map((item) => {
             const isActive = item.id === activePage;
@@ -306,18 +377,20 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={() => onNavigate(item.id)}
                 title={item.label}
                 aria-current={isActive ? 'page' : undefined}
-                className={`w-full min-h-[44px] lg:min-h-[38px] flex items-center justify-center lg:justify-between gap-3 px-3 py-2 rounded-[9px] text-[13.5px] font-medium transition-colors ${
+                className={`w-full min-h-[44px] lg:min-h-[38px] flex items-center justify-center lg:justify-between px-3 lg:px-0 py-2 rounded-[9px] text-[13.5px] font-medium transition-colors overflow-hidden ${
                   isActive
                     ? 'bg-[#007AFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_2px_6px_rgba(0,122,255,0.28)] dark:bg-[#0A84FF] dark:text-white font-semibold'
                     : 'text-[#1D1D1F] dark:text-[#F5F5F7]/85 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
                 }`}
               >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className="shrink-0 relative">
+                <span className="flex items-center min-w-0">
+                  <span className="shrink-0 relative lg:w-[47px] flex items-center justify-center">
                     {item.icon}
                     {item.badge !== undefined && (
                       <span
-                        className={`lg:hidden absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-semibold flex items-center justify-center tabular-nums ${
+                        className={`absolute -top-1.5 -right-2 lg:top-[-5px] lg:right-[6px] min-w-[16px] h-4 px-1 rounded-full text-[10px] font-semibold flex items-center justify-center tabular-nums transition-opacity duration-150 ${
+                          isSidebarExpanded ? 'lg:opacity-0 lg:pointer-events-none' : 'lg:opacity-100'
+                        } ${
                           isActive
                             ? 'bg-white text-[#007AFF] dark:text-[#0A84FF]'
                             : 'bg-[#007AFF] dark:bg-[#0A84FF] text-white'
@@ -327,13 +400,23 @@ export const AppShell: React.FC<AppShellProps> = ({
                       </span>
                     )}
                   </span>
-                  <span className="hidden lg:inline truncate whitespace-nowrap">
+                  <span
+                    className={`hidden lg:inline truncate whitespace-nowrap transition-opacity duration-200 ${
+                      isSidebarExpanded
+                        ? 'opacity-100'
+                        : 'opacity-0 pointer-events-none'
+                    }`}
+                  >
                     {item.label}
                   </span>
                 </span>
                 {item.badge !== undefined && (
                   <span
-                    className={`hidden lg:inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-semibold tabular-nums ${
+                    className={`hidden lg:inline-flex items-center justify-center shrink-0 mr-2.5 min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-semibold tabular-nums transition-opacity duration-200 ${
+                      isSidebarExpanded
+                        ? 'opacity-100'
+                        : 'opacity-0 pointer-events-none'
+                    } ${
                       isActive
                         ? 'bg-white/25 text-white'
                         : 'bg-black/[0.08] dark:bg-white/[0.12] text-[#1D1D1F] dark:text-[#F5F5F7]'
@@ -348,9 +431,15 @@ export const AppShell: React.FC<AppShellProps> = ({
         </nav>
 
         {/* User Footer */}
-        <div className="shrink-0 p-2.5 lg:p-3 border-t border-[var(--macos-hairline)] space-y-1">
-          <div className="hidden lg:block px-3 py-2 rounded-[10px] bg-black/[0.035] dark:bg-white/[0.05] border border-[var(--macos-hairline)]">
-            <div className="text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+        <div className="shrink-0 p-2.5 lg:px-2.5 lg:py-3 border-t border-[var(--macos-hairline)] space-y-1 overflow-hidden">
+          <div
+            className={`hidden lg:block px-3 rounded-[10px] bg-black/[0.035] dark:bg-white/[0.05] border overflow-hidden transition-[opacity,max-height,padding,margin,border-color] duration-200 ${
+              isSidebarExpanded
+                ? 'opacity-100 max-h-12 py-2 mb-1 border-[var(--macos-hairline)]'
+                : 'opacity-0 max-h-0 py-0 mb-0 border-transparent pointer-events-none'
+            }`}
+          >
+            <div className="text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate whitespace-nowrap">
               {user.name}
             </div>
           </div>
@@ -360,14 +449,22 @@ export const AppShell: React.FC<AppShellProps> = ({
             title={t('คู่มือและตัวอย่าง', 'Guide & Samples')}
             aria-label={t('คู่มือและตัวอย่าง', 'Guide & Samples')}
             aria-current={activePage === 'guide' ? 'page' : undefined}
-            className={`w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-center lg:justify-start gap-2.5 px-3 py-2 rounded-[9px] text-xs font-medium transition-colors ${
+            className={`w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-center lg:justify-start px-3 lg:px-0 py-2 rounded-[9px] text-xs font-medium transition-colors overflow-hidden ${
               activePage === 'guide'
                 ? 'bg-[#007AFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),0_2px_6px_rgba(0,122,255,0.28)] dark:bg-[#0A84FF] dark:text-white font-semibold'
                 : 'text-[#48484A] dark:text-[#98989D] hover:bg-black/[0.045] dark:hover:bg-white/[0.06] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
             }`}
           >
-            <BookOpen className="w-4 h-4 shrink-0" />
-            <span className="hidden lg:inline whitespace-nowrap">
+            <span className="shrink-0 lg:w-[47px] flex items-center justify-center">
+              <BookOpen className="w-4 h-4 shrink-0" />
+            </span>
+            <span
+              className={`hidden lg:inline whitespace-nowrap pr-3 transition-opacity duration-200 ${
+                isSidebarExpanded
+                  ? 'opacity-100'
+                  : 'opacity-0 pointer-events-none'
+              }`}
+            >
               {t('คู่มือและตัวอย่าง', 'Guide & Samples')}
             </span>
           </button>
@@ -376,10 +473,18 @@ export const AppShell: React.FC<AppShellProps> = ({
             onClick={onLogout}
             title={t('ออกจากระบบ', 'Sign Out')}
             aria-label={t('ออกจากระบบ', 'Sign Out')}
-            className="w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-center lg:justify-start gap-2.5 px-3 py-2 rounded-[9px] text-xs font-medium text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.08] dark:hover:bg-[#FF453A]/[0.14] transition-colors"
+            className="w-full min-h-[44px] lg:min-h-[36px] flex items-center justify-center lg:justify-start px-3 lg:px-0 py-2 rounded-[9px] text-xs font-medium text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.08] dark:hover:bg-[#FF453A]/[0.14] transition-colors overflow-hidden"
           >
-            <LogOut className="w-4 h-4 shrink-0" />
-            <span className="hidden lg:inline whitespace-nowrap">
+            <span className="shrink-0 lg:w-[47px] flex items-center justify-center">
+              <LogOut className="w-4 h-4 shrink-0" />
+            </span>
+            <span
+              className={`hidden lg:inline whitespace-nowrap pr-3 transition-opacity duration-200 ${
+                isSidebarExpanded
+                  ? 'opacity-100'
+                  : 'opacity-0 pointer-events-none'
+              }`}
+            >
               {t('ออกจากระบบ', 'Sign Out')}
             </span>
           </button>
