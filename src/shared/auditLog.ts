@@ -17,7 +17,7 @@ import type {
   UserRole,
 } from './types.ts';
 
-export const MAX_AUDIT_LOG_ENTRIES = 500;
+export const MAX_AUDIT_LOG_ENTRIES = 20000;
 
 export function canViewAuditLogs(role?: UserRole | string | null): boolean {
   return role === 'Super Admin' || role === 'Admin' || role === 'Sale';
@@ -135,7 +135,7 @@ export function buildProductPriceAuditEntry(params: {
   };
 }
 
-export const MAX_SHEET_PRICE_AUDIT_BATCH = 100;
+export const MAX_SHEET_PRICE_AUDIT_BATCH = 1000;
 
 export function buildProductPriceAuditEntriesFromSheetDiff(params: {
   beforeProducts: readonly Product[] | undefined;

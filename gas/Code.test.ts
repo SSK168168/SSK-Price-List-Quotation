@@ -1519,7 +1519,7 @@ test('GAS Code.gs permanently deletes and clears audit logs with tombstones', ()
     username: 'admin',
   });
   assert.deepEqual(
-    (afterOneRes.auditLogs as Array<{ id: string }>).map((x) => x.id),
+    Array.from(afterOneRes.auditLogs as Array<{ id: string }>, (x) => x.id),
     [beforeLogs[0].id]
   );
 
@@ -1700,6 +1700,86 @@ test('GAS Price list edits on ราคา, ส่วนลด, เงินส�
   assert.equal(priceLog.after.price, 45);
   assert.match(priceLog.summary, /ราคา 43\.00 → 45\.00 ฿/);
 });
+
+test('GAS AuditLogs sheet tab persists over 10,000 entries without PropertiesService 9KB truncation and migrates legacy logs', () => {
+  const { gas, scriptProps, sheets } = createMockGasEnvironment({
+    'Price list': [
+      ['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุภัณฑ์', 'หน่วย', 'ราคา', 'ส่วนลด', 'เงินสด', 'หมายเหตุ', 'หมวดหมู่'],
+      ['P-1', 'ค้อน', '-', 'อัน', '100', '0%', '3%', '-', 'เครื่องมือ'],
+    ],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า']],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+    ],
+  });
+
+  // Seed legacy PropertiesService log entry (old ~10-item cap storage)
+  scriptProps.set(
+    'GAS_AUDIT_LOGS',
+    JSON.stringify([
+      {
+        id: 'audit-legacy-1',
+        category: 'product_price',
+        action: 'updated',
+        targetType: 'product',
+        targetId: 'P-OLD',
+        targetLabel: '[P-OLD] สินค้าเดิม',
+        summary: 'แก้ไขราคา 10.00 → 20.00 ฿',
+        actorUsername: 'google-sheets',
+        actorName: 'Google Sheets',
+        actorRole: 'Admin',
+        before: { code: 'P-OLD', name: 'สินค้าเดิม', unit: 'อัน', price: 10, discount: '0%', cashPercent: '3%' },
+        after: { code: 'P-OLD', name: 'สินค้าเดิม', unit: 'อัน', price: 20, discount: '0%', cashPercent: '3%' },
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ])
+  );
+
+  // Reading audit logs automatically migrates legacy entry into AuditLogs sheet tab and clears legacy property
+  const migratedRes = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/audit-logs',
+    username: 'admin',
+  }) as { auditLogs: Array<{ id: string }> };
+  assert.equal(migratedRes.auditLogs.length, 1);
+  assert.equal(migratedRes.auditLogs[0].id, 'audit-legacy-1');
+  assert.equal(scriptProps.has('GAS_AUDIT_LOGS'), false);
+  assert.ok(sheets.has('AuditLogs'), 'expected AuditLogs tab to be auto-created');
+
+  // Seed 10,050 additional rows directly into AuditLogs tab to confirm >10,000 retrieval & ordering
+  const auditSheet = sheets.get('AuditLogs')!;
+  const baseMs = Date.parse('2026-01-02T00:00:00.000Z');
+  for (let i = 0; i < 10050; i++) {
+    auditSheet.rows.push([
+      `audit-bulk-${i}`,
+      new Date(baseMs + i * 1000).toISOString(),
+      'product_price',
+      'updated',
+      'product',
+      `P-${i}`,
+      `[P-${i}] สินค้าทดสอบ ${i}`,
+      'แก้ไขราคา 10.00 → 15.00 ฿',
+      'google-sheets',
+      'Google Sheets',
+      'Admin',
+      JSON.stringify({ price: 10, discount: '0%', cashPercent: '3%' }),
+      JSON.stringify({ price: 15, discount: '0%', cashPercent: '3%' }),
+      '',
+    ]);
+  }
+
+  const bulkRes = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/audit-logs',
+    username: 'admin',
+  }) as { auditLogs: Array<{ id: string }> };
+  assert.equal(bulkRes.auditLogs.length, 10051);
+  assert.equal(bulkRes.auditLogs[0].id, 'audit-bulk-10049');
+  assert.equal(bulkRes.auditLogs[10050].id, 'audit-legacy-1');
+});
+
 
 
 

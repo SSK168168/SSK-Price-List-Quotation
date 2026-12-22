@@ -90,6 +90,24 @@ var PROP_SHEETS_CONFIG = 'GAS_SHEETS_CONFIG';
 var PROP_NOTIFICATIONS = 'GAS_NOTIFICATIONS';
 var PROP_AUDIT_LOGS = 'GAS_AUDIT_LOGS';
 var PROP_AUDIT_LOGS_META = 'GAS_AUDIT_LOGS_META';
+var AUDIT_LOG_SHEET_NAME = 'AuditLogs';
+var MAX_AUDIT_LOGS_GAS = 20000;
+var AUDIT_LOG_HEADERS = [
+  'ID',
+  'CreatedAt',
+  'Category',
+  'Action',
+  'TargetType',
+  'TargetId',
+  'TargetLabel',
+  'Summary',
+  'ActorUsername',
+  'ActorName',
+  'ActorRole',
+  'BeforeJSON',
+  'AfterJSON',
+  'ItemsPreviewJSON'
+];
 var PROP_FAVICON_URL = 'SSK_FAVICON_URL';
 var PROP_FAVICON_FILE_ID = 'SSK_FAVICON_FILE_ID';
 var DEFAULT_SUPABASE_URL = 'https://trbocucwmaxlrgqzcslf.supabase.co';
@@ -3053,7 +3071,7 @@ function getAuditLogsMeta_() {
       var parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         meta.clearedAt = typeof parsed.clearedAt === 'string' ? parsed.clearedAt : '';
-        meta.deletedIds = Array.isArray(parsed.deletedIds) ? parsed.deletedIds.slice(-60) : [];
+        meta.deletedIds = Array.isArray(parsed.deletedIds) ? parsed.deletedIds.slice(-200) : [];
       }
     } catch (e) {
       meta = { clearedAt: '', deletedIds: [] };
@@ -3066,12 +3084,18 @@ function getAuditLogsMeta_() {
 function saveAuditLogsMeta_(meta) {
   var safe = {
     clearedAt: meta && typeof meta.clearedAt === 'string' ? meta.clearedAt : '',
-    deletedIds: meta && Array.isArray(meta.deletedIds) ? meta.deletedIds.slice(-60) : []
+    deletedIds: meta && Array.isArray(meta.deletedIds) ? meta.deletedIds.slice(-200) : []
   };
   try {
     PropertiesService.getScriptProperties().setProperty(PROP_AUDIT_LOGS_META, JSON.stringify(safe));
   } catch (e) {
-    // ignore quota error
+    // Trim deletedIds if PropertiesService quota is tight
+    safe.deletedIds = safe.deletedIds.slice(-60);
+    try {
+      PropertiesService.getScriptProperties().setProperty(PROP_AUDIT_LOGS_META, JSON.stringify(safe));
+    } catch (innerErr) {
+      // ignore quota error
+    }
   }
   if (REQ_MEMO_) REQ_MEMO_.auditLogsMeta = safe;
   return safe;
@@ -3094,28 +3118,105 @@ function filterAuditLogsByMeta_(list, meta) {
   });
 }
 
-function getAuditLogs_() {
-  if (REQ_MEMO_ && REQ_MEMO_.auditLogs) return REQ_MEMO_.auditLogs;
+function safeJsonCellGas_(obj, maxChars) {
+  if (obj === undefined || obj === null) return '';
+  try {
+    var str = JSON.stringify(obj);
+    if (maxChars && str.length > maxChars) return '';
+    return str;
+  } catch (e) {
+    return '';
+  }
+}
+
+function parseJsonCellGas_(raw) {
+  if (raw === undefined || raw === null) return undefined;
+  var str = String(raw).trim();
+  if (!str) return undefined;
+  try {
+    return JSON.parse(str);
+  } catch (e) {
+    return undefined;
+  }
+}
+
+function auditLogEntryToRow_(entry) {
+  var e = entry || {};
+  return [
+    String(e.id || ''),
+    String(e.createdAt || ''),
+    String(e.category || 'product_price'),
+    String(e.action || 'updated'),
+    String(e.targetType || 'product'),
+    String(e.targetId || ''),
+    String(e.targetLabel || ''),
+    String(e.summary || ''),
+    String(e.actorUsername || ''),
+    String(e.actorName || ''),
+    String(e.actorRole || 'Admin'),
+    safeJsonCellGas_(e.before, 45000),
+    safeJsonCellGas_(e.after, 45000),
+    safeJsonCellGas_(e.itemsPreview, 45000)
+  ];
+}
+
+function rowToAuditLogEntry_(row) {
+  if (!row || row.length === 0) return null;
+  var id = String(row[0] !== undefined && row[0] !== null ? row[0] : '').trim();
+  if (!id) return null;
+  var createdRaw = row[1];
+  var createdAt = createdRaw instanceof Date
+    ? createdRaw.toISOString()
+    : String(createdRaw !== undefined && createdRaw !== null ? createdRaw : '').trim();
+  var entry = {
+    id: id,
+    category: String(row[2] || 'product_price').trim() || 'product_price',
+    action: String(row[3] || 'updated').trim() || 'updated',
+    targetType: String(row[4] || 'product').trim() || 'product',
+    targetId: String(row[5] !== undefined && row[5] !== null ? row[5] : '').trim(),
+    targetLabel: String(row[6] !== undefined && row[6] !== null ? row[6] : '').trim(),
+    summary: String(row[7] !== undefined && row[7] !== null ? row[7] : '').trim(),
+    actorUsername: String(row[8] !== undefined && row[8] !== null ? row[8] : '').trim(),
+    actorName: String(row[9] !== undefined && row[9] !== null ? row[9] : '').trim(),
+    actorRole: String(row[10] || 'Admin').trim() || 'Admin',
+    createdAt: createdAt
+  };
+  var before = parseJsonCellGas_(row[11]);
+  if (before !== undefined) entry.before = before;
+  var after = parseJsonCellGas_(row[12]);
+  if (after !== undefined) entry.after = after;
+  var itemsPreview = parseJsonCellGas_(row[13]);
+  if (Array.isArray(itemsPreview)) entry.itemsPreview = itemsPreview;
+  return entry;
+}
+
+function readLegacyAuditLogsFromProps_() {
   var rawProps = preloadScriptProps_();
   var raw =
     rawProps && rawProps[PROP_AUDIT_LOGS] !== undefined
       ? rawProps[PROP_AUDIT_LOGS]
       : PropertiesService.getScriptProperties().getProperty(PROP_AUDIT_LOGS);
-  var parsedList = [];
-  if (raw) {
-    try {
-      var parsed = JSON.parse(raw);
-      parsedList = Array.isArray(parsed) ? parsed : [];
-    } catch (e) {
-      parsedList = [];
-    }
+  if (!raw) return [];
+  try {
+    var parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
   }
-  parsedList = filterAuditLogsByMeta_(parsedList, getAuditLogsMeta_());
-  if (REQ_MEMO_) REQ_MEMO_.auditLogs = parsedList;
-  return parsedList;
 }
 
-function saveAuditLogs_(list) {
+function clearLegacyAuditLogsProp_() {
+  try {
+    PropertiesService.getScriptProperties().deleteProperty(PROP_AUDIT_LOGS);
+  } catch (e) {
+    // ignore
+  }
+  if (REQ_MEMO_ && REQ_MEMO_.rawProps && REQ_MEMO_.rawProps[PROP_AUDIT_LOGS] !== undefined) {
+    delete REQ_MEMO_.rawProps[PROP_AUDIT_LOGS];
+  }
+}
+
+function saveAuditLogsFallbackProps_(list) {
   var trimmed = (Array.isArray(list) ? list : []).slice(0, 40);
   while (trimmed.length > 0 && utf8ByteLength_(JSON.stringify(trimmed)) > 7200) {
     trimmed.pop();
@@ -3137,41 +3238,198 @@ function saveAuditLogs_(list) {
   return trimmed;
 }
 
-function appendAuditLog_(entry) {
-  if (!entry || !entry.id) return getAuditLogs_();
+function getAuditLogs_(optSs) {
+  if (REQ_MEMO_ && REQ_MEMO_.auditLogs) return REQ_MEMO_.auditLogs;
   var meta = getAuditLogsMeta_();
-  if (meta.deletedIds && meta.deletedIds.indexOf(entry.id) !== -1) {
-    return getAuditLogs_();
+  var ss = optSs || getTargetSpreadsheet_();
+  var parsedList = [];
+  var readFromSheet = false;
+
+  if (ss) {
+    try {
+      var sheet = ss.getSheetByName(AUDIT_LOG_SHEET_NAME);
+      if (sheet) {
+        readFromSheet = true;
+        var lastRow = sheet.getLastRow();
+        if (lastRow > 1) {
+          var cols = Math.min(Math.max(sheet.getLastColumn(), AUDIT_LOG_HEADERS.length), AUDIT_LOG_HEADERS.length);
+          var values = sheet.getRange(2, 1, lastRow - 1, cols).getValues();
+          // Rows are stored oldest -> newest; reverse so API returns newest -> oldest
+          for (var i = values.length - 1; i >= 0; i--) {
+            var item = rowToAuditLogEntry_(values[i]);
+            if (item) parsedList.push(item);
+          }
+        }
+      }
+    } catch (e) {
+      readFromSheet = false;
+    }
   }
-  var list = getAuditLogs_().slice();
-  list.unshift(entry);
-  return saveAuditLogs_(list);
+
+  // Automatic one-time migration from legacy PropertiesService (~10-item cap) to AuditLogs tab
+  if (parsedList.length === 0) {
+    var legacyList = readLegacyAuditLogsFromProps_();
+    if (legacyList.length > 0) {
+      var filteredLegacy = filterAuditLogsByMeta_(legacyList, meta);
+      if (ss) {
+        try {
+          var migrated = filteredLegacy.slice(0, MAX_AUDIT_LOGS_GAS);
+          var targetSheet = ensureSheetWithHeaders_(ss, AUDIT_LOG_SHEET_NAME, AUDIT_LOG_HEADERS);
+          // Store oldest -> newest in sheet
+          var chronoRows = migrated.slice().reverse().map(auditLogEntryToRow_);
+          if (chronoRows.length > 0) {
+            writeSheetMatrix_(targetSheet, [AUDIT_LOG_HEADERS].concat(chronoRows));
+          }
+          clearLegacyAuditLogsProp_();
+          if (REQ_MEMO_) REQ_MEMO_.auditLogs = migrated;
+          return migrated;
+        } catch (migErr) {
+          parsedList = filteredLegacy;
+        }
+      } else {
+        parsedList = filteredLegacy;
+      }
+    } else if (!readFromSheet) {
+      parsedList = [];
+    }
+  }
+
+  parsedList = filterAuditLogsByMeta_(parsedList, meta);
+  if (parsedList.length > MAX_AUDIT_LOGS_GAS) {
+    parsedList = parsedList.slice(0, MAX_AUDIT_LOGS_GAS);
+  }
+  if (REQ_MEMO_) REQ_MEMO_.auditLogs = parsedList;
+  return parsedList;
 }
 
-function deleteAuditLogGas_(id) {
-  if (!id) return getAuditLogs_();
+function trimAuditLogSheetOverflow_(sheet) {
+  if (!sheet) return;
+  var totalDataRows = sheet.getLastRow() - 1;
+  var overflow = totalDataRows - MAX_AUDIT_LOGS_GAS;
+  if (overflow <= 0) return;
+  if (typeof sheet.deleteRows === 'function') {
+    sheet.deleteRows(2, overflow);
+  } else {
+    for (var i = 0; i < overflow; i++) {
+      sheet.deleteRow(2);
+    }
+  }
+}
+
+function saveAuditLogs_(list, optSs) {
+  var safeList = (Array.isArray(list) ? list : []).slice(0, MAX_AUDIT_LOGS_GAS);
+  var ss = optSs || getTargetSpreadsheet_();
+  if (ss) {
+    try {
+      var sheet = ensureSheetWithHeaders_(ss, AUDIT_LOG_SHEET_NAME, AUDIT_LOG_HEADERS);
+      // Store oldest -> newest in sheet
+      var chronoRows = safeList.slice().reverse().map(auditLogEntryToRow_);
+      writeSheetMatrix_(sheet, [AUDIT_LOG_HEADERS].concat(chronoRows));
+      clearLegacyAuditLogsProp_();
+      if (REQ_MEMO_) REQ_MEMO_.auditLogs = safeList;
+      return safeList;
+    } catch (e) {
+      return saveAuditLogsFallbackProps_(safeList);
+    }
+  }
+  return saveAuditLogsFallbackProps_(safeList);
+}
+
+function appendAuditLogsBatch_(entries, optSs) {
+  var listIn = Array.isArray(entries) ? entries : [];
+  if (listIn.length === 0) return getAuditLogs_(optSs);
+  var meta = getAuditLogsMeta_();
+  var validIncoming = filterAuditLogsByMeta_(listIn, meta);
+  if (validIncoming.length === 0) return getAuditLogs_(optSs);
+
+  var ss = optSs || getTargetSpreadsheet_();
+  if (ss) {
+    try {
+      // Ensure any legacy PropertiesService logs are migrated first before appending
+      var existing = getAuditLogs_(ss);
+      var existingIdMap = {};
+      for (var k = 0; k < existing.length; k++) {
+        if (existing[k] && existing[k].id) existingIdMap[existing[k].id] = true;
+      }
+      var uniqueNew = [];
+      for (var i = 0; i < validIncoming.length; i++) {
+        var it = validIncoming[i];
+        if (!it || !it.id || existingIdMap[it.id]) continue;
+        existingIdMap[it.id] = true;
+        uniqueNew.push(it);
+      }
+      if (uniqueNew.length === 0) return existing;
+
+      var sheet = ensureSheetWithHeaders_(ss, AUDIT_LOG_SHEET_NAME, AUDIT_LOG_HEADERS);
+      var startRow = Math.max(2, sheet.getLastRow() + 1);
+      var rowsToAppend = uniqueNew.map(auditLogEntryToRow_);
+      sheet.getRange(startRow, 1, rowsToAppend.length, AUDIT_LOG_HEADERS.length).setValues(rowsToAppend);
+      trimAuditLogSheetOverflow_(sheet);
+      clearLegacyAuditLogsProp_();
+
+      var nextList = uniqueNew.slice().reverse().concat(existing).slice(0, MAX_AUDIT_LOGS_GAS);
+      if (REQ_MEMO_) REQ_MEMO_.auditLogs = nextList;
+      return nextList;
+    } catch (e) {
+      // fallback to PropertiesService only if sheet write fails
+    }
+  }
+
+  var fallbackList = validIncoming.slice().reverse().concat(getAuditLogs_(optSs));
+  return saveAuditLogsFallbackProps_(fallbackList);
+}
+
+function appendAuditLog_(entry, optSs) {
+  if (!entry || !entry.id) return getAuditLogs_(optSs);
+  return appendAuditLogsBatch_([entry], optSs);
+}
+
+function deleteAuditLogGas_(id, optSs) {
+  if (!id) return getAuditLogs_(optSs);
   var meta = getAuditLogsMeta_();
   var nextDeleted = (meta.deletedIds || []).slice();
   if (nextDeleted.indexOf(id) === -1) {
     nextDeleted.push(id);
   }
   saveAuditLogsMeta_({ clearedAt: meta.clearedAt || '', deletedIds: nextDeleted });
-  var list = getAuditLogs_().slice();
+  var list = getAuditLogs_(optSs).slice();
   var filtered = list.filter(function(item) {
     return item && item.id !== id;
   });
-  return saveAuditLogs_(filtered);
+
+  var ss = optSs || getTargetSpreadsheet_();
+  if (ss) {
+    try {
+      var sheet = ss.getSheetByName(AUDIT_LOG_SHEET_NAME);
+      if (sheet && sheet.getLastRow() > 1) {
+        var lastRow = sheet.getLastRow();
+        var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (var r = ids.length - 1; r >= 0; r--) {
+          if (String(ids[r][0] || '').trim() === id) {
+            sheet.deleteRow(r + 2);
+          }
+        }
+        clearLegacyAuditLogsProp_();
+        if (REQ_MEMO_) REQ_MEMO_.auditLogs = filtered;
+        return filtered;
+      }
+    } catch (e) {
+      // fall through to saveAuditLogs_
+    }
+  }
+  return saveAuditLogs_(filtered, ss);
 }
 
-function clearAuditLogsGas_() {
-  var list = getAuditLogs_();
+function clearAuditLogsGas_(optSs) {
+  var list = getAuditLogs_(optSs);
   var maxMs = new Date().getTime();
   for (var i = 0; i < list.length; i++) {
     var created = list[i] && list[i].createdAt ? new Date(list[i].createdAt).getTime() : NaN;
     if (!isNaN(created) && created > maxMs) maxMs = created;
   }
   saveAuditLogsMeta_({ clearedAt: new Date(maxMs).toISOString(), deletedIds: [] });
-  return saveAuditLogs_([]);
+  clearLegacyAuditLogsProp_();
+  return saveAuditLogs_([], optSs);
 }
 
 function computeAuditLogsHash_(list) {
@@ -3262,10 +3520,14 @@ function buildProductPriceAuditGas_(before, after, actor, idSuffix) {
 function recordPriceListEditAuditLogs_(sheet, range, e, prevProductsCache, prevHeaderRow) {
   try {
     if (!sheet || !range) return;
+    var ss =
+      (e && e.source) ||
+      (typeof sheet.getParent === 'function' ? sheet.getParent() : null) ||
+      getTargetSpreadsheet_();
     var startRow = range.getRow();
     var numRows = range.getNumRows();
     var firstDataRow = Math.max(2, startRow);
-    var lastDataRow = Math.min(startRow + numRows - 1, firstDataRow + 49);
+    var lastDataRow = Math.min(startRow + numRows - 1, firstDataRow + 499);
     if (lastDataRow < firstDataRow) return;
 
     var lastCol = Math.max(9, sheet.getLastColumn ? sheet.getLastColumn() : 9);
@@ -3314,7 +3576,7 @@ function recordPriceListEditAuditLogs_(sheet, range, e, prevProductsCache, prevH
     var nowIso = new Date().toISOString();
     var nowMs = new Date(nowIso).getTime();
     var actor = { username: 'google-sheets', name: 'Google Sheets', role: 'Admin' };
-    var existingLogs = getAuditLogs_();
+    var existingLogs = getAuditLogs_(ss);
     var newEntries = [];
 
     for (var i = 0; i < rows.length; i++) {
@@ -3359,7 +3621,7 @@ function recordPriceListEditAuditLogs_(sheet, range, e, prevProductsCache, prevH
 
       // Avoid duplicate entries if both simple onEdit and installable onSheetEditTrigger fire
       var isDuplicate = false;
-      for (var d = 0; d < Math.min(existingLogs.length, 15); d++) {
+      for (var d = 0; d < Math.min(existingLogs.length, 30); d++) {
         var ex = existingLogs[d];
         if (!ex || ex.category !== 'product_price') continue;
         if (ex.targetId !== entry.targetId || ex.summary !== entry.summary) continue;
@@ -3375,10 +3637,7 @@ function recordPriceListEditAuditLogs_(sheet, range, e, prevProductsCache, prevH
     }
 
     if (newEntries.length > 0) {
-      var meta = getAuditLogsMeta_();
-      var merged = newEntries.slice().reverse().concat(existingLogs);
-      merged = filterAuditLogsByMeta_(merged, meta);
-      saveAuditLogs_(merged);
+      appendAuditLogsBatch_(newEntries, ss);
     }
   } catch (err) {
     // Non-blocking: never interrupt Google Sheets editing

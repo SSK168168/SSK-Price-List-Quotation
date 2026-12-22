@@ -15,7 +15,8 @@ import type {
 export const SNAPSHOT_CACHE_KEY = 'sskSnapshotCacheV1';
 const SNAPSHOT_CACHE_VERSION = 1;
 const MAX_CACHED_NOTIFICATIONS = 60;
-const MAX_CACHED_AUDIT_LOGS = 200;
+const MAX_CACHED_AUDIT_LOGS = 20000;
+const MAX_LOCALSTORAGE_AUDIT_LOGS = 200;
 const MAX_CACHE_BYTES = 4_500_000;
 const IDB_NAME = 'sskSnapshotDB';
 const IDB_STORE = 'snapshots';
@@ -185,7 +186,13 @@ export async function loadCachedSnapshotAsync(
 export function saveCachedSnapshot(snapshot: CachedAppSnapshot): void {
   if (typeof window === 'undefined') return;
   try {
-    const encoded = JSON.stringify(snapshot);
+    let encoded = JSON.stringify(snapshot);
+    if (encoded.length > MAX_CACHE_BYTES && Array.isArray(snapshot.auditLogs)) {
+      encoded = JSON.stringify({
+        ...snapshot,
+        auditLogs: snapshot.auditLogs.slice(0, MAX_LOCALSTORAGE_AUDIT_LOGS),
+      });
+    }
     if (encoded.length > MAX_CACHE_BYTES) {
       return;
     }

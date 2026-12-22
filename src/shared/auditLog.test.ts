@@ -10,6 +10,7 @@ import {
   canDeleteAuditLogs,
   canViewAuditLogs,
   filterAuditLogs,
+  MAX_AUDIT_LOG_ENTRIES,
   mergeAuditLogs,
   shouldShowAuditLogActor,
 } from './auditLog.ts';
@@ -310,4 +311,24 @@ test('buildProductPriceAuditEntriesFromSheetDiff detects price, discount, and ca
   assert.equal(e2.before?.cashPercent, '0%');
   assert.equal(e2.after?.cashPercent, '5%');
 });
+
+test('mergeAuditLogs retains over 10,000 entries automatically without capping at 10 or 500', () => {
+  assert.ok(MAX_AUDIT_LOG_ENTRIES > 10000);
+  const total = 10500;
+  const baseMs = Date.parse('2026-01-01T00:00:00.000Z');
+  const existing = Array.from({ length: total }, (_, idx) =>
+    buildProductPriceAuditEntry({
+      before: { ...baseProduct, price: 100 },
+      after: { ...baseProduct, price: 101 + (idx % 50) },
+      actor: { username: 'google-sheets', name: 'Google Sheets', role: 'Admin' },
+      createdAt: new Date(baseMs + idx * 1000).toISOString(),
+      idSuffix: `bulk-${idx}`,
+    })!
+  );
+  const merged = mergeAuditLogs(existing, []);
+  assert.equal(merged.length, total);
+  assert.equal(merged[0].createdAt, new Date(baseMs + (total - 1) * 1000).toISOString());
+  assert.equal(merged[total - 1].createdAt, new Date(baseMs).toISOString());
+});
+
 

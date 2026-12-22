@@ -394,7 +394,7 @@ export class DataStore {
                 .map((id) => String(id || '').trim())
                 .filter(Boolean)
             )
-          ).slice(-500)
+          ).slice(-2000)
         : [];
       const loadedAuditLogsClearedAt =
         typeof parsed.auditLogsClearedAt === 'string' && parsed.auditLogsClearedAt.trim()
@@ -708,12 +708,26 @@ export class DataStore {
     if (Array.isArray(params.auditLogs) && params.auditLogs.length > 0) {
       const filteredIncoming = this.filterAuditLogsByTombstones(params.auditLogs);
       if (filteredIncoming.length > 0) {
+        const currentLogs = this.filterAuditLogsByTombstones(this.state.auditLogs || []);
         const merged = mergeAuditLogs(
-          this.filterAuditLogsByTombstones(this.state.auditLogs || []),
+          currentLogs,
           filteredIncoming,
           MAX_AUDIT_LOG_ENTRIES
         );
-        if (JSON.stringify(merged) !== JSON.stringify(this.state.auditLogs || [])) {
+        const existingRaw = this.state.auditLogs || [];
+        let changedAudit = merged.length !== existingRaw.length;
+        if (!changedAudit) {
+          for (let i = 0; i < merged.length; i++) {
+            if (
+              merged[i]?.id !== existingRaw[i]?.id ||
+              merged[i]?.createdAt !== existingRaw[i]?.createdAt
+            ) {
+              changedAudit = true;
+              break;
+            }
+          }
+        }
+        if (changedAudit) {
           this.state.auditLogs = merged;
           auditLogsUpdated = true;
         }
@@ -823,7 +837,7 @@ export class DataStore {
     this.state.auditLogs = (this.state.auditLogs || []).filter((item) => item.id !== cleanId);
     const existingDeleted = this.state.deletedAuditLogIds || [];
     if (!existingDeleted.includes(cleanId)) {
-      this.state.deletedAuditLogIds = [...existingDeleted, cleanId].slice(-500);
+      this.state.deletedAuditLogIds = [...existingDeleted, cleanId].slice(-2000);
     }
     this.persist();
     return [...this.state.auditLogs];
