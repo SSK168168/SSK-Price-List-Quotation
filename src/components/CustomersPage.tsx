@@ -207,7 +207,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
 
       {/* Search */}
       <div className="shrink-0 relative">
-        <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
         <input
           ref={searchInputRef}
           type="text"

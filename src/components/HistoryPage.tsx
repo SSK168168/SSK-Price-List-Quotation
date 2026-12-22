@@ -180,7 +180,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
 
       {/* Search Bar */}
       <div className="shrink-0 relative print:hidden">
-        <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
         <input
           ref={searchInputRef}
           type="text"

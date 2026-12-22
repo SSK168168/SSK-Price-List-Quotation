@@ -250,8 +250,8 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
           })}
         </div>
 
-        <div className="relative w-full lg:w-[320px] xl:w-[360px] shrink-0">
-          <Search className="w-3.5 h-3.5 text-[var(--macos-text-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="relative w-full lg:w-[340px] xl:w-[380px] shrink-0">
+          <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
           <input
             ref={searchInputRef}
             type="text"
@@ -282,7 +282,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
               'ค้นหารหัสสินค้า, ชื่อลูกค้า, PO, ผู้แก้ไข...',
               'Search code, customer, PO, actor...'
             )}
-            className="w-full h-[34px] bg-black/[0.045] dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.08] rounded-[9px] pl-8 pr-8 text-[13px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:bg-white dark:focus:bg-[#1C1C1E] focus:border-[#007AFF] dark:focus:border-[#0A84FF] focus:ring-2 focus:ring-[#007AFF]/20 transition-all"
+            className="w-full min-h-[40px] sm:min-h-[42px] macos-glass-btn rounded-full pl-10 pr-10 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF] transition-all"
           />
           {query && (
             <button
@@ -290,11 +290,12 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
               onClick={() => {
                 setQuery('');
                 setCurrentPage(1);
+                searchInputRef.current?.focus();
               }}
               aria-label={t('ล้างคำค้นหา', 'Clear search')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] cursor-pointer"
+              className="absolute right-3 top-1/2 -translate-y-1/2 z-10 p-1 text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
