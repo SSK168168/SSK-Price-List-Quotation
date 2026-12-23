@@ -123,8 +123,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
         <div
           className={`macos-modal-footer ${
             dialog.mode === 'confirm'
-              ? 'grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2'
-              : 'flex justify-end'
+              ? 'grid grid-cols-2 sm:flex sm:items-center sm:justify-center gap-2.5'
+              : 'flex justify-center'
           }`}
         >
           {dialog.mode === 'confirm' && (
@@ -132,7 +132,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
               ref={cancelBtnRef}
               type="button"
               onClick={onClose}
-              className="macos-btn-secondary"
+              className="macos-btn-secondary sm:min-w-[104px]"
             >
               {t('ยกเลิก', 'Cancel')}
             </button>
@@ -147,8 +147,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
             }}
             className={`${
               dialog.mode === 'confirm'
-                ? 'macos-btn-danger'
-                : 'macos-btn-primary w-full sm:w-auto'
+                ? 'macos-btn-danger sm:min-w-[104px]'
+                : 'macos-btn-primary w-full sm:w-auto sm:min-w-[120px]'
             }`}
           >
             {dialog.mode === 'confirm' ? t('ยืนยัน', 'Confirm') : t('ตกลง', 'OK')}
