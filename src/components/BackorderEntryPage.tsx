@@ -698,7 +698,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
         {/* Customer (ONLY 4 fields) & Order Info */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Customer Information - Strictly ONLY รหัสลูกค้า, ชื่อลูกค้า *, ที่อยู่, การขนส่ง */}
-          <div className="lg:col-span-7 macos-panel flex flex-col overflow-visible">
+          <div className="relative z-20 lg:col-span-7 macos-panel flex flex-col overflow-visible">
             <div className="px-4 py-2.5 border-b border-[var(--macos-hairline)] flex items-center justify-between gap-2">
               <h3 className="text-[13px] font-bold tracking-[-0.01em] text-[#1D1D1F] dark:text-[#F5F5F7]">
                 {t('ข้อมูลลูกค้า', 'Customer Information')}
@@ -763,7 +763,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                     className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] focus:outline-none"
                   />
                   {custIdSuggestionsOpen && matchingCustById.length > 0 && (
-                    <div className="absolute left-0 right-0 top-full mt-1 macos-sheet max-h-52 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)] z-30">
+                    <div className="absolute left-0 right-0 top-full mt-1 macos-dropdown max-h-52 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)] z-30">
                       {matchingCustById.map((c, idx) => (
                         <button
                           key={c.id}
@@ -850,7 +850,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                     className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] focus:outline-none"
                   />
                   {custNameSuggestionsOpen && matchingCustByName.length > 0 && (
-                    <div className="absolute left-0 right-0 top-full mt-1 macos-sheet max-h-52 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)] z-30">
+                    <div className="absolute left-0 right-0 top-full mt-1 macos-dropdown max-h-52 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)] z-30">
                       {matchingCustByName.map((c, idx) => (
                         <button
                           key={c.id}
@@ -1033,7 +1033,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
         </div>
 
         {/* Add Product Bar (identical to QuotationPage) */}
-        <div className="macos-panel p-3.5 sm:p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3 overflow-visible">
+        <div className="relative z-10 macos-panel p-3.5 sm:p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3 overflow-visible">
           <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -1107,7 +1107,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
               </button>
             )}
             {productSearchOpen && productSearchQuery.trim() && (
-              <div className="absolute left-0 right-0 top-full mt-1 macos-sheet max-h-72 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)] z-30">
+              <div className="absolute left-0 right-0 top-full mt-1 macos-dropdown max-h-72 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)] z-30">
                 {productSearchMatches.length === 0 ? (
                   <div className="p-4 text-xs text-[var(--macos-text-secondary)] text-center">
                     {t('ไม่พบสินค้าที่ตรงกับคำค้นหา', 'No matching products found')}

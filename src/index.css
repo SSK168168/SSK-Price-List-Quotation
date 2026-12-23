@@ -313,6 +313,13 @@ html.dark .macos-inset-group {
   }
 }
 
+.macos-dropdown {
+  background-color: var(--macos-surface-solid);
+  border: 1px solid var(--macos-hairline);
+  box-shadow: var(--macos-inner-highlight), var(--macos-shadow-sheet);
+  border-radius: 18px;
+}
+
 .macos-glass-btn {
   background-color: rgba(255, 255, 255, 0.86);
   border: 1px solid var(--macos-hairline);
