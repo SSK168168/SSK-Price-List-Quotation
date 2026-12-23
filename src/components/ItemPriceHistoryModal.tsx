@@ -94,7 +94,7 @@ export const ItemPriceHistoryModal: React.FC<ItemPriceHistoryModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t('ปิดประวัติราคา', 'Close price history')}
-            className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+            className="macos-modal-close"
           >
             <X className="w-5 h-5" />
           </button>
@@ -170,7 +170,7 @@ export const ItemPriceHistoryModal: React.FC<ItemPriceHistoryModalProps> = ({
                         onApplyEntry(entry);
                         onClose();
                       }}
-                      className="shrink-0 min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] whitespace-nowrap"
+                      className="macos-btn-primary shrink-0"
                     >
                       {t('ใช้ราคานี้', 'Use this price')}
                     </button>
@@ -179,6 +179,15 @@ export const ItemPriceHistoryModal: React.FC<ItemPriceHistoryModalProps> = ({
               })}
             </div>
           )}
+        </div>
+        <div className="macos-modal-footer flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="macos-btn-secondary w-full sm:w-auto"
+          >
+            {t('ปิด', 'Close')}
+          </button>
         </div>
       </div>
     </div>,

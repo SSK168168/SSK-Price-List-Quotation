@@ -195,7 +195,7 @@ export const LocalizedDatePicker: React.FC<LocalizedDatePickerProps> = ({
         createPortal(
           <div
             ref={dialogRef}
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={t('เลือกวันที่', 'Select date')}
@@ -223,7 +223,7 @@ export const LocalizedDatePicker: React.FC<LocalizedDatePickerProps> = ({
                   type="button"
                   onClick={() => setOpen(false)}
                   aria-label={t('ปิดปฏิทิน', 'Close calendar')}
-                  className="p-1.5 rounded-full hover:bg-white/15 transition-colors cursor-pointer"
+                  className="macos-modal-close !text-white/90 hover:!bg-white/15"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -299,23 +299,23 @@ export const LocalizedDatePicker: React.FC<LocalizedDatePickerProps> = ({
               </div>
 
               {/* Footer Actions */}
-              <div className="px-3 py-2.5 border-t border-[var(--macos-hairline-subtle)] bg-[#F5F5F7]/80 dark:bg-[#1E1E22]/80 flex items-center justify-between gap-2">
+              <div className="macos-modal-footer grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="macos-btn-secondary"
+                >
+                  {t('ปิด', 'Close')}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
                     onChange(todayIso);
                     setOpen(false);
                   }}
-                  className="min-h-[34px] px-3.5 py-1 rounded-full text-xs font-semibold bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] text-[#007AFF] dark:text-[#409CFF] hover:bg-black/[0.03] dark:hover:bg-white/[0.08] shadow-[var(--macos-inner-highlight)] cursor-pointer transition-colors"
+                  className="macos-btn-primary"
                 >
                   {t('วันนี้', 'Today')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOpen(false)}
-                  className="min-h-[34px] px-3.5 py-1 rounded-full text-xs font-semibold text-[var(--macos-text-secondary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
-                >
-                  {t('ปิด', 'Close')}
                 </button>
               </div>
             </div>

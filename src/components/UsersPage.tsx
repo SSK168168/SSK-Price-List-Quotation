@@ -236,21 +236,22 @@ export const UsersPage: React.FC<UsersPageProps> = ({
               ref={desktopScrollRef}
               className="hidden lg:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
             >
-              <table className="w-full text-left border-collapse text-sm">
-                <thead className="sticky top-0 z-10">
-                  <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#E5E5EA] text-center">
-                    <th className="p-3.5 text-center">{t('ชื่อผู้ใช้', 'Username')}</th>
-                    <th className="p-3.5 text-center">{t('สิทธิ์ (Role)', 'Role')}</th>
-                    <th className="p-3.5 text-center">{t('ชื่อ-นามสกุล', 'Full Name')}</th>
-                    <th className="p-3.5 text-center">{t('เบอร์โทร', 'Phone')}</th>
-                    <th className="p-3.5 text-center">{t('สถานะ', 'Status')}</th>
-                    <th className="p-3.5 text-center">{t('จัดการ', 'Actions')}</th>
+              <table className="w-full min-w-[760px] text-left border-collapse text-sm">
+                <thead className="macos-table-sticky-head">
+                  <tr className="text-xs font-semibold text-center">
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('ชื่อผู้ใช้', 'Username')}</th>
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('สิทธิ์ (Role)', 'Role')}</th>
+                    <th className="p-3.5 text-center min-w-[160px]">{t('ชื่อ-นามสกุล', 'Full Name')}</th>
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('เบอร์โทร', 'Phone')}</th>
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('สถานะ', 'Status')}</th>
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
                   {pageItems.map((u, rowIdx) => {
                     const isSelf =
                       u.username.toLowerCase() === currentUsername.toLowerCase();
+                    const isRowSelected = formOpen && editingUser?.id === u.id;
                     return (
                       <tr
                         key={u.id}
@@ -258,6 +259,8 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                           rowRefs.current[rowIdx] = el;
                         }}
                         tabIndex={0}
+                        aria-selected={isRowSelected}
+                        data-selected={isRowSelected ? 'true' : 'false'}
                         onKeyDown={(e) => {
                           if (isImeComposingEvent(e)) return;
                           if (e.target !== e.currentTarget) return;
@@ -285,7 +288,9 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                           }
                         }}
                         onClick={() => openEdit(u)}
-                        className="cursor-pointer hover:bg-[#007AFF]/[0.04] dark:hover:bg-[#0A84FF]/[0.08] transition-colors focus:outline-none focus-visible:bg-[#007AFF]/10 dark:focus-visible:bg-[#0A84FF]/18 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#007AFF] dark:focus-visible:ring-[#0A84FF]"
+                        className={`cursor-pointer hover:bg-black/[0.025] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-[var(--macos-row-selected-bg)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--macos-accent)] ${
+                          isRowSelected ? 'macos-row-selected' : ''
+                        }`}
                       >
                         <td className="p-3.5 font-mono-nums font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
                           {u.username}
@@ -423,7 +428,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                   type="button"
                   onClick={() => setFormOpen(false)}
                   aria-label={t('ปิด', 'Close')}
-                  className="shrink-0 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors"
+                  className="macos-modal-close"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -527,18 +532,18 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 macos-toolbar border-t border-[var(--macos-hairline)]">
+                <div className="macos-modal-footer grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setFormOpen(false)}
-                    className="min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] transition-colors"
+                    className="macos-btn-secondary"
                   >
                     {t('ยกเลิก', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="min-h-[38px] px-5 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] disabled:opacity-50 transition-colors"
+                    className="macos-btn-primary"
                   >
                     {saving ? t('กำลังบันทึก...', 'Saving...') : t('บันทึกผู้ใช้', 'Save User')}
                   </button>

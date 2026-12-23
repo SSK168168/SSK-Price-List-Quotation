@@ -618,10 +618,10 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                           )}
 
                           {isExpanded && hasPreview && (
-                            <div className="overflow-x-auto rounded-[10px] border border-[var(--macos-hairline)] bg-black/[0.015] dark:bg-white/[0.025]">
+                            <div className="overflow-x-auto overflow-y-auto max-h-[320px] scroll-touch rounded-[10px] border border-[var(--macos-hairline)] bg-black/[0.015] dark:bg-white/[0.025]">
                               <table className="w-full text-left text-[11.5px] border-collapse">
-                                <thead>
-                                  <tr className="bg-[#F2F2F7]/90 dark:bg-[#1E1E22]/90 text-[#1D1D1F]/80 dark:text-[#D1D1D6] border-b border-[var(--macos-hairline)] text-center">
+                                <thead className="macos-table-sticky-head">
+                                  <tr className="text-center">
                                     <th className="p-2 text-center font-semibold">{t('รหัส', 'Code')}</th>
                                     <th className="p-2 text-center font-semibold">{t('รายการสินค้า', 'Product')}</th>
                                     <th className="p-2 text-center font-semibold">{t('จำนวน', 'Qty')}</th>

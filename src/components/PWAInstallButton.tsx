@@ -178,7 +178,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     onActionTaken?.();
                   }}
                   aria-label={t('ปิดหน้าต่างแนะนำการติดตั้ง', 'Close install guide')}
-                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] hover:bg-black/[0.05] dark:hover:text-[#F5F5F7] dark:hover:bg-white/[0.08]"
+                  className="macos-modal-close"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -196,7 +196,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     readOnly
                     value={shareUrl}
                     aria-label={t('ลิงก์แอป', 'App URL')}
-                    className="flex-1 min-w-0 bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-xl px-2.5 py-1.5 text-xs font-mono text-[#1D1D1F] dark:text-[#F5F5F7] select-all"
+                    className="flex-1 min-w-0 min-h-[40px] bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-xl px-2.5 py-1.5 text-base sm:text-xs font-mono text-[var(--macos-text)] select-all"
                   />
                   <button
                     type="button"
@@ -326,14 +326,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </div>
 
               </div>
-              <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#F5F5F7]/75 dark:bg-[#1E1E22]/75 border-t border-[var(--macos-hairline)]">
+              <div className="macos-modal-footer flex justify-end">
                 <button
                   type="button"
                   onClick={() => {
                     setGuideOpen(false);
                     onActionTaken?.();
                   }}
-                  className="w-full min-h-[42px] rounded-full bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors"
+                  className="macos-btn-secondary w-full sm:w-auto"
                 >
                   {t('ปิดหน้าต่าง', 'Close')}
                 </button>

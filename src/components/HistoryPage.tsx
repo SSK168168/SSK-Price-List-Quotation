@@ -245,26 +245,30 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               ref={desktopScrollRef}
               className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
             >
-              <table className="w-full text-center border-collapse text-xs sm:text-sm">
-                <thead className="sticky top-0 z-10">
-                  <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#E5E5EA]">
-                    <th className="p-3.5">{t('เลขที่ใบเสนอราคา', 'Quotation No.')}</th>
-                    <th className="p-3.5">{t('วันที่', 'Date')}</th>
-                    <th className="p-3.5">{t('ชื่อร้าน / ลูกค้า', 'Customer Name')}</th>
-                    <th className="p-3.5">{t('ผู้ดูแล', 'Caretaker')}</th>
-                    <th className="p-3.5">{t('ยอดสุทธิ (บาท)', 'Grand Total (THB)')}</th>
-                    <th className="p-3.5">{t('ภาษี', 'VAT')}</th>
-                    <th className="p-3.5">{t('จัดการ', 'Actions')}</th>
+              <table className="w-full min-w-[820px] text-center border-collapse text-xs sm:text-sm">
+                <thead className="macos-table-sticky-head">
+                  <tr className="text-xs font-semibold text-center">
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('เลขที่ใบเสนอราคา', 'Quotation No.')}</th>
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('วันที่', 'Date')}</th>
+                    <th className="p-3.5 text-center min-w-[200px]">{t('ชื่อร้าน / ลูกค้า', 'Customer Name')}</th>
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('ผู้ดูแล', 'Caretaker')}</th>
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('ยอดสุทธิ (บาท)', 'Grand Total (THB)')}</th>
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('ภาษี', 'VAT')}</th>
+                    <th className="p-3.5 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
-                  {pageItems.map((q, rowIdx) => (
+                  {pageItems.map((q, rowIdx) => {
+                    const isRowSelected = previewRecord?.quoteNumber === q.quoteNumber;
+                    return (
                     <tr
                       key={q.quoteNumber}
                       ref={(el) => {
                         rowRefs.current[rowIdx] = el;
                       }}
                       tabIndex={0}
+                      aria-selected={isRowSelected}
+                      data-selected={isRowSelected ? 'true' : 'false'}
                       onKeyDown={(e) => {
                         if (isImeComposingEvent(e)) return;
                         if (e.target !== e.currentTarget) return;
@@ -296,7 +300,9 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         }
                       }}
                       onClick={() => setPreviewRecord(q)}
-                      className="cursor-pointer hover:bg-[#007AFF]/[0.04] dark:hover:bg-[#0A84FF]/[0.08] transition-colors focus:outline-none focus-visible:bg-[#007AFF]/10 dark:focus-visible:bg-[#0A84FF]/18 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#007AFF] dark:focus-visible:ring-[#0A84FF]"
+                      className={`cursor-pointer hover:bg-black/[0.025] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-[var(--macos-row-selected-bg)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--macos-accent)] ${
+                        isRowSelected ? 'macos-row-selected' : ''
+                      }`}
                     >
                       <td className="p-3.5 font-mono-nums font-bold text-[#1D1D1F] dark:text-[#F5F5F7] whitespace-nowrap">
                         {q.quoteNumber}
@@ -414,7 +420,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -560,7 +567,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     type="button"
                     onClick={() => setPreviewRecord(null)}
                     aria-label={t('ปิดรายละเอียดประวัติ', 'Close preview')}
-                    className="shrink-0 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors"
+                    className="macos-modal-close"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -588,61 +595,70 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     />
                   </ResponsiveA4Preview>
                 </div>
-                <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 macos-toolbar border-t border-[var(--macos-hairline)] flex flex-wrap items-center justify-end gap-2">
-                  {onDuplicateQuotation && (
+                <div className="macos-modal-footer flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewRecord(null)}
+                    className="macos-btn-secondary flex-1 sm:flex-none"
+                  >
+                    {t('ปิด', 'Close')}
+                  </button>
+                  <div className="flex flex-wrap items-center justify-end gap-2 flex-1">
+                    {onDuplicateQuotation && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCopyModalState({ mode: 'duplicate', record: previewRecord })
+                        }
+                        className="macos-btn-secondary flex-1 sm:flex-none"
+                      >
+                        <Copy className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t('คัดลอกใบเดิม', 'Duplicate')}</span>
+                      </button>
+                    )}
+                    {canConvertToBackorder && onConvertToBackorder && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCopyModalState({ mode: 'backorder', record: previewRecord })
+                        }
+                        className="macos-btn-secondary flex-1 sm:flex-none text-amber-700 dark:text-amber-300"
+                      >
+                        <PackagePlus className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t('แปลงเป็นค้างส่ง', 'To Backorder')}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setExportModalOpen(true)}
+                      className="macos-btn-secondary flex-1 sm:flex-none"
+                    >
+                      <FileImage className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('รูปภาพ', 'Image')}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
-                        setCopyModalState({ mode: 'duplicate', record: previewRecord })
+                        printWithQuotationTitle(previewRecord.quoteNumber, previewRecord.customerName)
                       }
-                      className="flex-1 sm:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF]/10 dark:bg-[#0A84FF]/18 border border-[#007AFF]/20 dark:border-[#0A84FF]/30 text-[#007AFF] dark:text-[#409CFF] hover:bg-[#007AFF]/15 dark:hover:bg-[#0A84FF]/25 transition-colors whitespace-nowrap"
+                      className="macos-btn-secondary flex-1 sm:flex-none"
                     >
-                      <Copy className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t('คัดลอกใบเดิม', 'Duplicate')}</span>
+                      <Printer className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('พิมพ์/PDF', 'Print/PDF')}</span>
                     </button>
-                  )}
-                  {canConvertToBackorder && onConvertToBackorder && (
                     <button
                       type="button"
-                      onClick={() =>
-                        setCopyModalState({ mode: 'backorder', record: previewRecord })
-                      }
-                      className="flex-1 sm:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold bg-amber-500/12 dark:bg-amber-400/15 border border-amber-500/25 dark:border-amber-400/25 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 dark:hover:bg-amber-400/25 transition-colors whitespace-nowrap"
+                      onClick={() => {
+                        const rec = previewRecord;
+                        setPreviewRecord(null);
+                        onEditQuotation(rec);
+                      }}
+                      className="macos-btn-primary flex-1 sm:flex-none"
                     >
-                      <PackagePlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t('แปลงเป็นค้างส่ง', 'To Backorder')}</span>
+                      <Pencil className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('แก้ไขใบนี้', 'Edit Quote')}</span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setExportModalOpen(true)}
-                    className="flex-1 sm:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] transition-colors whitespace-nowrap"
-                  >
-                    <FileImage className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('รูปภาพ', 'Image')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      printWithQuotationTitle(previewRecord.quoteNumber, previewRecord.customerName)
-                    }
-                    className="flex-1 sm:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] transition-colors whitespace-nowrap"
-                  >
-                    <Printer className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('พิมพ์/PDF', 'Print/PDF')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const rec = previewRecord;
-                      setPreviewRecord(null);
-                      onEditQuotation(rec);
-                    }}
-                    className="flex-1 sm:flex-none min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] transition-colors whitespace-nowrap"
-                  >
-                    <Pencil className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('แก้ไขใบนี้', 'Edit Quote')}</span>
-                  </button>
+                  </div>
                 </div>
               </div>
             </div>,

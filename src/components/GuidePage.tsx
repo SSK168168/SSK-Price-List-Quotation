@@ -319,10 +319,10 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                           'Access Permissions Summary'
                         )}
                       </h4>
-                      <div className="overflow-x-auto macos-inset-group">
+                      <div className="overflow-x-auto overflow-y-auto max-h-[60vh] scroll-touch macos-inset-group">
                         <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                          <thead>
-                            <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] text-[#1D1D1F]/85 dark:text-[#F5F5F7] text-center">
+                          <thead className="macos-table-sticky-head">
+                            <tr className="text-center">
                               <th className="py-2.5 px-3 text-center font-bold whitespace-nowrap">
                                 {t('ฟีเจอร์ / เมนู', 'Feature / Menu')}
                               </th>

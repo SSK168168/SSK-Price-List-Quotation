@@ -360,9 +360,9 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
               ref={tableScrollRef}
               className="hidden lg:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
             >
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="sticky top-0 z-10">
-                  <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] font-semibold text-[#1D1D1F] dark:text-[#E5E5EA] text-center">
+              <table className="w-full min-w-[960px] text-left border-collapse text-xs">
+                <thead className="macos-table-sticky-head">
+                  <tr className="font-semibold text-center">
                     <th className="p-3 text-center whitespace-nowrap">{t('วันที่', 'Date')}</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('เลขที่ PO', 'PO No.')}</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('รหัสลูกค้า', 'Cust ID')}</th>
@@ -380,6 +380,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
                   {rowPagination.pageItems.map((row: FlattenedBackorderRow, rowIdx) => {
                     const imgCount = row.record.images?.length || 0;
+                    const isRowSelected = detailRecord?.id === row.record.id;
                     return (
                     <tr
                       key={row.rowKey}
@@ -387,6 +388,8 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                         rowRefs.current[rowIdx] = el;
                       }}
                       tabIndex={0}
+                      aria-selected={isRowSelected}
+                      data-selected={isRowSelected ? 'true' : 'false'}
                       onKeyDown={(e) => {
                         if (isImeComposingEvent(e)) return;
                         if (e.target !== e.currentTarget) return;
@@ -418,7 +421,9 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                         }
                       }}
                       onClick={() => openDetailModal(row.record)}
-                      className="hover:bg-[#007AFF]/[0.04] dark:hover:bg-[#0A84FF]/[0.08] align-top cursor-pointer transition-colors focus:outline-none focus-visible:bg-[#007AFF]/10 dark:focus-visible:bg-[#0A84FF]/18 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#007AFF] dark:focus-visible:ring-[#0A84FF]"
+                      className={`hover:bg-black/[0.025] dark:hover:bg-white/[0.06] align-top cursor-pointer transition-colors focus:outline-none focus-visible:bg-[var(--macos-row-selected-bg)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--macos-accent)] ${
+                        isRowSelected ? 'macos-row-selected' : ''
+                      }`}
                     >
                       <td className="p-3 whitespace-nowrap space-y-1">
                         <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
@@ -856,7 +861,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                   type="button"
                   onClick={closeDetailModal}
                   aria-label={t('ปิด', 'Close')}
-                  className="shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  className="macos-modal-close"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -969,21 +974,16 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
               </div>
 
               {/* Modal Footer */}
-              <div className="macos-toolbar shrink-0 px-4 sm:px-5 py-3 border-t border-[var(--macos-hairline)] flex flex-wrap items-center justify-between gap-2">
-                {!readOnly ? (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const target = detailRecord;
-                        closeDetailModal();
-                        onEditBackorder(target);
-                      }}
-                      className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] transition-colors cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>{t('แก้ไขรายการ', 'Edit Backorder')}</span>
-                    </button>
+              <div className="macos-modal-footer flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={closeDetailModal}
+                    className="macos-btn-secondary"
+                  >
+                    {t('ปิด', 'Close')}
+                  </button>
+                  {!readOnly ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -991,24 +991,31 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                         closeDetailModal();
                         onDeleteBackorder(target);
                       }}
-                      className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold bg-[#FF3B30]/[0.10] hover:bg-[#FF3B30]/[0.16] dark:bg-[#FF453A]/[0.16] dark:hover:bg-[#FF453A]/[0.24] border border-[#FF3B30]/20 text-[#D70015] dark:text-[#FF453A] transition-colors cursor-pointer"
+                      className="macos-btn-danger-soft"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>{t('ลบ', 'Delete')}</span>
                     </button>
-                  </div>
-                ) : (
-                  <span className="text-[11px] text-[var(--macos-text-secondary)]">
-                    {t('ดูอย่างเดียว', 'View Only')}
-                  </span>
+                  ) : (
+                    <span className="text-[11px] text-[var(--macos-text-secondary)] px-1">
+                      {t('ดูอย่างเดียว', 'View Only')}
+                    </span>
+                  )}
+                </div>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailRecord;
+                      closeDetailModal();
+                      onEditBackorder(target);
+                    }}
+                    className="macos-btn-primary"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>{t('แก้ไขรายการ', 'Edit Backorder')}</span>
+                  </button>
                 )}
-                <button
-                  type="button"
-                  onClick={closeDetailModal}
-                  className="min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold border border-[var(--macos-hairline)] bg-[var(--macos-surface)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
-                >
-                  {t('ปิด', 'Close')}
-                </button>
               </div>
             </div>
           </div>,

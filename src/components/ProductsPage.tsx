@@ -393,24 +393,25 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
               ref={desktopScrollRef}
               className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
             >
-              <table className="w-full text-left border-collapse">
-                <thead className="sticky top-0 z-10">
-                  <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#E5E5EA] text-center">
-                    <th className="p-3.5 w-12 text-center">{t('เลือก', 'Select')}</th>
+              <table className="w-full min-w-[960px] text-left border-collapse">
+                <thead className="macos-table-sticky-head">
+                  <tr className="text-xs font-semibold text-center">
+                    <th className="p-3.5 w-12 text-center whitespace-nowrap">{t('เลือก', 'Select')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('รหัสสินค้า', 'Code')}</th>
-                    <th className="p-3.5 text-center">{t('ชื่อสินค้า', 'Product Name')}</th>
+                    <th className="p-3.5 text-center min-w-[200px]">{t('ชื่อสินค้า', 'Product Name')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('บรรจุ/ลัง', 'Pack/Carton')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('หน่วยนับ', 'Unit')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('ราคา', 'Price')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('ส่วนลด', 'Discount')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('เงินสด', 'Cash')}</th>
-                    <th className="p-3.5 text-center">{t('หมายเหตุ', 'Remarks')}</th>
+                    <th className="p-3.5 text-center min-w-[120px]">{t('หมายเหตุ', 'Remarks')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)] text-sm">
                   {pageItems.map((p, rowIdx) => {
                     const isSelected = !isEditingQuotation && selectedProductIds.has(p.id);
+                    const isActiveRow = isSelected || detailProduct?.id === p.id;
                     return (
                       <tr
                         key={p.id}
@@ -418,6 +419,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                           rowRefs.current[rowIdx] = el;
                         }}
                         tabIndex={0}
+                        aria-selected={isActiveRow}
+                        data-selected={isActiveRow ? 'true' : 'false'}
                         onKeyDown={(e) => {
                           if (isImeComposingEvent(e)) return;
                           if (e.target !== e.currentTarget) return;
@@ -458,8 +461,8 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                           }
                         }}
                         onClick={() => setDetailProduct(p)}
-                        className={`cursor-pointer transition-colors hover:bg-black/[0.025] dark:hover:bg-white/[0.06] focus:outline-none focus-visible:bg-[#007AFF]/[0.06] dark:focus-visible:bg-[#0A84FF]/[0.14] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#007AFF] dark:focus-visible:ring-[#0A84FF] ${
-                          isSelected ? 'bg-[#FF9500]/[0.08] dark:bg-[#FF9F0A]/[0.14]' : ''
+                        className={`cursor-pointer transition-colors hover:bg-black/[0.025] dark:hover:bg-white/[0.06] focus:outline-none focus-visible:bg-[var(--macos-row-selected-bg)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--macos-accent)] ${
+                          isActiveRow ? 'macos-row-selected' : ''
                         }`}
                       >
                         <td className="p-3 text-center">
@@ -691,7 +694,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                   type="button"
                   onClick={() => setDetailProduct(null)}
                   aria-label={t('ปิดรายละเอียดสินค้า', 'Close product details')}
-                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                  className="macos-modal-close"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -735,11 +738,11 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                   ))}
                 </div>
               </div>
-              <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)] flex justify-end">
+              <div className="macos-modal-footer flex justify-end">
                 <button
                   type="button"
                   onClick={() => setDetailProduct(null)}
-                  className="w-full sm:w-auto min-h-[40px] px-5 py-2 rounded-full text-xs font-semibold bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors"
+                  className="macos-btn-secondary w-full sm:w-auto"
                 >
                   {t('ปิดหน้าต่าง', 'Close')}
                 </button>
@@ -774,7 +777,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                   type="button"
                   onClick={() => setFormOpen(false)}
                   aria-label={t('ปิดฟอร์มสินค้า', 'Close product form')}
-                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                  className="macos-modal-close"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -933,18 +936,18 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)]">
+                <div className="macos-modal-footer grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setFormOpen(false)}
-                    className="min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors"
+                    className="macos-btn-secondary"
                   >
                     {t('ยกเลิก', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="min-h-[40px] px-5 py-2 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] disabled:opacity-50 transition-colors"
+                    className="macos-btn-primary"
                   >
                     {saving ? t('กำลังบันทึก...', 'Saving...') : t('บันทึก', 'Save')}
                   </button>

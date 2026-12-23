@@ -166,7 +166,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t('ปิดหน้าต่างเลือกรายการ', 'Close selection dialog')}
-            className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+            className="macos-modal-close"
           >
             <X className="w-5 h-5" />
           </button>
@@ -187,7 +187,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
                 value={poNumber}
                 onChange={(e) => setPoNumber(e.target.value)}
                 placeholder={t('เช่น PO-691201', 'e.g. PO-691201')}
-                className="w-full min-h-[38px] bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] px-3 py-1.5 text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
+                className="w-full min-h-[40px] bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] px-3 py-1.5 text-base sm:text-sm text-[var(--macos-text)] focus:outline-none focus:border-[var(--macos-accent)]"
               />
             </div>
             <div className="min-w-0">
@@ -202,7 +202,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
                 type="date"
                 value={deliveryDate}
                 onChange={(e) => setDeliveryDate(e.target.value)}
-                className="w-full min-h-[38px] bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] px-3 py-1.5 text-sm tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
+                className="w-full min-h-[40px] bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] px-3 py-1.5 text-base sm:text-sm tabular-nums text-[var(--macos-text)] focus:outline-none focus:border-[var(--macos-accent)]"
               />
             </div>
           </div>
@@ -252,9 +252,10 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
               return (
                 <div
                   key={`${item.id}-${idx}`}
+                  data-selected={checked ? 'true' : 'false'}
                   className={`px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 transition-colors ${
                     checked
-                      ? 'bg-[#007AFF]/[0.04] dark:bg-[#0A84FF]/[0.10]'
+                      ? 'macos-row-selected'
                       : 'bg-[var(--macos-surface)] opacity-65'
                   }`}
                 >
@@ -321,7 +322,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
                         onChange={(e) =>
                           setQtyMap((prev) => ({ ...prev, [idx]: e.target.value }))
                         }
-                        className="w-20 min-h-[36px] text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[9px] px-2 py-1 text-xs font-semibold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] disabled:opacity-50"
+                        className="w-20 min-h-[40px] sm:min-h-[36px] text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[9px] px-2 py-1 text-base sm:text-xs font-semibold tabular-nums text-[var(--macos-text)] disabled:opacity-50"
                       />
                       <span className="text-[11px] text-[var(--macos-text-secondary)] min-w-[28px]">
                         {item.unit}
@@ -337,18 +338,18 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
           )}
         </div>
 
-        <div className="shrink-0 px-4 sm:px-5 py-3 bg-white/45 dark:bg-white/[0.03] backdrop-blur-xl border-t border-[var(--macos-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="macos-modal-footer flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="text-xs text-[var(--macos-text-secondary)] tabular-nums">
             {t('ยอดรวมก่อน VAT ของรายการที่เลือก:', 'Selected subtotal:')}{' '}
-            <strong className="text-sm text-[#1D1D1F] dark:text-[#F5F5F7]">
+            <strong className="text-sm text-[var(--macos-text)]">
               {formatPrice(estimatedTotal)} ฿
             </strong>
           </div>
-          <div className="grid grid-cols-2 sm:flex items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] px-4 py-1.5 rounded-full text-xs font-semibold macos-glass-btn text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
+              className="macos-btn-secondary"
             >
               {t('ยกเลิก', 'Cancel')}
             </button>
@@ -356,11 +357,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
               type="button"
               onClick={handleConfirm}
               disabled={selectedEntries.length === 0}
-              className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold disabled:opacity-45 whitespace-nowrap cursor-pointer transition-all ${
-                isBackorder
-                  ? 'bg-[#FF9500] hover:bg-[#E08600] dark:bg-[#FF9F0A] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]'
-                  : 'macos-nav-active'
-              }`}
+              className={isBackorder ? 'macos-btn-warning' : 'macos-btn-primary'}
             >
               <Check className="w-3.5 h-3.5 shrink-0" />
               <span>

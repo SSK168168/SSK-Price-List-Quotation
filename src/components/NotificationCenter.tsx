@@ -520,7 +520,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
               type="button"
               onClick={onClose}
               aria-label={t('ปิดหน้าต่างแจ้งเตือน', 'Close notifications')}
-              className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors shrink-0"
+              className="macos-modal-close"
             >
               <X className="w-5 h-5" />
             </button>

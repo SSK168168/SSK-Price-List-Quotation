@@ -103,28 +103,36 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
       aria-modal="true"
       aria-labelledby="dialog-title"
     >
-      <div className="macos-sheet w-full max-w-sm max-h-full overflow-y-auto overflow-x-hidden scroll-touch p-6 text-center space-y-4 animate-modal-enter">
-        {iconMap[dialog.variant]}
-        <div className="space-y-1.5 min-w-0">
-          <h3
-            id="dialog-title"
-            className="text-base font-semibold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] break-words"
-          >
-            {dialog.title}
-          </h3>
-          {dialog.message && (
-            <p className="text-sm text-[var(--macos-text-secondary)] leading-relaxed break-words">
-              {dialog.message}
-            </p>
-          )}
+      <div className="macos-sheet w-full max-w-sm max-h-full flex flex-col overflow-hidden animate-modal-enter">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-6 text-center space-y-4">
+          {iconMap[dialog.variant]}
+          <div className="space-y-1.5 min-w-0">
+            <h3
+              id="dialog-title"
+              className="text-base font-semibold tracking-[-0.015em] text-[var(--macos-text)] break-words"
+            >
+              {dialog.title}
+            </h3>
+            {dialog.message && (
+              <p className="text-sm text-[var(--macos-text-secondary)] leading-relaxed break-words">
+                {dialog.message}
+              </p>
+            )}
+          </div>
         </div>
-        <div className="flex items-center justify-center gap-2.5 pt-1">
+        <div
+          className={`macos-modal-footer ${
+            dialog.mode === 'confirm'
+              ? 'grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2'
+              : 'flex justify-end'
+          }`}
+        >
           {dialog.mode === 'confirm' && (
             <button
               ref={cancelBtnRef}
               type="button"
               onClick={onClose}
-              className="min-h-[42px] px-4 py-2 rounded-full text-xs font-semibold bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors focus:outline-none focus-visible:ring-[3px] focus-visible:ring-[#007AFF]/35 dark:focus-visible:ring-[#0A84FF]/40"
+              className="macos-btn-secondary"
             >
               {t('ยกเลิก', 'Cancel')}
             </button>
@@ -137,10 +145,10 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ dialog, onClose })
               onClose();
               if (dialog.mode === 'confirm' && cb) cb();
             }}
-            className={`min-h-[42px] px-5 py-2 rounded-full text-xs font-semibold text-white transition-colors shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] focus:outline-none focus-visible:ring-[3px] ${
+            className={`${
               dialog.mode === 'confirm'
-                ? 'bg-[#FF3B30] hover:bg-[#E0342B] dark:bg-[#FF453A] dark:hover:bg-[#FF6961] focus-visible:ring-[#FF3B30]/40 dark:focus-visible:ring-[#FF453A]/45'
-                : 'bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] focus-visible:ring-[#007AFF]/40 dark:focus-visible:ring-[#0A84FF]/45'
+                ? 'macos-btn-danger'
+                : 'macos-btn-primary w-full sm:w-auto'
             }`}
           >
             {dialog.mode === 'confirm' ? t('ยืนยัน', 'Confirm') : t('ตกลง', 'OK')}

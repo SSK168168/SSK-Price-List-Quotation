@@ -271,11 +271,11 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
               ref={desktopScrollRef}
               className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
             >
-              <table className="w-full text-left border-collapse text-sm">
-                <thead className="sticky top-0 z-10">
-                  <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] text-xs font-semibold text-[#1D1D1F] dark:text-[#E5E5EA] text-center">
+              <table className="w-full min-w-[880px] text-left border-collapse text-sm">
+                <thead className="macos-table-sticky-head">
+                  <tr className="text-xs font-semibold text-center">
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('รหัสลูกค้า', 'Customer Code')}</th>
-                    <th className="px-2.5 py-3 text-center">{t('ชื่อลูกค้า', 'Customer Name')}</th>
+                    <th className="px-2.5 py-3 text-center min-w-[200px]">{t('ชื่อลูกค้า', 'Customer Name')}</th>
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('สาขา', 'Branch')}</th>
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('เบอร์โทร', 'Phone')}</th>
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('เลขผู้เสียภาษี', 'Tax ID')}</th>
@@ -285,13 +285,17 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
-                  {pageItems.map((c, rowIdx) => (
+                  {pageItems.map((c, rowIdx) => {
+                    const isRowSelected = detailCustomer?.id === c.id;
+                    return (
                     <tr
                       key={c.id}
                       ref={(el) => {
                         rowRefs.current[rowIdx] = el;
                       }}
                       tabIndex={0}
+                      aria-selected={isRowSelected}
+                      data-selected={isRowSelected ? 'true' : 'false'}
                       onKeyDown={(e) => {
                         if (isImeComposingEvent(e)) return;
                         if (e.target !== e.currentTarget) return;
@@ -323,7 +327,9 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                         }
                       }}
                       onClick={() => setDetailCustomer(c)}
-                      className="cursor-pointer hover:bg-black/[0.025] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-[#007AFF]/[0.06] dark:focus-visible:bg-[#0A84FF]/[0.14] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#007AFF] dark:focus-visible:ring-[#0A84FF]"
+                      className={`cursor-pointer hover:bg-black/[0.025] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-[var(--macos-row-selected-bg)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--macos-accent)] ${
+                        isRowSelected ? 'macos-row-selected' : ''
+                      }`}
                     >
                       <td className="px-2.5 py-3 font-mono-nums text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF] whitespace-nowrap">
                         {c.code}
@@ -391,7 +397,8 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -500,7 +507,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                   type="button"
                   onClick={() => setDetailCustomer(null)}
                   aria-label={t('ปิดรายละเอียดลูกค้า', 'Close customer details')}
-                  className="min-h-[38px] min-w-[38px] shrink-0 flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                  className="macos-modal-close"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -561,45 +568,56 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                   </div>
                 </div>
               </div>
-              <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)] flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = detailCustomer;
-                    setDetailCustomer(null);
-                    onStartQuoteForCustomer(target);
-                  }}
-                  className="flex-1 min-w-[140px] min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#34C759] hover:bg-[#2DB84F] dark:bg-[#30D158] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] whitespace-nowrap"
-                >
-                  <FilePlus2 className="w-4 h-4 shrink-0" />
-                  <span>{t('สร้างใบเสนอราคา', 'Create Quotation')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = detailCustomer;
-                    setDetailCustomer(null);
-                    openEdit(target);
-                  }}
-                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] whitespace-nowrap"
-                >
-                  <Pencil className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t('แก้ไข', 'Edit')}</span>
-                </button>
-                {canDelete && (
+              <div className="macos-modal-footer flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDetailCustomer(null)}
+                    className="macos-btn-secondary flex-1 sm:flex-none"
+                  >
+                    {t('ปิด', 'Close')}
+                  </button>
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = detailCustomer;
+                        setDetailCustomer(null);
+                        onDeleteCustomer(target);
+                      }}
+                      className="macos-btn-danger-soft flex-1 sm:flex-none"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('ลบ', 'Delete')}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       const target = detailCustomer;
                       setDetailCustomer(null);
-                      onDeleteCustomer(target);
+                      openEdit(target);
                     }}
-                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#FF3B30]/[0.09] dark:bg-[#FF453A]/[0.15] text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.16] whitespace-nowrap"
+                    className="macos-btn-secondary flex-1 sm:flex-none"
                   >
-                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>{t('ลบ', 'Delete')}</span>
+                    <Pencil className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('แก้ไข', 'Edit')}</span>
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailCustomer;
+                      setDetailCustomer(null);
+                      onStartQuoteForCustomer(target);
+                    }}
+                    className="macos-btn-primary flex-1 sm:flex-none"
+                  >
+                    <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('สร้างใบเสนอราคา', 'Create Quotation')}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>,
@@ -625,7 +643,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                   type="button"
                   onClick={() => setFormOpen(false)}
                   aria-label={t('ปิดฟอร์มลูกค้า', 'Close customer form')}
-                  className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                  className="macos-modal-close"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -744,18 +762,18 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)]">
+                <div className="macos-modal-footer grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setFormOpen(false)}
-                    className="min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold bg-black/[0.06] hover:bg-black/[0.10] dark:bg-white/[0.10] dark:hover:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors"
+                    className="macos-btn-secondary"
                   >
                     {t('ยกเลิก', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    className="min-h-[40px] px-5 py-2 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] disabled:opacity-50 transition-colors"
+                    className="macos-btn-primary"
                   >
                     {saving ? t('กำลังบันทึก...', 'Saving...') : t('บันทึก', 'Save')}
                   </button>

@@ -36,6 +36,15 @@ html.dark {
   --macos-red: #FF453A;
   --macos-text: #F5F5F7;
   --macos-text-secondary: rgba(226, 228, 236, 0.64);
+  --macos-table-head-bg: rgba(26, 30, 38, 0.94);
+  --macos-row-selected-bg: rgba(10, 132, 255, 0.16);
+  --macos-modal-footer-bg: rgba(22, 25, 32, 0.92);
+  --macos-btn-secondary-bg: rgba(255, 255, 255, 0.085);
+  --macos-btn-secondary-hover: rgba(255, 255, 255, 0.13);
+  --macos-danger-soft-bg: rgba(255, 69, 58, 0.15);
+  --macos-danger-soft-hover: rgba(255, 69, 58, 0.24);
+  --macos-warning: #FF9F0A;
+  --macos-warning-hover: #FFB340;
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
 
@@ -90,6 +99,15 @@ html.dark {
   --macos-red: #D92D20;
   --macos-text: #111827;
   --macos-text-secondary: rgba(51, 65, 85, 0.72);
+  --macos-table-head-bg: rgba(247, 249, 252, 0.95);
+  --macos-row-selected-bg: rgba(0, 113, 227, 0.085);
+  --macos-modal-footer-bg: rgba(246, 248, 251, 0.92);
+  --macos-btn-secondary-bg: rgba(15, 23, 42, 0.055);
+  --macos-btn-secondary-hover: rgba(15, 23, 42, 0.095);
+  --macos-danger-soft-bg: rgba(217, 45, 32, 0.09);
+  --macos-danger-soft-hover: rgba(217, 45, 32, 0.15);
+  --macos-warning: #E07B00;
+  --macos-warning-hover: #C96E00;
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
 
@@ -340,6 +358,208 @@ html.dark .macos-glass-btn:hover {
 html.dark button.macos-glass-btn:active {
   transform: scale(0.975);
   background-color: rgba(255, 255, 255, 0.055);
+}
+
+/* Unified macOS Modal Chrome & Action Buttons */
+.macos-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 38px;
+  min-height: 38px;
+  border-radius: 9999px;
+  color: var(--macos-text-secondary);
+  background-color: transparent;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--ease-out-quint),
+    color 150ms var(--ease-out-quint),
+    transform 130ms var(--ease-out-quint);
+}
+
+.macos-modal-close:hover:not(:disabled) {
+  color: var(--macos-text);
+  background-color: var(--macos-btn-secondary-bg);
+}
+
+.macos-modal-close:active:not(:disabled) {
+  transform: scale(0.94);
+  background-color: var(--macos-btn-secondary-hover);
+}
+
+.macos-modal-close:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.macos-modal-footer {
+  flex-shrink: 0;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--macos-hairline);
+  background-color: var(--macos-modal-footer-bg);
+}
+
+@media (min-width: 640px) {
+  .macos-modal-footer {
+    padding: 0.75rem 1.25rem;
+  }
+}
+
+.macos-btn-secondary,
+.macos-btn-primary,
+.macos-btn-danger,
+.macos-btn-danger-soft,
+.macos-btn-warning {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 40px;
+  padding: 0.5rem 1rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  line-height: 1;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--ease-out-quint),
+    border-color 150ms var(--ease-out-quint),
+    filter 150ms var(--ease-out-quint),
+    transform 130ms var(--ease-out-quint),
+    opacity 150ms ease;
+}
+
+.macos-btn-secondary:disabled,
+.macos-btn-primary:disabled,
+.macos-btn-danger:disabled,
+.macos-btn-danger-soft:disabled,
+.macos-btn-warning:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.macos-btn-secondary:active:not(:disabled),
+.macos-btn-primary:active:not(:disabled),
+.macos-btn-danger:active:not(:disabled),
+.macos-btn-danger-soft:active:not(:disabled),
+.macos-btn-warning:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.macos-btn-secondary {
+  color: var(--macos-text);
+  background-color: var(--macos-btn-secondary-bg);
+  border: 1px solid var(--macos-hairline);
+}
+
+.macos-btn-secondary:hover:not(:disabled) {
+  background-color: var(--macos-btn-secondary-hover);
+}
+
+.macos-btn-primary {
+  color: #ffffff;
+  background-color: var(--macos-accent);
+  border: 1px solid transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(0, 20, 60, 0.16);
+}
+
+.macos-btn-primary:hover:not(:disabled) {
+  background-color: var(--macos-accent-hover);
+}
+
+.macos-btn-danger {
+  color: #ffffff;
+  background-color: var(--macos-red);
+  border: 1px solid transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 1px 2px rgba(60, 0, 0, 0.18);
+}
+
+.macos-btn-danger:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.macos-btn-danger-soft {
+  color: var(--macos-red);
+  background-color: var(--macos-danger-soft-bg);
+  border: 1px solid color-mix(in srgb, var(--macos-red) 22%, transparent);
+}
+
+.macos-btn-danger-soft:hover:not(:disabled) {
+  background-color: var(--macos-danger-soft-hover);
+}
+
+.macos-btn-warning {
+  color: #ffffff;
+  background-color: var(--macos-warning);
+  border: 1px solid transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 1px 2px rgba(60, 30, 0, 0.16);
+}
+
+.macos-btn-warning:hover:not(:disabled) {
+  background-color: var(--macos-warning-hover);
+}
+
+/* Sticky Table Header & Selected Row Highlight */
+.macos-table-sticky-head {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: var(--macos-table-head-bg);
+}
+
+.macos-table-sticky-head > tr {
+  background-color: transparent;
+  border-bottom: 1px solid var(--macos-hairline);
+}
+
+.macos-table-sticky-head th {
+  background-color: var(--macos-table-head-bg);
+  border-bottom: 1px solid var(--macos-hairline);
+  color: var(--macos-text);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .macos-table-sticky-head th {
+    -webkit-backdrop-filter: saturate(140%) blur(14px);
+    backdrop-filter: saturate(140%) blur(14px);
+  }
+}
+
+.macos-row-selected {
+  background-color: var(--macos-row-selected-bg) !important;
+  box-shadow: inset 3px 0 0 var(--macos-accent);
+}
+
+.macos-row-selected:hover {
+  background-color: color-mix(in srgb, var(--macos-accent) 13%, transparent) !important;
+}
+
+html.dark .macos-row-selected:hover {
+  background-color: color-mix(in srgb, var(--macos-accent) 22%, transparent) !important;
+}
+
+/* Ensure comfortable >=44px tap targets on touch devices & phones */
+@media (pointer: coarse), (max-width: 639px) {
+  .macos-modal-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .macos-btn-secondary,
+  .macos-btn-primary,
+  .macos-btn-danger,
+  .macos-btn-danger-soft,
+  .macos-btn-warning {
+    min-height: 44px;
+  }
 }
 
 .tabular-nums {

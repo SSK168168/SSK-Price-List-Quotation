@@ -1533,10 +1533,10 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
         ) : (
           <>
             {/* Desktop / Tablet Table */}
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden md:block overflow-x-auto overflow-y-auto max-h-[60vh] scroll-touch">
               <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-white/65 dark:bg-[#1C202B]/80 backdrop-blur-xl border-b border-[var(--macos-hairline)] font-bold text-[#1D1D1F] dark:text-[#F5F5F7] text-center">
+                <thead className="macos-table-sticky-head">
+                  <tr className="font-bold text-center">
                     <th className="p-3 text-center w-10 whitespace-nowrap">No.</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('รหัสสินค้า', 'Code')}</th>
                     <th className="p-3 text-center min-w-[230px]">{t('รายละเอียดสินค้า', 'Description')}</th>
@@ -2259,7 +2259,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                   type="button"
                   onClick={() => setAllPickerOpen(false)}
                   aria-label={t('ปิด', 'Close')}
-                  className="shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
+                  className="macos-modal-close"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2293,8 +2293,8 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                         isRecentlyPicked
                           ? 'bg-[#34C759]/12 dark:bg-[#30D158]/16 ring-1 ring-inset ring-[#34C759]/60'
                           : pickerActiveIdx === idx
-                            ? 'bg-[#007AFF]/10 dark:bg-[#0A84FF]/16 ring-1 ring-inset ring-[#007AFF]/45 dark:ring-[#0A84FF]/50'
-                            : 'hover:bg-[var(--macos-surface)]'
+                            ? 'macos-row-selected'
+                            : 'hover:bg-black/[0.025] dark:hover:bg-white/[0.06]'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
@@ -2345,14 +2345,14 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                   );
                 })}
               </div>
-              <div className="shrink-0 px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-[var(--macos-hairline)] bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 flex items-center justify-between gap-2">
+              <div className="macos-modal-footer flex items-center justify-between gap-2">
                 <span className="text-[11px] sm:text-xs text-[var(--macos-text-secondary)] truncate min-w-0">
                   {t('คลิกเลือกสินค้าได้หลายรายการต่อเนื่อง', 'Click items to add continuously')}
                 </span>
                 <button
                   type="button"
                   onClick={() => setAllPickerOpen(false)}
-                  className="shrink-0 min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white transition-colors cursor-pointer whitespace-nowrap"
+                  className="macos-btn-primary shrink-0"
                 >
                   {t('เสร็จสิ้น', 'Done')} ({draft.items.length})
                 </button>
@@ -2381,7 +2381,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                   type="button"
                   onClick={() => setCustomModalOpen(false)}
                   aria-label={t('ปิด', 'Close')}
-                  className="shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
+                  className="macos-modal-close"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2513,18 +2513,18 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 grid grid-cols-2 sm:flex sm:justify-end gap-2 px-4 sm:px-5 py-3 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)]">
+                <div className="macos-modal-footer grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setCustomModalOpen(false)}
-                    className="min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#E5E5EA] dark:hover:bg-[#323236] transition-colors cursor-pointer"
+                    className="macos-btn-secondary"
                   >
                     {t('ยกเลิก', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={savingCustom}
-                    className="min-h-[40px] px-5 py-2 rounded-full text-xs font-semibold bg-[#34C759] hover:bg-[#2EB350] dark:bg-[#30D158] dark:hover:bg-[#28BD4C] text-white disabled:opacity-50 transition-colors cursor-pointer"
+                    className="macos-btn-primary"
                   >
                     {savingCustom ? t('กำลังเพิ่ม...', 'Adding...') : t('เพิ่มรายการ', 'Add Item')}
                   </button>
@@ -2558,7 +2558,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                   type="button"
                   onClick={() => setA4PreviewOpen(false)}
                   aria-label={t('ปิดตัวอย่างใบเสนอราคา', 'Close preview')}
-                  className="shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
+                  className="macos-modal-close"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2586,23 +2586,32 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                   />
                 </ResponsiveA4Preview>
               </div>
-              <div className="shrink-0 px-3 sm:px-4 py-2.5 sm:py-3 macos-toolbar border-t border-[var(--macos-hairline)] grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+              <div className="macos-modal-footer flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={handleOpenExportModal}
-                  className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] whitespace-nowrap transition-colors cursor-pointer"
+                  onClick={() => setA4PreviewOpen(false)}
+                  className="macos-btn-secondary flex-1 sm:flex-none"
                 >
-                  <FileImage className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t('บันทึกรูปภาพ', 'Save Image')}</span>
+                  {t('ปิด', 'Close')}
                 </button>
-                <button
-                  type="button"
-                  onClick={handlePrintPdf}
-                  className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#006BE0] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white whitespace-nowrap transition-colors cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t('พิมพ์ / PDF', 'Print / PDF')}</span>
-                </button>
+                <div className="flex items-center gap-2 flex-1 sm:flex-none justify-end">
+                  <button
+                    type="button"
+                    onClick={handleOpenExportModal}
+                    className="macos-btn-secondary flex-1 sm:flex-none"
+                  >
+                    <FileImage className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('บันทึกรูปภาพ', 'Save Image')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrintPdf}
+                    className="macos-btn-primary flex-1 sm:flex-none"
+                  >
+                    <Printer className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('พิมพ์ / PDF', 'Print / PDF')}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>,
@@ -2638,7 +2647,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                   type="button"
                   onClick={() => setCustomerHistoryModalOpen(false)}
                   aria-label={t('ปิดประวัติราคาเดิม', 'Close customer price history')}
-                  className="shrink-0 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
+                  className="macos-modal-close"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2743,11 +2752,11 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                   ))
                 )}
               </div>
-              <div className="shrink-0 px-4 py-2.5 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/85 border-t border-[var(--macos-hairline)] flex justify-end">
+              <div className="macos-modal-footer flex justify-end">
                 <button
                   type="button"
                   onClick={() => setCustomerHistoryModalOpen(false)}
-                  className="w-full sm:w-auto min-h-[38px] px-5 py-1.5 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#E5E5EA] dark:hover:bg-[#323236] transition-colors cursor-pointer"
+                  className="macos-btn-secondary w-full sm:w-auto"
                 >
                   {t('ปิดหน้าต่าง', 'Close')}
                 </button>

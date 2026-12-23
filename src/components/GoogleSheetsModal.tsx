@@ -222,7 +222,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t('ปิดหน้าต่าง Google Sheets', 'Close Google Sheets settings')}
-            className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+            className="macos-modal-close"
           >
             <X className="w-5 h-5" />
           </button>
@@ -732,11 +732,11 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex justify-end gap-2">
+                    <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setInspected(null)}
-                        className="min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold bg-black/[0.06] dark:bg-white/[0.10] text-[#1D1D1F] dark:text-[#F5F5F7]"
+                        className="macos-btn-secondary"
                       >
                         {t('ยกเลิก', 'Cancel')}
                       </button>
@@ -744,7 +744,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                         type="button"
                         disabled={sheetsSyncing}
                         onClick={handleConnectSubmit}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold bg-[#34C759] hover:bg-[#2DB84F] dark:bg-[#30D158] text-white disabled:opacity-50"
+                        className="macos-btn-primary"
                       >
                         <Table2 className="w-3.5 h-3.5" />
                         <span>
@@ -837,11 +837,11 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="shrink-0 px-4 sm:px-5 py-3 bg-white/45 dark:bg-white/[0.03] backdrop-blur-xl border-t border-[var(--macos-hairline)] flex justify-end">
+        <div className="macos-modal-footer flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="w-full sm:w-auto min-h-[40px] px-5 py-2 rounded-full text-xs font-semibold macos-glass-btn text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
+            className="macos-btn-secondary w-full sm:w-auto"
           >
             {t('ปิดหน้าต่าง', 'Close')}
           </button>

@@ -36,6 +36,7 @@ import {
 } from '../shared/keyboardNav';
 import type { PageId, SheetsSyncConfig, UserAccount } from '../shared/types';
 import { LanguageToggle } from './LanguageToggle';
+import { MacMenuBar } from './MacMenuBar';
 import { PWAInstallButton } from './PWAInstallButton';
 import { PullToRefreshContainer } from './PullToRefreshContainer';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -512,7 +513,22 @@ export const AppShell: React.FC<AppShellProps> = ({
   };
 
   return (
-    <div className="h-dvh w-screen overflow-hidden flex flex-col md:flex-row macos-canvas text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors print:block print:h-auto print:w-auto print:overflow-visible print:bg-white print:bg-none">
+    <div className="h-dvh w-screen overflow-hidden flex flex-col md:flex-row lg:pt-7 print:!pt-0 macos-canvas text-[var(--macos-text)] transition-colors print:block print:h-auto print:w-auto print:overflow-visible print:bg-white print:bg-none">
+      {/* macOS Top Menu Bar (Desktop >= 1024px) */}
+      <MacMenuBar
+        activePage={activePage}
+        activeTitle={activeTitle}
+        navItems={visibleNavItems}
+        isDark={isDark}
+        syncing={syncing || sheetsSyncing}
+        canManageSync={canManageSync}
+        onNavigate={onNavigate}
+        onToggleTheme={onToggleTheme}
+        onManualSync={onManualSync}
+        onOpenSyncInfo={() => setSyncInfoOpen(true)}
+        onOpenSheetsModal={onOpenSheetsModal}
+      />
+
       {/* macOS 27 Floating Liquid Glass Sidebar (Desktop auto-hide rail + expand-on-hover, Tablet slim rail) */}
       <div
         aria-hidden="true"
@@ -526,7 +542,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         onFocusCapture={handleSidebarFocusCapture}
         onBlurCapture={handleSidebarBlurCapture}
         onKeyDown={handleSidebarKeyDown}
-        className={`hidden md:flex flex-col justify-between w-20 shrink-0 macos-sidebar macos-sidebar-rail text-[#1D1D1F] dark:text-[#F5F5F7] md:border md:border-[var(--macos-hairline)] h-full md:h-auto md:my-2.5 md:ml-2.5 md:rounded-[22px] overflow-hidden lg:fixed lg:inset-y-2.5 lg:left-2.5 lg:m-0 lg:z-40 print:hidden ${
+        className={`hidden md:flex flex-col justify-between w-20 shrink-0 macos-sidebar macos-sidebar-rail text-[var(--macos-text)] md:border md:border-[var(--macos-hairline)] h-full md:h-auto md:my-2.5 md:ml-2.5 md:rounded-[22px] overflow-hidden lg:fixed lg:top-[38px] lg:bottom-2.5 lg:left-2.5 lg:m-0 lg:z-40 print:hidden ${
           isSidebarExpanded
             ? 'lg:w-[252px] macos-sidebar-expanded'
             : 'lg:w-[68px]'
@@ -836,7 +852,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     type="button"
                     onClick={() => setSyncInfoOpen(false)}
                     aria-label={t('ปิดข้อมูลการซิงค์', 'Close sync information')}
-                    className="shrink-0 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] hover:bg-black/[0.05] dark:hover:text-[#F5F5F7] dark:hover:bg-white/[0.08]"
+                    className="macos-modal-close"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -910,31 +926,38 @@ export const AppShell: React.FC<AppShellProps> = ({
                   )}
                 </div>
 
-                <div className="shrink-0 px-4 py-3 border-t border-[var(--macos-hairline)] bg-white/45 dark:bg-white/[0.03] backdrop-blur-xl flex items-center justify-between gap-2">
-                  {canManageSync ? (
+                <div className="macos-modal-footer flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSyncInfoOpen(false)}
+                    className="macos-btn-secondary"
+                  >
+                    {t('ปิด', 'Close')}
+                  </button>
+                  <div className="flex items-center gap-2">
+                    {canManageSync && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSyncInfoOpen(false);
+                          onOpenSheetsModal();
+                        }}
+                        className="macos-btn-secondary text-[var(--macos-accent)]"
+                      >
+                        {t('ตั้งค่าการซิงค์', 'Sync Settings')}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
-                        setSyncInfoOpen(false);
-                        onOpenSheetsModal();
+                        onManualSync();
                       }}
-                      className="text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:underline"
+                      className="macos-btn-primary"
                     >
-                      {t('ตั้งค่าการซิงค์ภายนอก', 'External Sync Settings')}
+                      <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                      <span>{t('ซิงค์ตอนนี้', 'Sync Now')}</span>
                     </button>
-                  ) : (
-                    <span />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onManualSync();
-                    }}
-                    className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold macos-nav-active transition-all whitespace-nowrap cursor-pointer"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                    <span>{t('ซิงค์ตอนนี้', 'Sync Now')}</span>
-                  </button>
+                  </div>
                 </div>
               </div>
             </div>,
@@ -1107,7 +1130,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     type="button"
                     onClick={dismissSheetAnimated}
                     aria-label={t('ปิดเมนู', 'Close menu')}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] cursor-pointer"
+                    className="macos-modal-close"
                   >
                     <X className="w-5 h-5" />
                   </button>
