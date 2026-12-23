@@ -215,7 +215,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
         <div
           role="tablist"
           aria-label={t('ตัวกรองประเภทประวัติ', 'History category filter')}
-          className="flex items-center overflow-x-auto max-w-full p-[3px] rounded-full bg-black/[0.055] dark:bg-white/[0.08] border border-[var(--macos-hairline-subtle)] backdrop-blur-xl gap-[2px] self-start"
+          className="flex items-center overflow-x-auto max-w-full p-[3px] rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-[var(--macos-hairline-subtle)] gap-[2px] self-start"
         >
           {filterButtons.map((btn) => {
             const active = category === btn.key;
@@ -229,9 +229,9 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
                   setCategory(btn.key);
                   setCurrentPage(1);
                 }}
-                className={`shrink-0 whitespace-nowrap h-[29px] px-3 rounded-full text-[12px] inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                className={`shrink-0 whitespace-nowrap h-[29px] px-3 rounded-full text-[12px] inline-flex items-center gap-1.5 transition-[background-color,color,box-shadow,transform] duration-150 cursor-pointer active:scale-[0.97] ${
                   active
-                    ? 'bg-white/95 dark:bg-white/[0.18] text-[#1D1D1F] dark:text-[#F5F5F7] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_2px_6px_rgba(15,35,75,0.12)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_2px_6px_rgba(0,0,0,0.35)]'
+                    ? 'bg-white/95 dark:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_1px_3px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_6px_rgba(0,0,0,0.32)]'
                     : 'text-[#1D1D1F]/70 dark:text-[#E5E5EA]/70 hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] font-medium'
                 }`}
               >

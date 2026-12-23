@@ -12,7 +12,7 @@ export const OfflineIndicator: React.FC = () => {
   return (
     <div
       role="status"
-      className="fixed bottom-16 md:bottom-4 left-4 z-50 flex items-center gap-2 rounded-full bg-[#FF9500]/92 dark:bg-[#FF9F0A]/92 backdrop-blur-xl border border-white/25 px-3.5 py-2 text-xs font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.35),0_8px_24px_rgba(0,0,0,0.2)] print:hidden"
+      className="fixed bottom-16 md:bottom-4 left-4 z-50 flex items-center gap-2 rounded-full bg-[#FF9500]/92 dark:bg-[#FF9F0A]/92 backdrop-blur-lg border border-white/20 px-3.5 py-2 text-xs font-semibold text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.18),0_4px_14px_rgba(15,23,42,0.18),0_1px_3px_rgba(15,23,42,0.12)] print:hidden"
     >
       <WifiOff className="w-3.5 h-3.5 shrink-0" />
       <span>

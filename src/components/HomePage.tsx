@@ -163,11 +163,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                 title={cat.name}
                 data-visual-key={theme.visualKey}
                 onClick={() => onSelectCategory(cat.key)}
-                className="w-full text-left macos-panel px-3 py-2.5 hover:bg-white/90 dark:hover:bg-white/[0.09] transition-all duration-150 cursor-pointer group flex flex-col justify-between gap-2 min-w-0 rounded-[18px] overflow-hidden active:scale-[0.985]"
+                className="w-full text-left macos-panel px-3 py-2.5 hover:-translate-y-[1px] hover:bg-white/95 dark:hover:bg-white/[0.06] hover:border-black/[0.12] dark:hover:border-white/[0.14] transition-[transform,background-color,border-color,box-shadow] duration-150 cursor-pointer group flex flex-col justify-between gap-2 min-w-0 rounded-[18px] overflow-hidden active:scale-[0.985]"
               >
                 <div className="flex items-center justify-between gap-2 w-full min-w-0">
                   <div
-                    className={`w-8 h-8 rounded-[11px] ${theme.bg} ${theme.text} flex items-center justify-center shrink-0 border ${theme.border} shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]`}
+                    className={`w-8 h-8 rounded-[11px] ${theme.bg} ${theme.text} flex items-center justify-center shrink-0 border ${theme.border} shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]`}
                   >
                     <CategoryIcon visualKey={theme.visualKey} className="w-4 h-4" />
                   </div>

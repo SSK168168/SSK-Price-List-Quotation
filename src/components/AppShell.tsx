@@ -177,10 +177,12 @@ export const AppShell: React.FC<AppShellProps> = ({
     const backdrop = mobileBackdropRef.current;
     const clamped = Math.max(0, offsetY);
     if (sheet) {
+      sheet.style.animation = 'none';
       sheet.style.transition = 'none';
       sheet.style.transform = `translate3d(0, ${clamped}px, 0)`;
     }
     if (backdrop) {
+      backdrop.style.animation = 'none';
       backdrop.style.transition = 'none';
       const height = sheet?.offsetHeight || 420;
       const progress = Math.min(1, clamped / height);
@@ -809,7 +811,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           createPortal(
             <div
               ref={syncDialogRef}
-              className="fixed inset-0 z-50 flex items-center sm:items-start justify-center sm:justify-end bg-black/35 dark:bg-black/55 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-16 sm:pr-6 print:hidden"
+              className="fixed inset-0 z-50 flex items-center sm:items-start justify-center sm:justify-end bg-black/32 dark:bg-black/50 backdrop-blur-xs p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-16 sm:pr-6 print:hidden animate-backdrop-enter"
               role="dialog"
               aria-modal="true"
               aria-label={t('ข้อมูลการซิงค์ล่าสุด', 'Latest sync details')}
@@ -1071,7 +1073,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           >
             <div
               ref={mobileBackdropRef}
-              className="fixed inset-0 bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity"
+              className="fixed inset-0 bg-black/36 dark:bg-black/56 backdrop-blur-xs transition-opacity animate-backdrop-enter"
               onClick={dismissSheetAnimated}
               aria-hidden="true"
             />
@@ -1085,7 +1087,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onPointerMove={handleSheetPointerMove}
               onPointerUp={handleSheetPointerUp}
               onPointerCancel={handleSheetPointerUp}
-              className="relative z-10 w-full max-h-[85dvh] overflow-y-auto overflow-x-hidden scroll-touch overscroll-contain bg-[#F5F5F7] dark:bg-[#1E1E22] rounded-t-3xl border-t border-[var(--macos-hairline)] shadow-[var(--macos-inner-highlight),var(--macos-shadow-sheet)] px-4 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 will-change-transform"
+              className="relative z-10 w-full max-h-[85dvh] overflow-y-auto overflow-x-hidden scroll-touch overscroll-contain bg-[#F6F8FA]/95 dark:bg-[#181B22]/95 backdrop-blur-xl rounded-t-3xl border-t border-[var(--macos-hairline)] shadow-[var(--macos-inner-highlight),var(--macos-shadow-sheet)] px-4 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 will-change-transform animate-sheet-enter"
             >
               <div
                 data-sheet-handle="true"

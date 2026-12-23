@@ -102,10 +102,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   return (
     <div className="relative h-dvh w-screen overflow-hidden flex flex-col macos-canvas text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors">
-      {/* macOS 27 Liquid Glass Optical Atmosphere */}
+      {/* Neutral Studio Overhead Key Light */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_65%_at_18%_18%,rgba(0,122,255,0.20),transparent_55%),radial-gradient(ellipse_65%_60%_at_84%_80%,rgba(88,86,214,0.13),transparent_56%),radial-gradient(ellipse_55%_45%_at_75%_15%,rgba(90,200,250,0.14),transparent_52%)] dark:bg-[radial-gradient(ellipse_75%_65%_at_18%_18%,rgba(10,132,255,0.24),transparent_55%),radial-gradient(ellipse_65%_60%_at_84%_80%,rgba(94,92,230,0.18),transparent_56%),radial-gradient(ellipse_50%_45%_at_80%_15%,rgba(48,209,88,0.08),transparent_52%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_45%_at_50%_-8%,rgba(255,255,255,0.92),transparent_62%)] dark:bg-[radial-gradient(ellipse_75%_42%_at_50%_-10%,rgba(226,232,240,0.08),transparent_60%)]"
       />
 
       {/* Floating macOS 27 Liquid Glass Menu Bar */}
@@ -161,7 +161,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       {/* Main Centered macOS Sign-In Window */}
       <main className="relative z-10 flex-1 min-h-0 overflow-y-auto scroll-touch flex flex-col justify-between px-4 py-6 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-[412px] mx-auto my-auto">
-          <div className="macos-sheet rounded-[26px] overflow-hidden backdrop-blur-3xl">
+          <div className="macos-sheet rounded-[24px] overflow-hidden animate-modal-enter">
             {/* macOS Window Titlebar with Interactive Traffic Lights */}
             <div className="h-10 px-4 border-b border-[var(--macos-hairline)] bg-black/[0.03] dark:bg-white/[0.03] flex items-center justify-between select-none group">
               <div className="flex items-center gap-2">
