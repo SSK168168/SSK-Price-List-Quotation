@@ -418,3 +418,56 @@ export function shouldTriggerNotificationSwipeDelete(
   return dragX <= -threshold;
 }
 
+export type NotificationDateGroupKey = 'today' | 'yesterday' | 'earlier';
+
+export interface NotificationDateGroup<T extends { createdAt: string }> {
+  key: NotificationDateGroupKey;
+  items: T[];
+}
+
+function getLocalDayOrdinal(date: Date): number {
+  return Math.floor(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000
+  );
+}
+
+/**
+ * Groups notifications into 'today', 'yesterday', and 'earlier' buckets using
+ * the user's local calendar date, preserving original order within each group
+ * and omitting empty buckets. Invalid timestamps fall back to 'earlier'.
+ */
+export function groupNotificationsByDate<T extends { createdAt: string }>(
+  notifications: readonly T[],
+  now: Date = new Date()
+): NotificationDateGroup<T>[] {
+  if (notifications.length === 0) return [];
+  const todayOrd = getLocalDayOrdinal(now);
+  const buckets: Record<NotificationDateGroupKey, T[]> = {
+    today: [],
+    yesterday: [],
+    earlier: [],
+  };
+
+  for (const item of notifications) {
+    const parsed = new Date(item.createdAt);
+    if (Number.isNaN(parsed.getTime())) {
+      buckets.earlier.push(item);
+      continue;
+    }
+    const diffDays = todayOrd - getLocalDayOrdinal(parsed);
+    if (diffDays <= 0) {
+      buckets.today.push(item);
+    } else if (diffDays === 1) {
+      buckets.yesterday.push(item);
+    } else {
+      buckets.earlier.push(item);
+    }
+  }
+
+  const order: NotificationDateGroupKey[] = ['today', 'yesterday', 'earlier'];
+  return order
+    .filter((key) => buckets[key].length > 0)
+    .map((key) => ({ key, items: buckets[key] }));
+}
+
+

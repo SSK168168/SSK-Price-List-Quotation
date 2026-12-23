@@ -234,3 +234,79 @@ export function shouldTriggerDialogEnter(e: KeyboardKeyEventLike): boolean {
   }
   return true;
 }
+
+export interface SpotlightShortcutEventLike {
+  key?: string;
+  code?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
+  nativeEvent?: { isComposing?: boolean; keyCode?: number };
+  target?: EventTarget | null;
+}
+
+/**
+ * Returns true when a keydown event should toggle the global Product Spotlight search:
+ * - Primary: Ctrl+Space (ctrlKey + code === 'Space', no Cmd/Alt/Shift). Works even inside text inputs.
+ * - Secondary: '/' (code === 'Slash', no Ctrl/Cmd/Alt/Shift). Ignored while typing in form fields.
+ * Always ignored during IME composition.
+ */
+export function shouldHandleProductSpotlightShortcut(e: SpotlightShortcutEventLike): boolean {
+  if (isImeComposingEvent(e)) return false;
+  const isCtrlSpace =
+    Boolean(e.ctrlKey) &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.shiftKey &&
+    e.code === 'Space';
+  if (isCtrlSpace) return true;
+
+  const isPlainSlash =
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.shiftKey &&
+    e.code === 'Slash';
+  if (isPlainSlash && !isInteractiveTextElement(e.target ?? null)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns true when a keydown event matches Ctrl+K / Cmd+K (code === 'KeyK')
+ * regardless of Thai/English keyboard layout, ignoring IME composition and Alt/Shift.
+ */
+export function shouldHandleCommandPaletteShortcut(e: SpotlightShortcutEventLike): boolean {
+  if (isImeComposingEvent(e)) return false;
+  return Boolean(
+    (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK'
+  );
+}
+
+/**
+ * Returns true when any visible modal dialog ([role="dialog"] or [aria-modal="true"])
+ * is open outside the allowed element(s).
+ */
+export function hasOtherOpenDialog(
+  allowedElements: (HTMLElement | null | undefined)[] = [],
+  root: Document = document
+): boolean {
+  const allowed = allowedElements.filter((el): el is HTMLElement => Boolean(el));
+  const dialogs = Array.from(
+    root.querySelectorAll<HTMLElement>('[role="dialog"], [aria-modal="true"]')
+  );
+  for (const dialog of dialogs) {
+    if (typeof window !== 'undefined') {
+      const style = window.getComputedStyle(dialog);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+    }
+    const isAllowed = allowed.some((el) => el === dialog || el.contains(dialog) || dialog.contains(el));
+    if (!isAllowed) return true;
+  }
+  return false;
+}
+

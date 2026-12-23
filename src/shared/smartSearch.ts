@@ -38,3 +38,38 @@ export function rankSmartProductMatches(
     return 0;
   });
 }
+
+export interface SpotlightSearchOptions {
+  limit?: number;
+  userRole?: UserRole | string | null;
+  pastItemHistoryMap?: Map<string, CustomerItemPriceHistoryEntry[]>;
+}
+
+/**
+ * Searches products by code or name (same dataset as ProductsPage), ranks via
+ * rankSmartProductMatches (only using customer price history for authorized roles),
+ * and caps results to `limit` (default 20).
+ */
+export function searchProductsForSpotlight(
+  products: Product[],
+  query: string,
+  options: SpotlightSearchOptions = {}
+): Product[] {
+  const limit = options.limit ?? 20;
+  if (limit <= 0) return [];
+  const kw = query.trim().toLowerCase();
+  const historyMap = canUseSmartPriceSearch(options.userRole) && options.pastItemHistoryMap
+    ? options.pastItemHistoryMap
+    : new Map<string, CustomerItemPriceHistoryEntry[]>();
+
+  const matches = kw
+    ? products.filter(
+        (p) =>
+          p.code.toLowerCase().includes(kw) ||
+          p.name.toLowerCase().includes(kw)
+      )
+    : products;
+
+  return rankSmartProductMatches(matches, historyMap, kw).slice(0, limit);
+}
+

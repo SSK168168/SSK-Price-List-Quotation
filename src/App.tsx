@@ -4471,6 +4471,7 @@ export default function App({
           quotations: quotations.length,
           backorders: canViewBackorderRecords(user.role) ? backorders.length : undefined,
         }}
+        products={products}
         isDark={isDark}
         onNavigate={navigateToPage}
         onToggleTheme={toggleTheme}

@@ -230,3 +230,73 @@ test('shouldHandleEscapeKey, shouldHandleEnterKey, and shouldTriggerDialogEnter 
   }
 });
 
+test('shouldHandleProductSpotlightShortcut handles Ctrl+Space everywhere and Slash outside inputs, guarding IME and modifiers', async () => {
+  const { shouldHandleProductSpotlightShortcut, shouldHandleCommandPaletteShortcut } = await import(
+    './keyboardNav.ts'
+  );
+  const prevHtmlElement = globalThis.HTMLElement;
+  const prevHtmlInput = globalThis.HTMLInputElement;
+  const prevHtmlTextArea = globalThis.HTMLTextAreaElement;
+  const prevHtmlSelect = globalThis.HTMLSelectElement;
+
+  class MockHTMLElement extends EventTarget {
+    isContentEditable = false;
+  }
+  class MockHTMLInputElement extends MockHTMLElement {
+    type = 'text';
+  }
+  class MockHTMLTextAreaElement extends MockHTMLElement {}
+  class MockHTMLSelectElement extends MockHTMLElement {}
+
+  Object.assign(globalThis, {
+    HTMLElement: MockHTMLElement,
+    HTMLInputElement: MockHTMLInputElement,
+    HTMLTextAreaElement: MockHTMLTextAreaElement,
+    HTMLSelectElement: MockHTMLSelectElement,
+  });
+
+  try {
+    const body = new MockHTMLElement();
+    const input = new MockHTMLInputElement();
+    const textarea = new MockHTMLTextAreaElement();
+    const select = new MockHTMLSelectElement();
+
+    // Primary: Ctrl+Space (works even inside inputs, rejects extra modifiers & IME)
+    assert.equal(shouldHandleProductSpotlightShortcut({ ctrlKey: true, code: 'Space', target: body }), true);
+    assert.equal(shouldHandleProductSpotlightShortcut({ ctrlKey: true, code: 'Space', target: input }), true);
+    assert.equal(shouldHandleProductSpotlightShortcut({ ctrlKey: true, code: 'Space', metaKey: true, target: body }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ ctrlKey: true, code: 'Space', altKey: true, target: body }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ ctrlKey: true, code: 'Space', shiftKey: true, target: body }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ ctrlKey: true, code: 'Space', isComposing: true, target: body }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ ctrlKey: true, code: 'Space', keyCode: 229, target: body }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ ctrlKey: false, code: 'Space', target: body }), false);
+
+    // Secondary: '/' (code === 'Slash', blocked in inputs, with modifiers, and during IME)
+    assert.equal(shouldHandleProductSpotlightShortcut({ key: '/', code: 'Slash', target: body }), true);
+    assert.equal(shouldHandleProductSpotlightShortcut({ key: 'ฝ', code: 'Slash', target: body }), true);
+    assert.equal(shouldHandleProductSpotlightShortcut({ key: '/', code: 'Slash', target: input }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ key: '/', code: 'Slash', target: textarea }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ key: '/', code: 'Slash', target: select }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ key: '/', code: 'Slash', ctrlKey: true, target: body }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ key: '/', code: 'Slash', metaKey: true, target: body }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ key: '/', code: 'Slash', altKey: true, target: body }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ key: '/', code: 'Slash', shiftKey: true, target: body }), false);
+    assert.equal(shouldHandleProductSpotlightShortcut({ key: '/', code: 'Slash', isComposing: true, target: body }), false);
+
+    // Ctrl+K / Cmd+K preserved (Thai layout friendly via code === 'KeyK')
+    assert.equal(shouldHandleCommandPaletteShortcut({ ctrlKey: true, code: 'KeyK' }), true);
+    assert.equal(shouldHandleCommandPaletteShortcut({ metaKey: true, key: 'า', code: 'KeyK' }), true);
+    assert.equal(shouldHandleCommandPaletteShortcut({ ctrlKey: true, shiftKey: true, code: 'KeyK' }), false);
+    assert.equal(shouldHandleCommandPaletteShortcut({ ctrlKey: true, altKey: true, code: 'KeyK' }), false);
+    assert.equal(shouldHandleCommandPaletteShortcut({ ctrlKey: true, isComposing: true, code: 'KeyK' }), false);
+  } finally {
+    Object.assign(globalThis, {
+      HTMLElement: prevHtmlElement,
+      HTMLInputElement: prevHtmlInput,
+      HTMLTextAreaElement: prevHtmlTextArea,
+      HTMLSelectElement: prevHtmlSelect,
+    });
+  }
+});
+
+

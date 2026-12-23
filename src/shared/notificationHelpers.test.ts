@@ -306,5 +306,34 @@ test('notification swipe-left helpers lock left swipes only, clamp offset, and d
   assert.equal(shouldTriggerNotificationSwipeDelete(100, 360), false);
 });
 
+test('groupNotificationsByDate groups items into today, yesterday, and earlier using local calendar days', async () => {
+  const { groupNotificationsByDate } = await import('./notificationHelpers.ts');
+  const now = new Date(2026, 11, 23, 14, 0, 0); // Dec 23, 2026 14:00 local
+
+  const items = [
+    { ...makeNotif('t1'), createdAt: new Date(2026, 11, 23, 13, 30, 0).toISOString() },
+    { ...makeNotif('t2'), createdAt: new Date(2026, 11, 23, 0, 5, 0).toISOString() },
+    { ...makeNotif('y1'), createdAt: new Date(2026, 11, 22, 23, 55, 0).toISOString() },
+    { ...makeNotif('e1'), createdAt: new Date(2026, 11, 20, 9, 0, 0).toISOString() },
+    { ...makeNotif('bad'), createdAt: 'not-a-date' },
+  ];
+
+  const grouped = groupNotificationsByDate(items, now);
+  assert.deepEqual(
+    grouped.map((g) => ({ key: g.key, ids: g.items.map((i) => i.id) })),
+    [
+      { key: 'today', ids: ['t1', 't2'] },
+      { key: 'yesterday', ids: ['y1'] },
+      { key: 'earlier', ids: ['e1', 'bad'] },
+    ]
+  );
+
+  // Empty buckets omitted
+  const onlyToday = groupNotificationsByDate([items[0]], now);
+  assert.deepEqual(onlyToday.map((g) => g.key), ['today']);
+  assert.deepEqual(groupNotificationsByDate([], now), []);
+});
+
+
 
 

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { PaginationBar } from './PaginationBar';
+import { ProductDetailModal } from './ProductDetailModal';
 import { SwipeableRow } from './SwipeableRow';
 import { buildCategoryCards, matchesCategoryCard } from '../shared/categoryRules';
 import { getCategoryLabel } from '../shared/i18n';
@@ -22,7 +23,6 @@ import {
   isImeComposingEvent,
   isTopmostDialog,
   shouldHandleEscapeKey,
-  shouldTriggerDialogEnter,
 } from '../shared/keyboardNav';
 import { paginateItems } from '../shared/pagination';
 import {
@@ -82,7 +82,6 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useBackHandler(Boolean(detailProduct), () => setDetailProduct(null));
   useBackHandler(formOpen, () => setFormOpen(false));
 
   const [fCode, setFCode] = useState('');
@@ -98,7 +97,6 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   const desktopScrollRef = useRef<HTMLDivElement | null>(null);
   const mobileScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
-  const detailDialogRef = useRef<HTMLDivElement | null>(null);
   const formDialogRef = useRef<HTMLDivElement | null>(null);
   const canManage = userRole === 'Super Admin' || userRole === 'Admin';
 
@@ -143,28 +141,18 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   };
 
   useEffect(() => {
-    if (!detailProduct && !formOpen) return;
+    if (!formOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isImeComposingEvent(e)) return;
-      if (shouldHandleEscapeKey(e)) {
-        if (formOpen && isTopmostDialog(formDialogRef.current)) {
-          e.preventDefault();
-          e.stopPropagation();
-          setFormOpen(false);
-        } else if (detailProduct && isTopmostDialog(detailDialogRef.current)) {
-          e.preventDefault();
-          e.stopPropagation();
-          setDetailProduct(null);
-        }
-      } else if (detailProduct && !formOpen && shouldTriggerDialogEnter(e) && isTopmostDialog(detailDialogRef.current)) {
+      if (shouldHandleEscapeKey(e) && isTopmostDialog(formDialogRef.current)) {
         e.preventDefault();
         e.stopPropagation();
-        setDetailProduct(null);
+        setFormOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [detailProduct, formOpen]);
+  }, [formOpen]);
 
   const focusRow = (index: number) => {
     const target = rowRefs.current[index];
@@ -672,85 +660,10 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
       </div>
 
       {/* Product Detail Modal */}
-      {detailProduct &&
-        createPortal(
-          <div
-            ref={detailDialogRef}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('รายละเอียดสินค้า', 'Product Details')}
-            onClick={() => setDetailProduct(null)}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="macos-sheet w-full max-w-lg overflow-hidden flex flex-col max-h-full animate-modal-enter"
-            >
-              <div className="shrink-0 macos-toolbar px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--macos-hairline)] flex items-center justify-between gap-2">
-                <h3 className="text-sm sm:text-base font-semibold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate min-w-0">
-                  {t('รายละเอียดสินค้า', 'Product Details')}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setDetailProduct(null)}
-                  aria-label={t('ปิดรายละเอียดสินค้า', 'Close product details')}
-                  className="macos-modal-close"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-3.5 sm:p-5 bg-[#F5F5F7]/55 dark:bg-[#161618]/45">
-                <div className="macos-inset-group divide-y divide-[var(--macos-hairline-subtle)] text-xs sm:text-sm overflow-hidden">
-                  {[
-                    { label: t('รหัสสินค้า', 'Product Code'), val: detailProduct.code, mono: true },
-                    { label: t('ชื่อสินค้า', 'Product Name'), val: detailProduct.name, mono: false },
-                    {
-                      label: t('ประเภทสินค้า', 'Category'),
-                      val: getCategoryLabel(detailProduct.category, lang).label,
-                      mono: false,
-                    },
-                    { label: t('บรรจุ/ลัง', 'Pack/Carton'), val: detailProduct.pkg, mono: true },
-                    { label: t('หน่วยนับ', 'Unit'), val: detailProduct.unit, mono: false },
-                    {
-                      label: t('ราคาต่อหน่วย', 'Unit Price'),
-                      val: `${formatPrice(detailProduct.price)} ${t('บาท', 'THB')}`,
-                      mono: true,
-                    },
-                    { label: t('ส่วนลด', 'Discount'), val: detailProduct.discount, mono: true },
-                    { label: t('ส่วนลดเงินสด', 'Cash Discount'), val: detailProduct.cashPercent, mono: true },
-                    { label: t('หมายเหตุ', 'Remarks'), val: detailProduct.note, mono: false },
-                  ].map((f) => (
-                    <div
-                      key={f.label}
-                      className="px-3.5 py-2.5 flex items-baseline justify-between gap-4"
-                    >
-                      <span className="text-[11px] sm:text-xs font-medium text-[var(--macos-text-secondary)] shrink-0">
-                        {f.label}
-                      </span>
-                      <span
-                        className={`text-right font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] break-words leading-snug ${
-                          f.mono ? 'tabular-nums' : ''
-                        }`}
-                      >
-                        {f.val}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="macos-modal-footer flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setDetailProduct(null)}
-                  className="macos-btn-secondary w-full sm:w-auto"
-                >
-                  {t('ปิดหน้าต่าง', 'Close')}
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      <ProductDetailModal
+        product={detailProduct}
+        onClose={() => setDetailProduct(null)}
+      />
 
       {/* Add / Edit Product Modal */}
       {formOpen &&

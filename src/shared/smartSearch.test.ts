@@ -107,3 +107,70 @@ test('rankSmartProductMatches keeps exact match ahead of customer history match'
   const ranked = rankSmartProductMatches([products[2], products[0]], historyMap, 'A-01');
   assert.equal(ranked[0].code, 'A-01');
 });
+
+test('searchProductsForSpotlight matches code/name, caps to 20 results, and gates history by role', async () => {
+  const { searchProductsForSpotlight } = await import('./smartSearch.ts');
+
+  const many: Product[] = Array.from({ length: 30 }, (_, i) => ({
+    id: `m-${i}`,
+    code: `C-${String(i).padStart(2, '0')}`,
+    name: `สินค้าทดสอบ ${i}`,
+    pkg: 'ลัง',
+    unit: 'ชิ้น',
+    price: 100 + i,
+    discount: '0%',
+    cashPercent: '3%',
+    note: '-',
+    category: 'HARDWARE',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }));
+
+  // Default cap is 20
+  assert.equal(searchProductsForSpotlight(many, '').length, 20);
+  assert.equal(searchProductsForSpotlight(many, 'C-').length, 20);
+
+  // Matches by Thai name and exact code
+  const byName = searchProductsForSpotlight(products, 'กลอน');
+  assert.equal(byName.length, 1);
+  assert.equal(byName[0].code, 'B-01');
+
+  const notFound = searchProductsForSpotlight(products, 'ไม่มีสินค้านี้อยู่แน่นอน');
+  assert.equal(notFound.length, 0);
+
+  // Role gating: Sale should not use customer purchase history ranking
+  const historyMap = new Map([
+    [
+      'b-01',
+      [
+        {
+          quoteNumber: 'QT6901001',
+          date: '01/01/2569',
+          unit: 'ตัว',
+          basePrice: 120,
+          customPrice: 110,
+          customDiscount: '5%',
+          itemDiscVal: 0,
+          statusMode: 'normal' as const,
+          includeCash: false,
+          cashPercent: '3%',
+          qty: 2,
+          note: '-',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    ],
+  ]);
+
+  const adminRanked = searchProductsForSpotlight([products[1], products[2]], '0', {
+    userRole: 'Admin',
+    pastItemHistoryMap: historyMap,
+  });
+  assert.equal(adminRanked[0].code, 'B-01');
+
+  const saleRanked = searchProductsForSpotlight([products[1], products[2]], '0', {
+    userRole: 'Sale',
+    pastItemHistoryMap: historyMap,
+  });
+  assert.equal(saleRanked[0].code, 'A-02');
+});
+

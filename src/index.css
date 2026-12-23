@@ -755,6 +755,57 @@ html.dark *::-webkit-scrollbar-thumb:active {
   animation: sheetEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
+@keyframes drawerSlideRight {
+  from {
+    opacity: 0.72;
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-drawer-right {
+  animation: drawerSlideRight 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Single moving Spotlight highlight ring for desktop sidebar nav items */
+.macos-sidebar-spotlight {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 2px solid var(--macos-accent);
+  border-radius: 12px;
+  pointer-events: none;
+  box-sizing: border-box;
+  z-index: 2;
+  opacity: 0;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 2px 10px color-mix(in srgb, var(--macos-accent) 22%, transparent);
+  will-change: transform, width, height, opacity;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.macos-sidebar-spotlight[data-snap='true'] {
+  transition: opacity 160ms ease;
+}
+
+.macos-sidebar-spotlight[data-resizing='true'] {
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .macos-sidebar-spotlight {
+    display: none !important;
+  }
+}
+
 .animate-backdrop-enter {
   animation: backdropEnter 180ms ease backwards;
 }
@@ -779,10 +830,14 @@ html.dark *::-webkit-scrollbar-thumb:active {
   .animate-modal-enter,
   .animate-toast-enter,
   .animate-sheet-enter,
+  .animate-drawer-right,
   .animate-backdrop-enter,
   .animate-pop-check,
   .animate-sync-bar {
     animation: none !important;
+  }
+  .macos-sidebar-spotlight {
+    transition: none !important;
   }
   *,
   *::before,

@@ -23,6 +23,7 @@ import {
 import {
   clampNotificationSwipeLeft,
   formatNotificationMessageWithActorName,
+  groupNotificationsByDate,
   resolveDevicePopupState,
   resolveNotificationActorName,
   resolveNotificationSwipeAxis,
@@ -118,6 +119,7 @@ export const NotificationToasts: React.FC<NotificationToastProps> = ({
 
 interface SwipeableNotificationRowProps {
   id: string;
+  category: RealtimeNotification['category'];
   title: string;
   message: string;
   actorDisplayName: string;
@@ -131,8 +133,26 @@ interface SwipeableNotificationRowProps {
   onDeleteOne?: (id: string) => void;
 }
 
+const renderCategoryIcon = (category: RealtimeNotification['category']) => {
+  switch (category) {
+    case 'product':
+      return <Package className="w-4 h-4" />;
+    case 'quotation':
+      return <FileText className="w-4 h-4" />;
+    case 'backorder':
+      return <Truck className="w-4 h-4" />;
+    case 'customer':
+      return <Users className="w-4 h-4" />;
+    case 'user':
+      return <UserCheck className="w-4 h-4" />;
+    default:
+      return <Info className="w-4 h-4" />;
+  }
+};
+
 const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
   id,
+  category,
   title,
   message,
   actorDisplayName,
@@ -211,6 +231,7 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
     }
 
     if (lockingAxisRef.current !== 'horizontal') return;
+    e.stopPropagation();
     didSwipeRef.current = true;
     const clamped = clampNotificationSwipeLeft(dx, rowRef.current?.offsetWidth || 360);
     setDragX(clamped);
@@ -241,8 +262,9 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
     <div
       ref={rowRef}
       data-notification-row-id={id}
-      className={`relative overflow-hidden transition-[max-height,opacity] duration-200 ${
-        isDeleting ? 'opacity-0 max-h-0' : 'opacity-100 max-h-60'
+      data-unread={isRead ? 'false' : 'true'}
+      className={`relative rounded-[14px] overflow-hidden border border-[var(--macos-hairline)] shadow-[var(--macos-inner-highlight),0_1px_4px_rgba(0,0,0,0.05)] dark:shadow-[var(--macos-inner-highlight),0_2px_8px_rgba(0,0,0,0.28)] transition-[max-height,opacity,margin] duration-200 ${
+        isDeleting ? 'opacity-0 max-h-0 border-transparent' : 'opacity-100 max-h-72'
       }`}
     >
       {/* Right reveal backdrop shown while swiping left */}
@@ -267,39 +289,58 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
           transform: dragX !== 0 ? `translateX(${dragX}px)` : undefined,
           touchAction: 'pan-y',
         }}
-        className={`relative flex items-start gap-2 px-4 py-3.5 group ${
+        className={`relative flex items-start gap-2.5 p-3 group ${
           isDragging ? 'transition-none' : 'transition-transform duration-200 ease-out'
         } ${
           isRead
-            ? 'bg-[var(--macos-surface)]'
-            : 'bg-[#007AFF]/[0.06] dark:bg-[#0A84FF]/[0.12]'
-        } hover:bg-black/[0.03] dark:hover:bg-white/[0.05]`}
+            ? 'bg-white/75 dark:bg-white/[0.06]'
+            : 'bg-white/95 dark:bg-white/[0.11]'
+        } hover:bg-white dark:hover:bg-white/[0.13]`}
       >
+        <div
+          aria-hidden="true"
+          className={`mt-0.5 w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 ${
+            isRead
+              ? 'bg-black/[0.05] dark:bg-white/[0.09] text-[var(--macos-text-secondary)]'
+              : 'bg-[#007AFF]/[0.12] dark:bg-[#0A84FF]/[0.22] text-[var(--macos-accent)]'
+          }`}
+        >
+          {renderCategoryIcon(category)}
+        </div>
+
         <button
           type="button"
           onClick={handleCardClick}
           className="flex-1 min-w-0 text-left cursor-pointer"
         >
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-              {title}
-            </span>
-            <span
-              className={`text-[11px] font-semibold shrink-0 ${
-                isRead
-                  ? 'text-[#34C759] dark:text-[#30D158]'
-                  : 'text-[#007AFF] dark:text-[#0A84FF]'
-              }`}
-            >
-              {isRead ? readLabel : newLabel}
-            </span>
+            <div className="flex items-center gap-1.5 min-w-0">
+              {!isRead && (
+                <span
+                  aria-label={newLabel}
+                  className="w-2 h-2 rounded-full bg-[var(--macos-accent)] shrink-0"
+                />
+              )}
+              <span
+                className={`text-xs leading-snug break-words ${
+                  isRead
+                    ? 'font-medium text-[var(--macos-text)]/90'
+                    : 'font-semibold text-[var(--macos-text)]'
+                }`}
+              >
+                {title}
+              </span>
+            </div>
+            <span className="sr-only">{isRead ? readLabel : newLabel}</span>
           </div>
           <p className="text-xs text-[var(--macos-text-secondary)] mt-1 leading-relaxed break-words">
             {message}
           </p>
-          <div className="flex items-center gap-2 text-[11px] text-[var(--macos-text-secondary)] opacity-80 mt-1.5 tabular-nums">
-            <span className="truncate">{byLabel}</span>
-            <span aria-hidden="true">·</span>
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--macos-text-secondary)] mt-1.5 tabular-nums">
+            <span className="min-w-0 break-words font-medium">
+              {actorDisplayName ? byLabel : ''}
+            </span>
+            {actorDisplayName && <span aria-hidden="true">·</span>}
             <span className="shrink-0">{timestampLabel}</span>
           </div>
         </button>
@@ -312,10 +353,9 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
               triggerDelete();
             }}
             aria-label={deleteLabel}
-            title={deleteLabel}
-            className="shrink-0 mt-0.5 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.09] dark:hover:text-[#FF453A] dark:hover:bg-[#FF453A]/15 transition-colors cursor-pointer"
+            className="shrink-0 -mt-1 -mr-1 min-h-[36px] min-w-[36px] [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px] flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.09] dark:hover:text-[#FF453A] dark:hover:bg-[#FF453A]/15 transition-colors cursor-pointer"
           >
-            <Trash2 className="w-4 h-4" />
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         )}
       </div>
@@ -490,186 +530,207 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 
   const uKey = currentUsername.trim().toLowerCase();
   const canClear = currentRole === 'Super Admin' || currentRole === 'Admin';
+  const groupedNotifications = groupNotificationsByDate(notifications);
+
+  const groupLabels: Record<'today' | 'yesterday' | 'earlier', string> = {
+    today: t('วันนี้', 'Today'),
+    yesterday: t('เมื่อวาน', 'Yesterday'),
+    earlier: t('ก่อนหน้านี้', 'Earlier'),
+  };
 
   return createPortal(
+    <div
+      ref={drawerRef}
+      className="fixed inset-0 z-[85] flex justify-end print:hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('ศูนย์การแจ้งเตือน', 'Notification center')}
+    >
       <div
-        ref={drawerRef}
-        className="fixed inset-0 z-[85] flex justify-end bg-black/35 dark:bg-black/60 backdrop-blur-md print:hidden"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('ศูนย์การแจ้งเตือน', 'Notification center')}
-      >
-        <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-        <aside className="relative z-10 w-full sm:max-w-md bg-[var(--macos-surface)] border-l border-[var(--macos-hairline)] h-full max-h-dvh flex flex-col overflow-hidden shadow-[var(--macos-shadow-sheet)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-          <div className="shrink-0 macos-toolbar px-4 py-3.5 border-b border-[var(--macos-hairline)] flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Bell className="w-5 h-5 text-[#007AFF] dark:text-[#0A84FF] shrink-0" />
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
-                  {t('การแจ้งเตือน', 'Notifications')}
-                </h2>
-                <p className="text-[11px] text-[var(--macos-text-secondary)] truncate tabular-nums">
-                  {supabaseLive || wsConnected
-                    ? t('เชื่อมต่อฐานข้อมูลปกติ', 'Connected')
-                    : t('กำลังเชื่อมต่อใหม่...', 'Reconnecting...')}{' '}
-                  · {t(`ออนไลน์ ${onlineUsers.length} คน`, `${onlineUsers.length} Online`)}
-                </p>
-              </div>
+        className="fixed inset-0 bg-black/28 dark:bg-black/52 backdrop-blur-[2px] animate-backdrop-enter"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside className="relative z-10 w-full h-dvh sm:w-[380px] sm:max-w-[calc(100vw-24px)] sm:h-[calc(100dvh-24px)] sm:my-3 sm:mr-3 rounded-none sm:rounded-[20px] bg-[rgba(246,248,252,0.92)] dark:bg-[rgba(24,24,28,0.90)] backdrop-blur-2xl backdrop-saturate-[1.8] border-0 sm:border sm:border-[var(--macos-hairline)] flex flex-col overflow-hidden shadow-[var(--macos-inner-highlight),0_20px_50px_rgba(0,0,0,0.22)] dark:shadow-[var(--macos-inner-highlight),0_24px_60px_rgba(0,0,0,0.58)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:pt-0 sm:pb-0 animate-drawer-right">
+        <div className="shrink-0 px-4 py-3.5 border-b border-[var(--macos-hairline)] bg-white/50 dark:bg-white/[0.04] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-[10px] bg-[#007AFF]/[0.12] dark:bg-[#0A84FF]/[0.20] flex items-center justify-center shrink-0">
+              <Bell className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--macos-text)] truncate">
+                {t('การแจ้งเตือน', 'Notifications')}
+              </h2>
+              <p className="text-[11px] text-[var(--macos-text-secondary)] truncate tabular-nums">
+                {supabaseLive || wsConnected
+                  ? t('เชื่อมต่อฐานข้อมูลปกติ', 'Connected')
+                  : t('กำลังเชื่อมต่อใหม่...', 'Reconnecting...')}{' '}
+                · {t(`ออนไลน์ ${onlineUsers.length} คน`, `${onlineUsers.length} Online`)}
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t('ปิดหน้าต่างแจ้งเตือน', 'Close notifications')}
-              className="macos-modal-close"
-            >
-              <X className="w-5 h-5" />
-            </button>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('ปิดหน้าต่างแจ้งเตือน', 'Close notifications')}
+            className="macos-modal-close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
-          {/* Desktop / Mobile / iOS PWA Popup Permission Banner */}
-          {devicePopupState === 'default' && (
-            <div className="px-4 py-2.5 bg-[#007AFF]/[0.07] dark:bg-[#0A84FF]/[0.14] border-b border-[var(--macos-hairline-subtle)] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs text-[#1D1D1F] dark:text-[#F5F5F7] min-w-0">
-                <BellRing className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0" />
-                <span className="truncate">
-                  {t('เปิดป๊อบอัพแจ้งเตือนบนอุปกรณ์', 'Enable device popup alerts')}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleRequestPopupPermission}
-                className="shrink-0 min-h-[34px] px-3.5 py-1 rounded-full text-xs font-semibold macos-nav-active cursor-pointer"
-              >
-                {t('อนุญาต', 'Enable')}
-              </button>
-            </div>
-          )}
-
-          {devicePopupState === 'granted' && effectivePushStatus === 'subscribed' && (
-            <div className="px-4 py-2 bg-[#34C759]/[0.10] dark:bg-[#30D158]/[0.14] border-b border-[var(--macos-hairline-subtle)] flex items-center gap-2 text-[11px] font-medium text-[#1D7F3C] dark:text-[#30D158]">
-              <BellRing className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {t(
-                  'เปิดรับแจ้งเตือนนอกแอปแล้ว (แจ้งเตือนได้แม้ปิดแอปบนมือถือ/แท็บเล็ต)',
-                  'Background push alerts active even when the app is closed'
-                )}
+        {/* Desktop / Mobile / iOS PWA Popup Permission Banner */}
+        {devicePopupState === 'default' && (
+          <div className="shrink-0 px-4 py-2.5 bg-[#007AFF]/[0.08] dark:bg-[#0A84FF]/[0.14] border-b border-[var(--macos-hairline-subtle)] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-[var(--macos-text)] min-w-0">
+              <BellRing className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0" />
+              <span className="min-w-0 break-words">
+                {t('เปิดป๊อบอัพแจ้งเตือนบนอุปกรณ์', 'Enable device popup alerts')}
               </span>
             </div>
-          )}
-
-
-
-          {devicePopupState === 'ios-install-required' && (
-            <div className="px-4 py-2.5 bg-[#FF9500]/[0.10] dark:bg-[#FF9F0A]/[0.14] border-b border-[var(--macos-hairline-subtle)] text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
-              {t(
-                'iPhone / iPad: แตะปุ่ม แชร์ → เพิ่มไปยังหน้าจอโฮม แล้วเปิดจากไอคอนแอปบนหน้าจอเพื่อเปิดใช้ป๊อบอัพแจ้งเตือนบนอุปกรณ์ (iOS 16.4+)',
-                'iPhone / iPad: Tap Share → Add to Home Screen and open from the Home Screen icon to enable device popup alerts (iOS 16.4+).'
-              )}
-            </div>
-          )}
-
-          {devicePopupState === 'denied' && (
-            <div className="px-4 py-2.5 bg-[#F2F2F7] dark:bg-[#1E1E22] border-b border-[var(--macos-hairline-subtle)] text-xs text-[var(--macos-text-secondary)] leading-relaxed">
-              {t(
-                'เบราว์เซอร์ปิดกั้นป๊อบอัพแจ้งเตือนบนอุปกรณ์อยู่ — สามารถเปิดอนุญาตได้ที่การตั้งค่าเว็บไซต์ของเบราว์เซอร์ (ป๊อบอัพในหน้าแอปยังคงทำงานปกติ)',
-                'Device popup notifications are blocked in browser settings. You can re-enable them in site settings (in-app popups remain active).'
-              )}
-            </div>
-          )}
-
-          {devicePopupState === 'gas-iframe' && (
-            <div className="px-4 py-2.5 bg-[#F2F2F7] dark:bg-[#1E1E22] border-b border-[var(--macos-hairline-subtle)] text-xs text-[var(--macos-text-secondary)] leading-relaxed">
-              {t(
-                'หน้าต่าง Google Apps Script รองรับป๊อบอัพภายในหน้าแอป หากต้องการป๊อบอัพแจ้งเตือนระดับเครื่องและป้ายตัวเลขไอคอนแอป แนะนำให้เปิดใช้งานผ่านลิงก์เว็บ PWA (เช่น Vercel / GitHub Pages)',
-                'Device-level popup alerts and app badges require opening the standalone PWA URL (e.g., Vercel or GitHub Pages); in-app popups work normally here.'
-              )}
-            </div>
-          )}
-
-          {/* Active online users */}
-          {onlineUsers.length > 0 && (
-            <div className="px-4 py-2.5 bg-white/45 dark:bg-white/[0.03] backdrop-blur-md border-b border-[var(--macos-hairline-subtle)]">
-              <div className="text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1.5">
-                {t('ผู้ใช้งานที่เชื่อมต่อขณะนี้', 'Active Connected Users')}
-              </div>
-              <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[#1D1D1F] dark:text-[#F5F5F7]">
-                {onlineUsers.map((u) => (
-                  <span key={u.username} className="inline-flex items-center gap-1.5">
-                    <span
-                      className="w-2 h-2 rounded-full bg-[#34C759] dark:bg-[#30D158]"
-                      aria-hidden="true"
-                    />
-                    <span className="font-medium">{u.name}</span>
-                    <span className="text-[var(--macos-text-secondary)]">({u.role})</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Toolbar */}
-          <div className="shrink-0 px-4 py-2 border-b border-[var(--macos-hairline-subtle)] flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={onMarkAllRead}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:underline py-1 cursor-pointer"
+              onClick={handleRequestPopupPermission}
+              className="shrink-0 min-h-[36px] px-3.5 py-1 rounded-full text-xs font-semibold macos-nav-active cursor-pointer"
             >
-              <CheckCheck className="w-4 h-4" />
-              <span>{t('ทำเครื่องหมายอ่านแล้วทั้งหมด', 'Mark all as read')}</span>
+              {t('อนุญาต', 'Enable')}
             </button>
-            {canClear && notifications.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearAll}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#FF3B30] dark:text-[#FF453A] hover:underline py-1 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{t('ล้างรายการ', 'Clear all')}</span>
-              </button>
+          </div>
+        )}
+
+        {devicePopupState === 'granted' && effectivePushStatus === 'subscribed' && (
+          <div className="shrink-0 px-4 py-2 bg-[#34C759]/[0.10] dark:bg-[#30D158]/[0.14] border-b border-[var(--macos-hairline-subtle)] flex items-center gap-2 text-[11px] font-medium text-[#1D7F3C] dark:text-[#30D158]">
+            <BellRing className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {t(
+                'เปิดรับแจ้งเตือนนอกแอปแล้ว (แจ้งเตือนได้แม้ปิดแอปบนมือถือ/แท็บเล็ต)',
+                'Background push alerts active even when the app is closed'
+              )}
+            </span>
+          </div>
+        )}
+
+        {devicePopupState === 'ios-install-required' && (
+          <div className="shrink-0 px-4 py-2.5 bg-[#FF9500]/[0.10] dark:bg-[#FF9F0A]/[0.14] border-b border-[var(--macos-hairline-subtle)] text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+            {t(
+              'iPhone / iPad: แตะปุ่ม แชร์ → เพิ่มไปยังหน้าจอโฮม แล้วเปิดจากไอคอนแอปบนหน้าจอเพื่อเปิดใช้ป๊อบอัพแจ้งเตือนบนอุปกรณ์ (iOS 16.4+)',
+              'iPhone / iPad: Tap Share → Add to Home Screen and open from the Home Screen icon to enable device popup alerts (iOS 16.4+).'
             )}
           </div>
+        )}
 
-          {/* Feed */}
-          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch divide-y divide-[var(--macos-hairline-subtle)]">
-            {notifications.length === 0 ? (
-              <div className="py-16 text-center px-6">
-                <Bell className="w-9 h-9 text-[#C7C7CC] dark:text-[#636366] mx-auto mb-2" />
-                <p className="text-sm font-medium text-[var(--macos-text-secondary)]">
-                  {t('ยังไม่มีประวัติการแจ้งเตือน', 'No notifications yet')}
-                </p>
-              </div>
-            ) : (
-            notifications.map((n) => {
-              const isRead = n.readBy.some((r) => r.trim().toLowerCase() === uKey);
-              const actorDisplayName = resolveNotificationActorName(
-                n.actor,
-                users,
-                onlineUsers,
-                { username: currentUsername, name: currentUserName }
-              );
-              const displayMessage = formatNotificationMessageWithActorName(
-                n.message,
-                n.actor,
-                actorDisplayName
-              );
-              return (
-                <SwipeableNotificationRow
-                  key={n.id}
-                  id={n.id}
-                  title={n.title}
-                  message={displayMessage}
-                  actorDisplayName={actorDisplayName}
-                  timestampLabel={formatNotificationTimestamp(n.createdAt, lang, true)}
-                  isRead={isRead}
-                  readLabel={t('อ่านแล้ว', 'Read')}
-                  newLabel={t('ใหม่', 'New')}
-                  byLabel={t(`โดย ${actorDisplayName}`, `By ${actorDisplayName}`)}
-                  deleteLabel={t('ลบรายการ', 'Delete')}
-                  onMarkOneRead={onMarkOneRead}
-                  onDeleteOne={onDeleteOne}
-                />
-              );
-            })
+        {devicePopupState === 'denied' && (
+          <div className="shrink-0 px-4 py-2.5 bg-[#F2F2F7]/80 dark:bg-[#1E1E22]/80 border-b border-[var(--macos-hairline-subtle)] text-xs text-[var(--macos-text-secondary)] leading-relaxed">
+            {t(
+              'เบราว์เซอร์ปิดกั้นป๊อบอัพแจ้งเตือนบนอุปกรณ์อยู่ — สามารถเปิดอนุญาตได้ที่การตั้งค่าเว็บไซต์ของเบราว์เซอร์ (ป๊อบอัพในหน้าแอปยังคงทำงานปกติ)',
+              'Device popup notifications are blocked in browser settings. You can re-enable them in site settings (in-app popups remain active).'
+            )}
+          </div>
+        )}
+
+        {devicePopupState === 'gas-iframe' && (
+          <div className="shrink-0 px-4 py-2.5 bg-[#F2F2F7]/80 dark:bg-[#1E1E22]/80 border-b border-[var(--macos-hairline-subtle)] text-xs text-[var(--macos-text-secondary)] leading-relaxed">
+            {t(
+              'หน้าต่าง Google Apps Script รองรับป๊อบอัพภายในหน้าแอป หากต้องการป๊อบอัพแจ้งเตือนระดับเครื่องและป้ายตัวเลขไอคอนแอป แนะนำให้เปิดใช้งานผ่านลิงก์เว็บ PWA (เช่น Vercel / GitHub Pages)',
+              'Device-level popup alerts and app badges require opening the standalone PWA URL (e.g., Vercel or GitHub Pages); in-app popups work normally here.'
+            )}
+          </div>
+        )}
+
+        {/* Active online users */}
+        {onlineUsers.length > 0 && (
+          <div className="shrink-0 px-4 py-2.5 bg-white/40 dark:bg-white/[0.03] border-b border-[var(--macos-hairline-subtle)]">
+            <div className="text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1.5">
+              {t('ผู้ใช้งานที่เชื่อมต่อขณะนี้', 'Active Connected Users')}
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--macos-text)]">
+              {onlineUsers.map((u) => (
+                <span key={u.username} className="inline-flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="w-2 h-2 rounded-full bg-[#34C759] dark:bg-[#30D158] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="font-medium break-words">{u.name?.trim() || u.username}</span>
+                  <span className="text-[var(--macos-text-secondary)] shrink-0">({u.role})</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Toolbar */}
+        <div className="shrink-0 px-4 py-2 border-b border-[var(--macos-hairline-subtle)] bg-white/30 dark:bg-white/[0.02] flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onMarkAllRead}
+            className="min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] inline-flex items-center gap-1.5 text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:opacity-80 px-1 cursor-pointer"
+          >
+            <CheckCheck className="w-4 h-4 shrink-0" />
+            <span>{t('อ่านแล้วทั้งหมด', 'Mark all read')}</span>
+          </button>
+          {canClear && notifications.length > 0 && (
+            <button
+              type="button"
+              onClick={onClearAll}
+              className="min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] inline-flex items-center gap-1 text-xs font-medium text-[#FF3B30] dark:text-[#FF453A] hover:opacity-80 px-1 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('ล้างทั้งหมด', 'Clear all')}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Grouped Cards Feed */}
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch overscroll-contain p-3 space-y-4">
+          {groupedNotifications.length === 0 ? (
+            <div className="py-16 text-center px-6">
+              <Bell className="w-9 h-9 text-[#C7C7CC] dark:text-[#636366] mx-auto mb-2" />
+              <p className="text-sm font-medium text-[var(--macos-text-secondary)]">
+                {t('ยังไม่มีประวัติการแจ้งเตือน', 'No notifications yet')}
+              </p>
+            </div>
+          ) : (
+            groupedNotifications.map((group) => (
+              <section key={group.key} aria-label={groupLabels[group.key]} className="space-y-2">
+                <h3 className="px-1 text-[11px] font-semibold uppercase tracking-[0.02em] text-[var(--macos-text-secondary)]">
+                  {groupLabels[group.key]}
+                </h3>
+                <div className="space-y-2">
+                  {group.items.map((n) => {
+                    const isRead = n.readBy.some((r) => r.trim().toLowerCase() === uKey);
+                    const actorDisplayName = resolveNotificationActorName(
+                      n.actor,
+                      users,
+                      onlineUsers,
+                      { username: currentUsername, name: currentUserName }
+                    );
+                    const displayMessage = formatNotificationMessageWithActorName(
+                      n.message,
+                      n.actor,
+                      actorDisplayName
+                    );
+                    return (
+                      <SwipeableNotificationRow
+                        key={n.id}
+                        id={n.id}
+                        category={n.category}
+                        title={n.title}
+                        message={displayMessage}
+                        actorDisplayName={actorDisplayName}
+                        timestampLabel={formatNotificationTimestamp(n.createdAt, lang, true)}
+                        isRead={isRead}
+                        readLabel={t('อ่านแล้ว', 'Read')}
+                        newLabel={t('ใหม่', 'New')}
+                        byLabel={t(`โดย ${actorDisplayName}`, `By ${actorDisplayName}`)}
+                        deleteLabel={t('ลบรายการ', 'Delete')}
+                        onMarkOneRead={onMarkOneRead}
+                        onDeleteOne={onDeleteOne}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            ))
           )}
         </div>
       </aside>

@@ -13,6 +13,7 @@ import {
   Moon,
   Package,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sun,
   Truck,
@@ -34,9 +35,10 @@ import {
   shouldHandleEscapeKey,
   shouldHandleGlobalSearchShortcut,
 } from '../shared/keyboardNav';
-import type { PageId, SheetsSyncConfig, UserAccount } from '../shared/types';
+import type { PageId, Product, SheetsSyncConfig, UserAccount } from '../shared/types';
+import { CommandPaletteModal } from './CommandPaletteModal';
 import { LanguageToggle } from './LanguageToggle';
-import { MacMenuBar } from './MacMenuBar';
+import { ProductSpotlight } from './ProductSpotlight';
 import { PWAInstallButton } from './PWAInstallButton';
 import { PullToRefreshContainer } from './PullToRefreshContainer';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -71,6 +73,7 @@ interface AppShellProps {
     quotations: number;
     backorders?: number;
   };
+  products?: Product[];
   isDark: boolean;
   onNavigate: (page: PageId) => void;
   onToggleTheme: () => void;
@@ -95,6 +98,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   serviceAccountConfigured = false,
   serviceAccountMode,
   syncCounts,
+  products = [],
   isDark,
   onNavigate,
   onToggleTheme,
@@ -107,9 +111,17 @@ export const AppShell: React.FC<AppShellProps> = ({
   const { lang, t } = useLanguage();
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [syncInfoOpen, setSyncInfoOpen] = useState(false);
+  const [productSpotlightOpen, setProductSpotlightOpen] = useState(false);
   const [sidebarHovered, setSidebarHovered] = useState(false);
   const [sidebarFocused, setSidebarFocused] = useState(false);
   const sidebarRef = useRef<HTMLElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+  const navBtnRefs = useRef<Partial<Record<PageId, HTMLButtonElement | null>>>({});
+  const spotlightRef = useRef<HTMLDivElement | null>(null);
+  const spotlightTargetIdRef = useRef<PageId | null>(null);
+  const spotlightVisibleRef = useRef(false);
+  const spotlightSnapTimerRef = useRef<number | null>(null);
+  const spotlightResizeTimerRef = useRef<number | null>(null);
   const sidebarCloseTimerRef = useRef<number | null>(null);
   const syncDialogRef = useRef<HTMLDivElement | null>(null);
   const mobileMoreDialogRef = useRef<HTMLDivElement | null>(null);
@@ -146,8 +158,101 @@ export const AppShell: React.FC<AppShellProps> = ({
       if (sheetClosingTimerRef.current !== null) {
         window.clearTimeout(sheetClosingTimerRef.current);
       }
+      if (spotlightSnapTimerRef.current !== null) {
+        window.clearTimeout(spotlightSnapTimerRef.current);
+      }
+      if (spotlightResizeTimerRef.current !== null) {
+        window.clearTimeout(spotlightResizeTimerRef.current);
+      }
     };
   }, []);
+
+  const markSpotlightResizing = () => {
+    const ring = spotlightRef.current;
+    if (!ring) return;
+    ring.setAttribute('data-resizing', 'true');
+    if (spotlightResizeTimerRef.current !== null) {
+      window.clearTimeout(spotlightResizeTimerRef.current);
+    }
+    spotlightResizeTimerRef.current = window.setTimeout(() => {
+      ring.removeAttribute('data-resizing');
+      spotlightResizeTimerRef.current = null;
+    }, 120);
+  };
+
+  const syncSpotlightToTarget = (
+    id: PageId | null,
+    allowSnap = false,
+    isResizing = false
+  ) => {
+    const ring = spotlightRef.current;
+    if (!ring) return;
+    if (!id) {
+      spotlightVisibleRef.current = false;
+      ring.style.opacity = '0';
+      return;
+    }
+    const btn = navBtnRefs.current[id];
+    if (!btn) {
+      spotlightVisibleRef.current = false;
+      ring.style.opacity = '0';
+      return;
+    }
+    const shouldSnap = allowSnap && !spotlightVisibleRef.current;
+    if (shouldSnap) {
+      ring.setAttribute('data-snap', 'true');
+    } else {
+      ring.removeAttribute('data-snap');
+    }
+    if (isResizing) {
+      markSpotlightResizing();
+    }
+    ring.style.transform = `translate3d(${btn.offsetLeft}px, ${btn.offsetTop}px, 0)`;
+    ring.style.width = `${btn.offsetWidth}px`;
+    ring.style.height = `${btn.offsetHeight}px`;
+    if (shouldSnap) {
+      // Force layout before enabling opacity fade + subsequent slides
+      void ring.offsetWidth;
+      if (spotlightSnapTimerRef.current !== null) {
+        window.clearTimeout(spotlightSnapTimerRef.current);
+      }
+      spotlightSnapTimerRef.current = window.setTimeout(() => {
+        ring.removeAttribute('data-snap');
+        spotlightSnapTimerRef.current = null;
+      }, 30);
+    }
+    spotlightVisibleRef.current = true;
+    ring.style.opacity = '1';
+  };
+
+  // Keep Spotlight ring aligned while sidebar expands/collapses or nav resizes
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (spotlightTargetIdRef.current && spotlightVisibleRef.current) {
+        syncSpotlightToTarget(spotlightTargetIdRef.current, false, true);
+      }
+    });
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!spotlightTargetIdRef.current || !spotlightVisibleRef.current) return;
+    let rafId = 0;
+    const start = performance.now();
+    const tick = () => {
+      if (spotlightTargetIdRef.current && spotlightVisibleRef.current) {
+        syncSpotlightToTarget(spotlightTargetIdRef.current, false, true);
+      }
+      if (performance.now() - start < 360) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isSidebarExpanded]);
 
   useEffect(() => {
     if (!mobileMoreOpen) {
@@ -513,11 +618,18 @@ export const AppShell: React.FC<AppShellProps> = ({
   };
 
   return (
-    <div className="h-dvh w-screen overflow-hidden flex flex-col md:flex-row lg:pt-7 print:!pt-0 macos-canvas text-[var(--macos-text)] transition-colors print:block print:h-auto print:w-auto print:overflow-visible print:bg-white print:bg-none">
-      {/* macOS Top Menu Bar (Desktop >= 1024px) */}
-      <MacMenuBar
+    <div className="h-dvh w-screen overflow-hidden flex flex-col md:flex-row macos-canvas text-[var(--macos-text)] transition-colors print:block print:h-auto print:w-auto print:overflow-visible print:bg-white print:bg-none">
+      {/* Global Product Spotlight Search (Ctrl+Space or '/') */}
+      <ProductSpotlight
+        open={productSpotlightOpen}
+        onOpenChange={setProductSpotlightOpen}
+        products={products}
+        userRole={user.role}
+      />
+
+      {/* Quick Command Palette (preserves Ctrl+K / Cmd+K without MacMenuBar) */}
+      <CommandPaletteModal
         activePage={activePage}
-        activeTitle={activeTitle}
         navItems={visibleNavItems}
         isDark={isDark}
         syncing={syncing || sheetsSyncing}
@@ -527,6 +639,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         onManualSync={onManualSync}
         onOpenSyncInfo={() => setSyncInfoOpen(true)}
         onOpenSheetsModal={onOpenSheetsModal}
+        onOpenProductSpotlight={() => setProductSpotlightOpen(true)}
       />
 
       {/* macOS 27 Floating Liquid Glass Sidebar (Desktop auto-hide rail + expand-on-hover, Tablet slim rail) */}
@@ -542,7 +655,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         onFocusCapture={handleSidebarFocusCapture}
         onBlurCapture={handleSidebarBlurCapture}
         onKeyDown={handleSidebarKeyDown}
-        className={`hidden md:flex flex-col justify-between w-20 shrink-0 macos-sidebar macos-sidebar-rail text-[var(--macos-text)] md:border md:border-[var(--macos-hairline)] h-full md:h-auto md:my-2.5 md:ml-2.5 md:rounded-[22px] overflow-hidden lg:fixed lg:top-[38px] lg:bottom-2.5 lg:left-2.5 lg:m-0 lg:z-40 print:hidden ${
+        className={`hidden md:flex flex-col justify-between w-20 shrink-0 macos-sidebar macos-sidebar-rail text-[var(--macos-text)] md:border md:border-[var(--macos-hairline)] h-full md:h-auto md:my-2.5 md:ml-2.5 md:rounded-[22px] overflow-hidden lg:fixed lg:inset-y-2.5 lg:left-2.5 lg:m-0 lg:z-40 print:hidden ${
           isSidebarExpanded
             ? 'lg:w-[252px] macos-sidebar-expanded'
             : 'lg:w-[68px]'
@@ -584,19 +697,71 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* Navigation Links */}
         <nav
+          ref={navRef}
           aria-label={t('เมนูหลัก', 'Main navigation')}
-          className="flex-1 min-h-0 p-2.5 lg:px-2 lg:py-3 space-y-1 overflow-y-auto overflow-x-hidden scroll-touch"
+          onPointerLeave={(e) => {
+            if (e.pointerType === 'touch') return;
+            const activeEl = document.activeElement as HTMLElement | null;
+            if (activeEl && navRef.current?.contains(activeEl)) {
+              try {
+                if (activeEl.matches(':focus-visible')) {
+                  const focusedId = activeEl.getAttribute('data-nav-id') as PageId | null;
+                  if (focusedId) {
+                    spotlightTargetIdRef.current = focusedId;
+                    syncSpotlightToTarget(focusedId, false);
+                    return;
+                  }
+                }
+              } catch {
+                // ignore unsupported selector
+              }
+            }
+            spotlightTargetIdRef.current = null;
+            syncSpotlightToTarget(null, false);
+          }}
+          onBlurCapture={(e) => {
+            const next = e.relatedTarget as Node | null;
+            if (!e.currentTarget.contains(next)) {
+              spotlightTargetIdRef.current = null;
+              syncSpotlightToTarget(null, false);
+            }
+          }}
+          className="relative flex-1 min-h-0 p-2.5 lg:px-2 lg:py-3 space-y-1 overflow-y-auto overflow-x-hidden scroll-touch"
         >
+          <div
+            ref={spotlightRef}
+            data-spotlight-ring="true"
+            aria-hidden="true"
+            className="macos-sidebar-spotlight"
+          />
           {visibleNavItems.map((item) => {
             const isActive = item.id === activePage;
             return (
               <button
                 key={item.id}
+                ref={(el) => {
+                  navBtnRefs.current[item.id] = el;
+                }}
+                data-nav-id={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                title={item.label}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'touch') return;
+                  spotlightTargetIdRef.current = item.id;
+                  syncSpotlightToTarget(item.id, true);
+                }}
+                onFocus={(e) => {
+                  try {
+                    if (!e.currentTarget.matches(':focus-visible')) return;
+                  } catch {
+                    // allow focus fallback
+                  }
+                  spotlightTargetIdRef.current = item.id;
+                  syncSpotlightToTarget(item.id, true);
+                }}
+                aria-label={item.label}
                 aria-current={isActive ? 'page' : undefined}
-                className={`w-full min-h-[44px] lg:min-h-[40px] flex items-center justify-center lg:justify-between px-3 lg:px-0 py-2 rounded-[12px] text-[13.5px] font-medium transition-all duration-150 overflow-hidden cursor-pointer ${
+                className={`relative z-[1] w-full min-h-[44px] lg:min-h-[40px] flex items-center justify-center lg:justify-between px-3 lg:px-0 py-2 rounded-[12px] text-[13.5px] font-medium transition-all duration-150 overflow-hidden cursor-pointer ${
                   isActive
                     ? 'macos-nav-active font-semibold'
                     : 'text-[#1D1D1F]/85 dark:text-[#F5F5F7]/80 hover:bg-black/[0.045] dark:hover:bg-white/[0.075] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
@@ -654,12 +819,12 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div
             className={`hidden lg:block px-3 rounded-[12px] bg-black/[0.035] dark:bg-white/[0.06] border overflow-hidden transition-[opacity,max-height,padding,margin,border-color] duration-200 ${
               isSidebarExpanded
-                ? 'opacity-100 max-h-12 py-2 mb-1 border-[var(--macos-hairline-subtle)]'
+                ? 'opacity-100 max-h-20 py-2 mb-1 border-[var(--macos-hairline-subtle)]'
                 : 'opacity-0 max-h-0 py-0 mb-0 border-transparent pointer-events-none'
             }`}
           >
-            <div className="text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate whitespace-nowrap">
-              {user.name}
+            <div className="w-[210px] text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] leading-snug break-words">
+              {user.name?.trim() || user.username}
             </div>
           </div>
           <button
@@ -745,7 +910,18 @@ export const AppShell: React.FC<AppShellProps> = ({
             </h1>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            {/* Global Product Search Button (44px touch target for mobile/tablet/iPad, also clickable on desktop) */}
+            <button
+              type="button"
+              onClick={() => setProductSpotlightOpen(true)}
+              aria-label={t('ค้นหาสินค้า (Ctrl+Space หรือ /)', 'Search products (Ctrl+Space or /)')}
+              title={t('ค้นหาสินค้า (Ctrl+Space หรือ /)', 'Search products (Ctrl+Space or /)')}
+              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full macos-glass-btn text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer shrink-0"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
             {/* Desktop/Tablet Last Updated + Sync Info */}
             <div className="hidden sm:block relative">
               <button
