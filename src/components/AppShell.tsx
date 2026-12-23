@@ -13,7 +13,6 @@ import {
   Moon,
   Package,
   RefreshCw,
-  Search,
   ShieldCheck,
   Sun,
   Truck,
@@ -633,13 +632,10 @@ export const AppShell: React.FC<AppShellProps> = ({
         navItems={visibleNavItems}
         isDark={isDark}
         syncing={syncing || sheetsSyncing}
-        canManageSync={canManageSync}
         onNavigate={onNavigate}
         onToggleTheme={onToggleTheme}
         onManualSync={onManualSync}
         onOpenSyncInfo={() => setSyncInfoOpen(true)}
-        onOpenSheetsModal={onOpenSheetsModal}
-        onOpenProductSpotlight={() => setProductSpotlightOpen(true)}
       />
 
       {/* macOS 27 Floating Liquid Glass Sidebar (Desktop auto-hide rail + expand-on-hover, Tablet slim rail) */}
@@ -911,17 +907,6 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            {/* Global Product Search Button (44px touch target for mobile/tablet/iPad, also clickable on desktop) */}
-            <button
-              type="button"
-              onClick={() => setProductSpotlightOpen(true)}
-              aria-label={t('ค้นหาสินค้า (Ctrl+Space หรือ /)', 'Search products (Ctrl+Space or /)')}
-              title={t('ค้นหาสินค้า (Ctrl+Space หรือ /)', 'Search products (Ctrl+Space or /)')}
-              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full macos-glass-btn text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer shrink-0"
-            >
-              <Search className="w-4 h-4" />
-            </button>
-
             {/* Desktop/Tablet Last Updated + Sync Info */}
             <div className="hidden sm:block relative">
               <button

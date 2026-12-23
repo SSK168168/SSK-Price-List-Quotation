@@ -6,7 +6,6 @@ import {
   Moon,
   RefreshCw,
   Search,
-  Settings2,
   Sun,
   X,
 } from 'lucide-react';
@@ -33,13 +32,10 @@ interface CommandPaletteModalProps {
   navItems: CommandPaletteNavItem[];
   isDark: boolean;
   syncing: boolean;
-  canManageSync: boolean;
   onNavigate: (page: PageId) => void;
   onToggleTheme: () => void;
   onManualSync: () => void | Promise<unknown>;
   onOpenSyncInfo: () => void;
-  onOpenSheetsModal: () => void;
-  onOpenProductSpotlight: () => void;
 }
 
 interface PaletteAction {
@@ -57,13 +53,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   navItems,
   isDark,
   syncing,
-  canManageSync,
   onNavigate,
   onToggleTheme,
   onManualSync,
   onOpenSyncInfo,
-  onOpenSheetsModal,
-  onOpenProductSpotlight,
 }) => {
   const { lang, setLang, t } = useLanguage();
   const [open, setOpen] = useState(false);
@@ -72,6 +65,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const navByKeyboardRef = useRef(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -122,18 +117,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     const pageGroup = t('ไปที่หน้า', 'Go to Page');
     const actionGroup = t('คำสั่งด่วน', 'Quick Actions');
     const list: PaletteAction[] = [
-      {
-        id: 'action-product-spotlight',
-        label: t('ค้นหาสินค้า', 'Search Products'),
-        group: actionGroup,
-        keywords: 'product search spotlight สินค้า ค้นหา',
-        icon: <Search className="w-4 h-4" />,
-        hint: 'Ctrl+Space / /',
-        run: () => {
-          setOpen(false);
-          requestAnimationFrame(() => onOpenProductSpotlight());
-        },
-      },
       ...navItems.map((item) => ({
         id: `nav-${item.id}`,
         label: item.label,
@@ -216,30 +199,14 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         },
       },
     ];
-    if (canManageSync) {
-      list.push({
-        id: 'action-sheets',
-        label: t('ตั้งค่า Google Sheets', 'Google Sheets Settings'),
-        group: actionGroup,
-        keywords: 'google sheets settings ตั้งค่า',
-        icon: <Settings2 className="w-4 h-4" />,
-        run: () => {
-          setOpen(false);
-          onOpenSheetsModal();
-        },
-      });
-    }
     return list;
   }, [
     activePage,
-    canManageSync,
     isDark,
     lang,
     navItems,
     onManualSync,
     onNavigate,
-    onOpenProductSpotlight,
-    onOpenSheetsModal,
     onOpenSyncInfo,
     onToggleTheme,
     setLang,
@@ -260,6 +227,12 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   const safeActiveIdx =
     filteredActions.length === 0 ? 0 : Math.min(activeIdx, filteredActions.length - 1);
+
+  useEffect(() => {
+    if (!open || !navByKeyboardRef.current || filteredActions.length === 0) return;
+    itemRefs.current[safeActiveIdx]?.scrollIntoView({ block: 'nearest' });
+    navByKeyboardRef.current = false;
+  }, [open, safeActiveIdx, filteredActions.length]);
 
   if (!open) return null;
 
@@ -290,11 +263,13 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               if (isImeComposingEvent(e)) return;
               if (e.key === 'ArrowDown') {
                 e.preventDefault();
+                navByKeyboardRef.current = true;
                 setActiveIdx((prev) =>
                   filteredActions.length === 0 ? 0 : (prev + 1) % filteredActions.length
                 );
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
+                navByKeyboardRef.current = true;
                 setActiveIdx((prev) =>
                   filteredActions.length === 0
                     ? 0
@@ -332,8 +307,14 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               return (
                 <button
                   key={action.id}
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
                   type="button"
-                  onMouseEnter={() => setActiveIdx(idx)}
+                  onMouseEnter={() => {
+                    navByKeyboardRef.current = false;
+                    setActiveIdx(idx);
+                  }}
                   onClick={action.run}
                   className={`w-full min-h-[44px] px-3 py-2 rounded-[10px] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                     isActive
@@ -373,10 +354,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           )}
         </div>
 
-        <div className="macos-modal-footer flex items-center justify-between gap-2">
-          <span className="text-[11px] text-[var(--macos-text-secondary)]">
-            {t('↑↓ เลือก · Enter เปิด · Esc ปิด', '↑↓ Select · Enter Open · Esc Close')}
-          </span>
+        <div className="macos-modal-footer flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={() => setOpen(false)}

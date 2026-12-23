@@ -341,15 +341,7 @@ export const ProductSpotlight: React.FC<ProductSpotlightProps> = ({
               </div>
 
               {/* Footer */}
-              <div className="macos-modal-footer flex items-center justify-between gap-2">
-                <div className="hidden sm:flex items-center gap-2 text-[11px] text-[var(--macos-text-secondary)] min-w-0 truncate">
-                  <span>
-                    {t(
-                      '↑↓ เลือก · Enter ดูรายละเอียด · Esc ปิด · Ctrl+Space หรือ / เปิด/ปิด',
-                      '↑↓ Select · Enter Details · Esc Close · Ctrl+Space or / Toggle'
-                    )}
-                  </span>
-                </div>
+              <div className="macos-modal-footer flex items-center justify-between sm:justify-end gap-2">
                 <div className="sm:hidden text-[11px] text-[var(--macos-text-secondary)] tabular-nums">
                   {t(`แสดง ${results.length} รายการ`, `${results.length} results`)}
                 </div>
