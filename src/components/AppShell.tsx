@@ -1095,30 +1095,16 @@ export const AppShell: React.FC<AppShellProps> = ({
                   >
                     {t('ปิด', 'Close')}
                   </button>
-                  <div className="flex items-center gap-2">
-                    {canManageSync && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSyncInfoOpen(false);
-                          onOpenSheetsModal();
-                        }}
-                        className="macos-btn-secondary text-[var(--macos-accent)]"
-                      >
-                        {t('ตั้งค่าการซิงค์', 'Sync Settings')}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onManualSync();
-                      }}
-                      className="macos-btn-primary"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                      <span>{t('ซิงค์ตอนนี้', 'Sync Now')}</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onManualSync();
+                    }}
+                    className="macos-btn-primary"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                    <span>{t('ซิงค์ตอนนี้', 'Sync Now')}</span>
+                  </button>
                 </div>
               </div>
             </div>,
