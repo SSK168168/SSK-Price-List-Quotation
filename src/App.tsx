@@ -163,6 +163,7 @@ import { getInitialPromoPackQty } from './shared/promoHint'; // [PROMO_HINT]
 import {
   buildBackorderDraftFieldsFromSelection,
   buildQuotationDraftFieldsFromSelection,
+  mergeQuotationsPreservingOmittedInternalNote,
   type SelectedCopyItem,
 } from './shared/quotationHistoryHelpers';
 import {
@@ -790,7 +791,9 @@ export default function App({
         setCustomers(snap.customers);
       }
       if (!snap.quotationsUnchanged && Array.isArray(snap.quotations)) {
-        setQuotations(snap.quotations);
+        setQuotations((prev) =>
+          mergeQuotationsPreservingOmittedInternalNote(prev, snap.quotations!)
+        );
       }
       if (!snap.categoryRulesUnchanged && Array.isArray(snap.categoryRules)) {
         setCategoryRules(snap.categoryRules);
@@ -1204,7 +1207,9 @@ export default function App({
           if (msg.type === 'snapshot') {
             setProducts(msg.payload.products);
             setCustomers(msg.payload.customers);
-            setQuotations(msg.payload.quotations);
+            setQuotations((prev) =>
+              mergeQuotationsPreservingOmittedInternalNote(prev, msg.payload.quotations)
+            );
             setBackorders(
               canViewBackorderRecords(user.role)
                 ? mergeBackordersWithFallback(msg.payload.backorders, user.username)
@@ -1242,7 +1247,9 @@ export default function App({
             setCustomers(msg.payload);
             setLastSyncedAt(new Date().toISOString());
           } else if (msg.type === 'quotations:updated') {
-            setQuotations(msg.payload);
+            setQuotations((prev) =>
+              mergeQuotationsPreservingOmittedInternalNote(prev, msg.payload)
+            );
             setLastSyncedAt(new Date().toISOString());
             if (!isEditingQuotationRef.current) {
               const nextQ = getNextQuoteNumber(
@@ -2747,9 +2754,13 @@ export default function App({
             !wasEditing
           ),
         onSuccess: (res) => {
-          const serverQuotations = Array.isArray(res.quotations)
+          const rawQuotations = Array.isArray(res.quotations)
             ? res.quotations
             : upsertQuotationList(quotationsRef.current, res.quotation);
+          const serverQuotations = mergeQuotationsPreservingOmittedInternalNote(
+            [optimisticRecord, ...quotationsRef.current],
+            rawQuotations
+          );
           setQuotations(serverQuotations);
           if (Array.isArray(res.customers)) {
             setCustomers(res.customers);
@@ -2792,9 +2803,17 @@ export default function App({
         user.username,
         !isEditingQuotation
       );
-      const nextQuotations = Array.isArray(res.quotations)
+      const rawNextQuotations = Array.isArray(res.quotations)
         ? res.quotations
         : upsertQuotationList(quotationsRef.current, res.quotation);
+      const savedFallback: QuotationRecord = {
+        ...res.quotation,
+        internalNote: String(draft.internalNote || '').trim(),
+      };
+      const nextQuotations = mergeQuotationsPreservingOmittedInternalNote(
+        [savedFallback, ...quotationsRef.current],
+        rawNextQuotations
+      );
       setQuotations(nextQuotations);
       if (Array.isArray(res.customers)) {
         setCustomers(res.customers);
@@ -3051,7 +3070,9 @@ export default function App({
             execute: () => deleteQuotationRequest(record.quoteNumber, user.username),
             onSuccess: (res) => {
               if (Array.isArray(res.quotations)) {
-                setQuotations(res.quotations);
+                setQuotations((prev) =>
+                  mergeQuotationsPreservingOmittedInternalNote(prev, res.quotations!)
+                );
               }
               applyMutationMeta(res);
               void autoPushToSheets(['quotations']);
@@ -3079,10 +3100,15 @@ export default function App({
                 label: `restore-quotation:${record.quoteNumber}`,
                 execute: () => saveQuotationRequest({ ...record }, user.username, true),
                 onSuccess: (restored) => {
-                  const nextList = Array.isArray(restored.quotations)
+                  const rawList = Array.isArray(restored.quotations)
                     ? restored.quotations
                     : upsertQuotationList(quotationsRef.current, restored.quotation);
-                  setQuotations(nextList);
+                  setQuotations(
+                    mergeQuotationsPreservingOmittedInternalNote(
+                      [record, ...quotationsRef.current],
+                      rawList
+                    )
+                  );
                   applyMutationMeta(restored);
                   void autoPushToSheets(['quotations']);
                 },
@@ -3098,7 +3124,9 @@ export default function App({
         try {
           const res = await deleteQuotationRequest(record.quoteNumber, user.username);
           if (Array.isArray(res.quotations)) {
-            setQuotations(res.quotations);
+            setQuotations((prev) =>
+              mergeQuotationsPreservingOmittedInternalNote(prev, res.quotations!)
+            );
           } else {
             setQuotations((prev) => prev.filter((q) => q.quoteNumber !== record.quoteNumber));
           }
@@ -3144,10 +3172,15 @@ export default function App({
                 user.username,
                 true
               );
-              const nextList = Array.isArray(restored.quotations)
+              const rawList = Array.isArray(restored.quotations)
                 ? restored.quotations
                 : upsertQuotationList(quotationsRef.current, restored.quotation);
-              setQuotations(nextList);
+              setQuotations(
+                mergeQuotationsPreservingOmittedInternalNote(
+                  [record, ...quotationsRef.current],
+                  rawList
+                )
+              );
               applyMutationMeta(restored);
               void autoPushToSheets(['quotations']);
               void refreshAfterMutationIfNoWs();

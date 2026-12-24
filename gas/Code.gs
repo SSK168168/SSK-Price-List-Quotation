@@ -33,7 +33,8 @@ var QUOTATION_HEADERS = [
   'หมายเหตุเอกสาร',
   'ผู้ดูแล',
   'เบอร์โทรผู้ดูแล',
-  'สาขา'
+  'สาขา',
+  'หมายเหตุภายใน'
 ];
 
 var CUSTOMER_HEADERS = [
@@ -1306,7 +1307,8 @@ function ensureMissingHeaderColumns_(sheet, orderKeys, aliases, defaultHeaders, 
   var toAppend = [];
   for (var i = 0; i < keysToEnsure.length; i++) {
     var k = keysToEnsure[i];
-    if (resolved.indices[k] === -1) {
+    var colIdx = resolved.indices[k];
+    if (colIdx === -1 || colIdx >= headerRow.length) {
       var defIdx = orderKeys.indexOf(k);
       if (defIdx >= 0 && defaultHeaders[defIdx]) {
         toAppend.push(defaultHeaders[defIdx]);
@@ -1666,13 +1668,14 @@ var QUOTATION_ALIASES_ = {
   note: ['หมายเหตุเอกสาร', 'หมายเหตุใบเสนอราคา', 'หมายเหตุ', 'note', 'remarks'],
   salesContact: ['ผู้ดูแล', 'ผู้ติดต่อ', 'ชื่อผู้ติดต่อ', 'พนักงานขาย', 'ผู้เสนอราคา', 'salescontact', 'contactperson', 'salesperson'],
   salesPhone: ['เบอร์โทรผู้ดูแล', 'เบอร์ผู้ดูแล', 'เบอร์โทรผู้ติดต่อ', 'เบอร์ผู้ติดต่อ', 'salesphone', 'sales_phone', 'caretakerphone'],
-  customerBranch: ['สาขา', 'ชื่อสาขา', 'สาขาลูกค้า', 'branch', 'customerbranch', 'branchname']
+  customerBranch: ['สาขา', 'ชื่อสาขา', 'สาขาลูกค้า', 'branch', 'customerbranch', 'branchname'],
+  internalNote: ['หมายเหตุภายใน', 'โน้ตภายใน', 'บันทึกภายใน', 'internalnote', 'internal_note', 'internalremarks', 'privatenote']
 };
 
 var QUOTATION_ORDER_ = [
   'quoteNumber', 'date', 'customerId', 'customerName', 'customerAddress',
   'customerContact', 'customerShipping', 'grandTotal', 'items',
-  'customerTaxId', 'includeVat', 'validDays', 'paymentTerm', 'note', 'salesContact', 'salesPhone', 'customerBranch'
+  'customerTaxId', 'includeVat', 'validDays', 'paymentTerm', 'note', 'salesContact', 'salesPhone', 'customerBranch', 'internalNote'
 ];
 
 var USER_ALIASES_ = {
@@ -1964,7 +1967,7 @@ function computeQuotationsHash_(quotations) {
       q.quoteNumber + '|' + q.date + '|' + q.customerId + '|' + q.customerName + '|' + (q.customerBranch || '') + '|' +
       q.customerAddress + '|' + q.customerTaxId + '|' + q.customerContact + '|' +
       q.customerShipping + '|' + q.grandTotal + '|' + (q.includeVat ? '1' : '0') + '|' +
-      q.validDays + '|' + q.paymentTerm + '|' + (q.note || '') + '|' + (q.salesContact || '') + '|' + (q.salesPhone || '') + '|' + JSON.stringify(q.items || [])
+      q.validDays + '|' + q.paymentTerm + '|' + (q.note || '') + '|' + (q.internalNote || '') + '|' + (q.salesContact || '') + '|' + (q.salesPhone || '') + '|' + JSON.stringify(q.items || [])
     );
   }
   return quotations.length + ':' + fnv1aHash_(parts.join('\n'));
@@ -2438,6 +2441,16 @@ function readQuotationsWithMeta_(ss, tabName) {
       note: indices.note >= 0 && r[indices.note] !== undefined ? String(r[indices.note]).trim() : '',
       updatedAt: nowIso
     };
+    var headerRow = rows[0] || [];
+    var hasInternalNoteCol = resolved.isHeader
+      ? (indices.internalNote >= 0 &&
+          indices.internalNote < headerRow.length &&
+          String(headerRow[indices.internalNote] || '').trim() !== '')
+      : (indices.internalNote >= 0 && r.length > indices.internalNote);
+    var rawInternalNote = hasInternalNoteCol && r[indices.internalNote] !== undefined ? String(r[indices.internalNote]).trim() : '';
+    if (hasInternalNoteCol) {
+      quoteRec.internalNote = rawInternalNote;
+    }
     if (rawSalesContact) {
       quoteRec.salesContact = rawSalesContact;
     }
@@ -4570,7 +4583,8 @@ function quotationToDefaultRow_(q) {
     q.note || '',
     q.salesContact || '',
     q.salesPhone || '',
-    q.customerBranch || ''
+    q.customerBranch || '',
+    q.internalNote || ''
   ];
 }
 
@@ -4597,7 +4611,8 @@ function buildAlignedQuotationRow_(sheet, q, existingRowCells) {
       note: q.note || '',
       salesContact: q.salesContact || '',
       salesPhone: q.salesPhone || '',
-      customerBranch: q.customerBranch || ''
+      customerBranch: q.customerBranch || '',
+      internalNote: q.internalNote || ''
     },
     quotationToDefaultRow_(q),
     existingRowCells
@@ -4688,6 +4703,7 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
       validDays: normalizeValidDays_(body.validDays || '30'),
       paymentTerm: normalizePaymentTerm_(rawBodyPaymentTerm !== '' ? rawBodyPaymentTerm : '30'),
       note: String(body.note || '').trim(),
+      internalNote: String(body.internalNote || '').trim(),
       includeVat: Boolean(body.includeVat),
       grandTotal: Math.round(parseNumericAmount_(body.grandTotal, 0) * 100) / 100,
       items: items,
@@ -4702,7 +4718,7 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
     }
 
     var sheet = ensureSheetWithHeaders_(ss, mapping.quotations, QUOTATION_HEADERS);
-    ensureMissingHeaderColumns_(sheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['paymentTerm', 'salesContact', 'salesPhone', 'customerBranch']);
+    ensureMissingHeaderColumns_(sheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['paymentTerm', 'salesContact', 'salesPhone', 'customerBranch', 'internalNote']);
     if (existingIdx !== -1) {
       var existingRowNum = Number(quotations[existingIdx]._rowNum);
       if (!isNaN(existingRowNum) && existingRowNum >= 2 && existingRowNum <= sheet.getLastRow()) {

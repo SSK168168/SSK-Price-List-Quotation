@@ -696,6 +696,12 @@ export function rowsToQuotations(
     const rawSalesContact = get('salesContact');
     const rawSalesPhone = get('salesPhone');
     const rawCustomerBranch = get('customerBranch');
+    const headerRow = rows[0] || [];
+    const hasInternalNoteCol = isHeader
+      ? indices.internalNote >= 0 &&
+        indices.internalNote < headerRow.length &&
+        String(headerRow[indices.internalNote] ?? '').trim() !== ''
+      : indices.internalNote >= 0 && r.length > indices.internalNote;
     const rawInternalNote = get('internalNote');
     out.push({
       quoteNumber,
@@ -713,7 +719,7 @@ export function rowsToQuotations(
       validDays: normalizeValidDaysValue(get('validDays') || '30'),
       paymentTerm: normalizePaymentTermValue(rawPaymentTerm !== '' ? rawPaymentTerm : '30'),
       note: get('note'),
-      ...(rawInternalNote ? { internalNote: rawInternalNote } : {}),
+      ...(hasInternalNoteCol ? { internalNote: rawInternalNote } : {}),
       ...(rawSalesContact ? { salesContact: rawSalesContact } : {}),
       ...(rawSalesPhone ? { salesPhone: rawSalesPhone } : {}),
       updatedAt: nowIso,

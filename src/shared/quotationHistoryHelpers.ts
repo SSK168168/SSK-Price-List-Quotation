@@ -146,3 +146,33 @@ export function buildBackorderDraftFieldsFromSelection(
     items: copiedItems,
   };
 }
+
+/**
+ * Merges incoming quotation records while preserving existing local `internalNote`
+ * ONLY when an incoming record omits the `internalNote` property altogether
+ * (e.g., coming from an older deployed Apps Script or a Sheet missing the column).
+ * When an incoming record explicitly includes `internalNote: ''`, clearing propagates cleanly.
+ */
+export function mergeQuotationsPreservingOmittedInternalNote(
+  existing: readonly QuotationRecord[],
+  incoming: readonly QuotationRecord[]
+): QuotationRecord[] {
+  if (existing.length === 0 || incoming.length === 0) return [...incoming];
+  const existingByNumber = new Map<string, string>();
+  for (const q of existing) {
+    const key = String(q.quoteNumber || '').trim();
+    if (key && typeof q.internalNote === 'string' && q.internalNote !== '') {
+      existingByNumber.set(key, q.internalNote);
+    }
+  }
+  if (existingByNumber.size === 0) return [...incoming];
+  return incoming.map((q) => {
+    if (Object.prototype.hasOwnProperty.call(q, 'internalNote')) {
+      return q;
+    }
+    const key = String(q.quoteNumber || '').trim();
+    const preserved = existingByNumber.get(key);
+    return preserved !== undefined ? { ...q, internalNote: preserved } : q;
+  });
+}
+

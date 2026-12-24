@@ -165,6 +165,18 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
   assert.equal(qParsed[0].includeVat, true);
   assert.equal(qParsed[0].note, 'ทดสอบหมายเหตุ');
   assert.equal(qParsed[0].internalNote, 'ลดพิเศษลูกค้าประจำ · นัดส่งวันศุกร์');
+
+  // Column present with blank cell -> explicit empty string so clears propagate
+  const blankNoteRows = quotationsToRows([{ ...quote, internalNote: '' }]).map((r) => r.map(String));
+  const blankNoteParsed = rowsToQuotations(blankNoteRows);
+  assert.equal(Object.prototype.hasOwnProperty.call(blankNoteParsed[0], 'internalNote'), true);
+  assert.equal(blankNoteParsed[0].internalNote, '');
+
+  // Legacy sheet missing 'หมายเหตุภายใน' header -> omit property so local notes are preserved
+  const legacyHeaders = qRows[0].slice(0, -1);
+  const legacyData = qRows[1].slice(0, -1);
+  const legacyParsed = rowsToQuotations([legacyHeaders, legacyData]);
+  assert.equal(Object.prototype.hasOwnProperty.call(legacyParsed[0], 'internalNote'), false);
 });
 
 test('usersToRows and rowsToUsers round-trip with เบอร์โทร column and stay backward-compatible', () => {

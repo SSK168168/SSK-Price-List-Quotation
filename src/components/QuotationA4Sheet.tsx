@@ -535,7 +535,18 @@ export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = ({
             }}
           >
             <div>
-              <strong>{isEn ? 'Remarks:' : 'หมายเหตุ :'}</strong> {note || '-'}
+              <strong>{isEn ? 'Remarks:' : 'หมายเหตุ :'}</strong>{' '}
+              <span
+                data-a4-note-text="true"
+                style={{
+                  color: note?.trim() ? '#dc2626' : '#0f172a',
+                  fontWeight: note?.trim() ? 700 : 400,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {note || '-'}
+              </span>
             </div>
             <div style={{ paddingTop: '6px', borderTop: '1px solid #e2e8f0', marginTop: '6px' }}>
               <strong>{isEn ? 'Amount in Words:' : 'ตัวอักษร :'}</strong> ({amountWords})

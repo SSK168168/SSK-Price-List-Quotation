@@ -19,6 +19,7 @@ import {
   getTodayIsoDate,
   toIsoDateInputValue,
 } from '../src/shared/backorderUtils.ts';
+import { mergeQuotationsPreservingOmittedInternalNote } from '../src/shared/quotationHistoryHelpers.ts';
 import {
   buildBackorderDeleteAuditEntry,
   buildCustomerPaymentTermAuditEntry,
@@ -676,7 +677,10 @@ export class DataStore {
       customersUpdated = true;
     }
     if (Array.isArray(params.quotations)) {
-      this.state.quotations = params.quotations;
+      this.state.quotations = mergeQuotationsPreservingOmittedInternalNote(
+        this.state.quotations,
+        params.quotations
+      );
       quotationsUpdated = true;
     }
     if (Array.isArray(params.backorders)) {
@@ -1719,7 +1723,10 @@ export class DataStore {
       customersUpdated = true;
     }
     if (params.quotations) {
-      this.state.quotations = params.quotations;
+      this.state.quotations = mergeQuotationsPreservingOmittedInternalNote(
+        this.state.quotations,
+        params.quotations
+      );
       quotationsUpdated = true;
     }
     if (params.backorders) {

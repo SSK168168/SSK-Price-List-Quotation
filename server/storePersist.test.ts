@@ -267,3 +267,57 @@ test('DataStore deleteUser refuses deleting the last active Super Admin', async 
   }
 });
 
+test('DataStore applyRemoteMirrorSnapshot preserves local internalNote when remote omits the key and clears when remote sends empty string', async () => {
+  const { dir, dbPath } = makeTempDbPath();
+  try {
+    const testStore = new DataStore(dbPath);
+    const saved = testStore.saveQuotation(
+      {
+        quoteNumber: 'QT6912999',
+        customerName: 'ร้านทดสอบโน้ตภายใน',
+        note: 'หมายเหตุ A4',
+        internalNote: 'ลดพิเศษห้ามลบ',
+        grandTotal: 100,
+        items: [
+          {
+            id: 'i1',
+            productId: 'p1',
+            code: 'P-1',
+            name: 'ค้อน',
+            pkg: '-',
+            unit: 'อัน',
+            basePrice: 100,
+            customPrice: 100,
+            qty: 1,
+            customDiscount: 'net',
+            itemDiscVal: 0,
+            statusMode: 'normal',
+            includeCash: false,
+            cashPercent: '0%',
+            note: '-',
+          },
+        ],
+      },
+      'admin',
+      { expectNew: true }
+    );
+    assert.equal(saved.success, true);
+
+    // Simulate legacy GAS mirror response that lacks the `internalNote` key altogether
+    const baseQuote = testStore.getSnapshot().quotations[0];
+    const withoutKey = { ...baseQuote };
+    delete withoutKey.internalNote;
+    testStore.applyRemoteMirrorSnapshot({ quotations: [withoutKey] });
+    assert.equal(testStore.getSnapshot().quotations[0].internalNote, 'ลดพิเศษห้ามลบ');
+
+    // Simulate updated GAS mirror response where user explicitly cleared `internalNote` to ''
+    testStore.applyRemoteMirrorSnapshot({ quotations: [{ ...withoutKey, internalNote: '' }] });
+    assert.equal(testStore.getSnapshot().quotations[0].internalNote, '');
+
+    testStore.flushPersistSync();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+

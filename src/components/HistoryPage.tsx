@@ -247,7 +247,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               ref={desktopScrollRef}
               className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
             >
-              <table className="w-full min-w-[820px] text-center border-collapse text-xs sm:text-sm">
+              <table className="w-full min-w-[980px] text-center border-collapse text-xs sm:text-sm">
                 <thead className="macos-table-sticky-head">
                   <tr className="text-xs font-semibold text-center">
                     <th className="p-3.5 text-center whitespace-nowrap">{t('เลขที่ใบเสนอราคา', 'Quotation No.')}</th>
@@ -256,6 +256,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     <th className="p-3.5 text-center whitespace-nowrap">{t('ผู้ดูแล', 'Caretaker')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('ยอดสุทธิ (บาท)', 'Grand Total (THB)')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('ภาษี', 'VAT')}</th>
+                    <th className="p-3.5 text-center min-w-[160px] max-w-[240px]">{t('หมายเหตุ', 'Note')}</th>
                     <th className="p-3.5 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
@@ -319,15 +320,6 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                             {t('สาขา:', 'Branch:')} {q.customerBranch.trim()}
                           </div>
                         )}
-                        {q.internalNote?.trim() && (
-                          <div
-                            title={q.internalNote.trim()}
-                            className="mt-1 inline-flex items-center gap-1 max-w-[260px] rounded-md bg-[#FF9500]/12 dark:bg-[#FF9F0A]/18 border border-[#FF9500]/25 px-2 py-0.5 text-[10.5px] font-medium text-[#9A4E00] dark:text-[#FFD60A]"
-                          >
-                            <Lock className="w-3 h-3 shrink-0" />
-                            <span className="truncate">{q.internalNote.trim()}</span>
-                          </div>
-                        )}
                       </td>
                       <td className="p-3.5 text-[#6E6E73] dark:text-[#D1D1D6] whitespace-nowrap">
                         <div>{q.salesContact?.trim() || '-'}</div>
@@ -350,6 +342,24 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         >
                           {q.includeVat ? 'VAT 7%' : t('ไม่คิด VAT', 'No VAT')}
                         </span>
+                      </td>
+                      <td
+                        className="p-3.5 max-w-[240px] text-left align-middle"
+                        data-testid={`history-note-cell-${q.quoteNumber}`}
+                      >
+                        {q.internalNote?.trim() ? (
+                          <div
+                            title={q.internalNote.trim()}
+                            className="inline-flex items-start gap-1.5 max-w-full rounded-md bg-[#FF9500]/12 dark:bg-[#FF9F0A]/18 border border-[#FF9500]/25 px-2 py-1 text-[11px] font-medium leading-snug text-[#9A4E00] dark:text-[#FFD60A]"
+                          >
+                            <Lock className="w-3 h-3 shrink-0 mt-0.5" />
+                            <span className="break-words whitespace-pre-wrap line-clamp-2">
+                              {q.internalNote.trim()}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="text-center text-xs text-[var(--macos-text-secondary)]">-</div>
+                        )}
                       </td>
                       <td className="p-3.5 whitespace-nowrap">
                         <div className="inline-flex items-center justify-center gap-1.5">

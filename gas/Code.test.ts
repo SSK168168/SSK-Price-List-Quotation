@@ -1780,6 +1780,138 @@ test('GAS AuditLogs sheet tab persists over 10,000 entries without PropertiesSer
   assert.equal(bulkRes.auditLogs[10050].id, 'audit-legacy-1');
 });
 
+test('GAS Code.gs persists, updates, clears, hashes internalNote and omits it for legacy sheets without the column', () => {
+  const { gas, sheets, cacheMap } = createMockGasEnvironment({
+    'Price list': [
+      ['รหัสสินค้า', 'ชื่อสินค้า', 'ราคา'],
+      ['P-1', 'ค้อน', '100'],
+    ],
+    QuotationHistory: [
+      [
+        'เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่',
+        'เบอร์โทร', 'การขนส่ง', 'รวมเป็นเงินสุทธิ', 'ข้อมูลสินค้า(JSON)',
+        'เลขผู้เสียภาษี', 'คิดVAT', 'ยืนราคา(วัน)', 'เงื่อนไขชำระ', 'หมายเหตุเอกสาร',
+        'ผู้ดูแล', 'เบอร์โทรผู้ดูแล', 'สาขา',
+      ],
+      [
+        'QT6912001', '1 ธ.ค. 2569', 'C-1', 'ร้านเดิม', 'กทม.',
+        '081-111-1111', 'SSK', '100', '[]',
+        '', 'FALSE', '30', '30', 'หมายเหตุลูกค้า',
+        '', '', '',
+      ],
+    ],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า']],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+    ],
+  });
+
+  // 1) Legacy sheet WITHOUT 'หมายเหตุภายใน' column must omit internalNote property
+  const legacySync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync?fresh=1',
+    username: 'admin',
+    clientId: 'c1',
+  });
+  const legacyQuote = (legacySync.quotations as Array<Record<string, unknown>>).find(
+    (q) => q.quoteNumber === 'QT6912001'
+  );
+  assert.ok(legacyQuote);
+  assert.equal(Object.prototype.hasOwnProperty.call(legacyQuote, 'internalNote'), false);
+
+  // 2) Saving a quotation with internalNote auto-adds 'หมายเหตุภายใน' header and persists the note
+  const saveRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    username: 'admin',
+    clientId: 'c1',
+    body: {
+      expectNew: true,
+      quoteNumber: 'QT6912002',
+      customerName: 'ร้านทดสอบโน้ต',
+      grandTotal: 100,
+      note: 'แสดงบน A4',
+      internalNote: 'ลดพิเศษลูกค้าประจำ · นัดส่งศุกร์',
+      items: [{ id: '1', code: 'P-1', name: 'ค้อน', qty: 1, customPrice: 100 }],
+    },
+  });
+  assert.equal(saveRes.success, true);
+  assert.equal(
+    (saveRes.quotation as { internalNote?: string }).internalNote,
+    'ลดพิเศษลูกค้าประจำ · นัดส่งศุกร์'
+  );
+  assert.ok(sheets.get('QuotationHistory')!.rows[0].includes('หมายเหตุภายใน'));
+  const hashWithNote = (saveRes.hashes as { quotations?: string }).quotations;
+  assert.ok(hashWithNote);
+
+  // 3) After cache clear (fresh sheet read), internalNote comes back intact
+  cacheMap.clear();
+  const afterSaveSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync?fresh=1',
+    username: 'admin',
+    clientId: 'c2',
+  });
+  const fetchedQuote = (afterSaveSync.quotations as Array<Record<string, unknown>>).find(
+    (q) => q.quoteNumber === 'QT6912002'
+  );
+  assert.ok(fetchedQuote);
+  assert.equal(fetchedQuote.internalNote, 'ลดพิเศษลูกค้าประจำ · นัดส่งศุกร์');
+
+  // 4) Updating ONLY internalNote changes the sync hash and persists after cache clear
+  const updateRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    username: 'admin',
+    clientId: 'c1',
+    body: {
+      expectNew: false,
+      quoteNumber: 'QT6912002',
+      customerName: 'ร้านทดสอบโน้ต',
+      grandTotal: 100,
+      note: 'แสดงบน A4',
+      internalNote: 'อัปเดตโน้ตใหม่',
+      items: [{ id: '1', code: 'P-1', name: 'ค้อน', qty: 1, customPrice: 100 }],
+    },
+  });
+  assert.equal(updateRes.success, true);
+  const hashUpdated = (updateRes.hashes as { quotations?: string }).quotations;
+  assert.notEqual(hashUpdated, hashWithNote);
+
+  // 5) Clearing internalNote to '' persists explicit empty string property so clients clear it
+  const clearRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    username: 'admin',
+    clientId: 'c1',
+    body: {
+      expectNew: false,
+      quoteNumber: 'QT6912002',
+      customerName: 'ร้านทดสอบโน้ต',
+      grandTotal: 100,
+      note: 'แสดงบน A4',
+      internalNote: '',
+      items: [{ id: '1', code: 'P-1', name: 'ค้อน', qty: 1, customPrice: 100 }],
+    },
+  });
+  assert.equal(clearRes.success, true);
+  cacheMap.clear();
+  const afterClearSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync?fresh=1',
+    username: 'admin',
+    clientId: 'c2',
+  });
+  const clearedQuote = (afterClearSync.quotations as Array<Record<string, unknown>>).find(
+    (q) => q.quoteNumber === 'QT6912002'
+  );
+  assert.ok(clearedQuote);
+  assert.equal(Object.prototype.hasOwnProperty.call(clearedQuote, 'internalNote'), true);
+  assert.equal(clearedQuote.internalNote, '');
+});
+
+
 
 
 
