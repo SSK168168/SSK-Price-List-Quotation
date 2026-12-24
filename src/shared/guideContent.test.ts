@@ -90,3 +90,19 @@ test('clampGuidePageIndex clamps out-of-range page numbers safely', () => {
   assert.equal(clampGuidePageIndex(99, 10), 9);
   assert.equal(clampGuidePageIndex(1, 0), 0);
 });
+
+test('rebuilt manual includes promo-rules chapter and searches inside reference and permission tables', () => {
+  const saleChapters = getVisibleGuideChapters('Sale');
+  assert.equal(saleChapters.some((c) => c.id === 'promo-rules'), true);
+
+  const packMatch = filterGuideChaptersByQuery(saleChapters, 'ขายยกกล่อง 50 อัน', 'th');
+  assert.ok(packMatch.some((c) => c.id === 'promo-rules'));
+
+  const shortcutMatch = filterGuideChaptersByQuery(saleChapters, 'Ctrl + K', 'en');
+  assert.ok(shortcutMatch.some((c) => c.id === 'mobile-tips'));
+
+  const internalNoteMatch = filterGuideChaptersByQuery(saleChapters, 'หมายเหตุภายใน', 'th');
+  assert.ok(internalNoteMatch.some((c) => c.id === 'quotation'));
+  assert.ok(internalNoteMatch.some((c) => c.id === 'overview'));
+});
+

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Info,
   Lightbulb,
+  Lock,
   Search,
   ShieldCheck,
   X,
@@ -36,6 +37,7 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
   const [samplePaymentTerm, setSamplePaymentTerm] = useState('30');
   const [sampleIncludeFree, setSampleIncludeFree] = useState(true);
   const [sampleIncludeVat, setSampleIncludeVat] = useState(true);
+  const [sampleShowInternalNote, setSampleShowInternalNote] = useState(true);
 
   const visibleChapters = useMemo(
     () => getVisibleGuideChapters(userRole),
@@ -294,14 +296,27 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                 className="flex-1 min-h-0 overflow-y-auto scroll-touch p-4 sm:p-6 space-y-5"
               >
                 {/* Chapter Header */}
-                <div className="pb-4 border-b border-[var(--macos-hairline)] space-y-1">
-                  <div className="text-xs font-bold text-[#007AFF] dark:text-[#0A84FF] tabular-nums">
-                    {t(
-                      `หน้าที่ ${activeIndex + 1} จาก ${filteredChapters.length}`,
-                      `Page ${activeIndex + 1} of ${filteredChapters.length}`
-                    )}
+                <div className="pb-4 border-b border-[var(--macos-hairline)] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-[#007AFF] dark:text-[#0A84FF] tabular-nums">
+                      {t(
+                        `บทที่ ${activeIndex + 1} จาก ${filteredChapters.length}`,
+                        `Chapter ${activeIndex + 1} of ${filteredChapters.length}`
+                      )}
+                    </div>
+                    <span className="text-[11px] font-medium text-[var(--macos-text-secondary)] tabular-nums">
+                      {Math.round(((activeIndex + 1) / Math.max(1, filteredChapters.length)) * 100)}%
+                    </span>
                   </div>
-                  <h3 className="text-lg sm:text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  <div className="h-1 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#007AFF] dark:bg-[#0A84FF] transition-all duration-300"
+                      style={{
+                        width: `${Math.round(((activeIndex + 1) / Math.max(1, filteredChapters.length)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <h3 className="text-lg sm:text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] pt-0.5">
                     {pickText(activeChapter.title, lang)}
                   </h3>
                   <p className="text-xs sm:text-sm text-[var(--macos-text-secondary)] leading-relaxed">
@@ -378,6 +393,69 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                       </div>
                     </div>
                   )}
+
+                {/* Reference Tables (Promo cheat-sheet, Keyboard shortcuts) */}
+                {activeChapter.referenceTables &&
+                  activeChapter.referenceTables.map((table, tIdx) => (
+                    <div key={tIdx} className="space-y-2">
+                      <h4 className="text-sm font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                        {pickText(table.title, lang)}
+                      </h4>
+                      {/* Mobile stacked cards */}
+                      <div className="md:hidden macos-inset-group divide-y divide-[var(--macos-hairline-subtle)]">
+                        {table.rows.map((row, rIdx) => (
+                          <div key={rIdx} className="p-3.5 space-y-1.5 text-xs">
+                            <div className="font-mono font-semibold text-[#0055B3] dark:text-sky-300 leading-snug">
+                              {pickText(row.syntax, lang)}
+                            </div>
+                            <p className="text-[#1D1D1F]/85 dark:text-[#D1D1D6] leading-relaxed">
+                              {pickText(row.meaning, lang)}
+                            </p>
+                            <div className="text-[11px] text-[var(--macos-text-secondary)]">
+                              <span className="font-semibold">{pickText(table.columns[2], lang)}:</span>{' '}
+                              {pickText(row.example, lang)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {/* Desktop / Tablet table */}
+                      <div className="hidden md:block overflow-x-auto scroll-touch macos-inset-group">
+                        <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                          <thead className="macos-table-sticky-head">
+                            <tr>
+                              <th className="py-2.5 px-3 font-bold whitespace-nowrap">
+                                {pickText(table.columns[0], lang)}
+                              </th>
+                              <th className="py-2.5 px-3 font-bold">
+                                {pickText(table.columns[1], lang)}
+                              </th>
+                              <th className="py-2.5 px-3 font-bold whitespace-nowrap">
+                                {pickText(table.columns[2], lang)}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
+                            {table.rows.map((row, rIdx) => (
+                              <tr
+                                key={rIdx}
+                                className="hover:bg-[#007AFF]/[0.04] dark:hover:bg-[#0A84FF]/[0.08]"
+                              >
+                                <td className="py-2.5 px-3 font-mono text-[11px] sm:text-xs font-semibold text-[#0055B3] dark:text-sky-300 align-top">
+                                  {pickText(row.syntax, lang)}
+                                </td>
+                                <td className="py-2.5 px-3 text-[#1D1D1F]/85 dark:text-[#D1D1D6] align-top">
+                                  {pickText(row.meaning, lang)}
+                                </td>
+                                <td className="py-2.5 px-3 text-[var(--macos-text-secondary)] align-top whitespace-nowrap">
+                                  {pickText(row.example, lang)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ))}
 
                 {/* Step-by-step Cards */}
                 {activeChapter.kind === 'steps' && (
@@ -482,7 +560,34 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                         />
                         <span>VAT 7%</span>
                       </label>
+
+                      <label className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full border border-amber-500/30 bg-amber-500/[0.08] dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={sampleShowInternalNote}
+                          onChange={(e) => setSampleShowInternalNote(e.target.checked)}
+                          className="rounded text-amber-600"
+                        />
+                        <span>{t('หมายเหตุภายใน', 'Internal Note')}</span>
+                      </label>
                     </div>
+
+                    {sampleShowInternalNote && (
+                      <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 dark:border-amber-400/25 bg-amber-500/[0.09] dark:bg-amber-950/35 px-3.5 py-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+                        <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                        <div className="min-w-0">
+                          <div className="font-bold">
+                            {t('หมายเหตุภายใน (ไม่แสดงใน A4)', 'Internal Note (Not shown on A4)')}
+                          </div>
+                          <p className="text-xs mt-0.5 opacity-90">
+                            {t(
+                              'นัดส่งวันจันทร์บ่าย ลูกค้ารายนี้ขอราคาพิเศษจากยอดสั่งรวมทั้งเดือน — ข้อความนี้จะไม่ถูกพิมพ์ลงใบ A4 ด้านล่าง',
+                              'Delivery scheduled Monday afternoon; special rate approved for monthly volume — excluded from the A4 sheet below.'
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                    )}
 
                     <div className="bg-[#E5E5EA]/75 dark:bg-[#161618]/80 rounded-2xl p-3 sm:p-5 border border-[var(--macos-hairline)]">
                       <ResponsiveA4Preview>
@@ -519,31 +624,36 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
               </div>
 
               {/* Multi-Page Pagination Bar */}
-              <div className="shrink-0 px-4 py-3 border-t border-[var(--macos-hairline)] macos-toolbar flex items-center justify-between gap-2">
+              <div className="shrink-0 px-3 sm:px-4 py-3 border-t border-[var(--macos-hairline)] macos-toolbar flex items-center justify-between gap-2">
                 <button
                   type="button"
                   disabled={activeIndex <= 0}
                   onClick={() => goToChapterIndex(activeIndex - 1)}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full macos-glass-btn text-xs sm:text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] max-w-[44%] px-3 sm:px-3.5 py-1.5 rounded-full macos-glass-btn text-xs sm:text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all"
                 >
                   <ChevronLeft className="w-4 h-4 shrink-0" />
-                  <span>{t('หน้าก่อนหน้า', 'Previous')}</span>
+                  <span className="truncate">
+                    {activeIndex > 0
+                      ? pickText(filteredChapters[activeIndex - 1].shortTitle, lang)
+                      : t('หน้าก่อนหน้า', 'Previous')}
+                  </span>
                 </button>
 
-                <span className="text-xs font-bold text-[var(--macos-text-secondary)] tabular-nums">
-                  {t(
-                    `หน้า ${activeIndex + 1} / ${filteredChapters.length}`,
-                    `Page ${activeIndex + 1} / ${filteredChapters.length}`
-                  )}
+                <span className="text-xs font-bold text-[var(--macos-text-secondary)] tabular-nums shrink-0">
+                  {activeIndex + 1} / {filteredChapters.length}
                 </span>
 
                 <button
                   type="button"
                   disabled={activeIndex >= filteredChapters.length - 1}
                   onClick={() => goToChapterIndex(activeIndex + 1)}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-full macos-nav-active text-xs sm:text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] max-w-[44%] px-3 sm:px-4 py-1.5 rounded-full macos-nav-active text-xs sm:text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all"
                 >
-                  <span>{t('หน้าถัดไป', 'Next')}</span>
+                  <span className="truncate">
+                    {activeIndex < filteredChapters.length - 1
+                      ? pickText(filteredChapters[activeIndex + 1].shortTitle, lang)
+                      : t('หน้าถัดไป', 'Next')}
+                  </span>
                   <ChevronRight className="w-4 h-4 shrink-0" />
                 </button>
               </div>

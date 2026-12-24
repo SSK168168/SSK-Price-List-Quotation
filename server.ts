@@ -2093,6 +2093,13 @@ async function startServer() {
       },
       appType: 'spa',
     });
+    if (hmrDisabled) {
+      app.get('/@vite-plugin-pwa/pwa-entry-point-loaded', (_req, res) => {
+        res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.send('export default function registerDevSW() {}\n');
+      });
+    }
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
