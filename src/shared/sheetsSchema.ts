@@ -61,6 +61,7 @@ export const QUOTATION_SHEET_HEADERS = [
   'ผู้ดูแล',
   'เบอร์โทรผู้ดูแล',
   'สาขา',
+  'หมายเหตุภายใน',
 ] as const;
 
 export const CUSTOMER_SHEET_HEADERS = [
@@ -436,7 +437,8 @@ type QuotationColumnKey =
   | 'note'
   | 'salesContact'
   | 'salesPhone'
-  | 'customerBranch';
+  | 'customerBranch'
+  | 'internalNote';
 
 const QUOTATION_HEADER_ALIASES: Record<QuotationColumnKey, readonly string[]> = {
   quoteNumber: [
@@ -558,6 +560,15 @@ const QUOTATION_HEADER_ALIASES: Record<QuotationColumnKey, readonly string[]> = 
     'branchoffice',
     'headoffice',
   ],
+  internalNote: [
+    'หมายเหตุภายใน',
+    'โน้ตภายใน',
+    'บันทึกภายใน',
+    'internalnote',
+    'internal_note',
+    'internalremarks',
+    'privatenote',
+  ],
 };
 
 const QUOTATION_COLUMN_ORDER: readonly QuotationColumnKey[] = [
@@ -578,6 +589,7 @@ const QUOTATION_COLUMN_ORDER: readonly QuotationColumnKey[] = [
   'salesContact',
   'salesPhone',
   'customerBranch',
+  'internalNote',
 ];
 
 function normalizeQuotationItemsFromSheet(rawItems: unknown, rowIndex: number): QuotationItem[] {
@@ -684,6 +696,7 @@ export function rowsToQuotations(
     const rawSalesContact = get('salesContact');
     const rawSalesPhone = get('salesPhone');
     const rawCustomerBranch = get('customerBranch');
+    const rawInternalNote = get('internalNote');
     out.push({
       quoteNumber,
       date: get('date'),
@@ -700,6 +713,7 @@ export function rowsToQuotations(
       validDays: normalizeValidDaysValue(get('validDays') || '30'),
       paymentTerm: normalizePaymentTermValue(rawPaymentTerm !== '' ? rawPaymentTerm : '30'),
       note: get('note'),
+      ...(rawInternalNote ? { internalNote: rawInternalNote } : {}),
       ...(rawSalesContact ? { salesContact: rawSalesContact } : {}),
       ...(rawSalesPhone ? { salesPhone: rawSalesPhone } : {}),
       updatedAt: nowIso,
@@ -729,6 +743,7 @@ export function quotationsToRows(quotations: QuotationRecord[]): (string | numbe
       q.salesContact || '',
       q.salesPhone || '',
       q.customerBranch || '',
+      q.internalNote || '',
     ]),
   ];
 }

@@ -84,6 +84,7 @@ export interface QuotationRecord {
   validDays: string;
   paymentTerm: string;
   note: string;
+  internalNote?: string;
   includeVat: boolean;
   grandTotal: number;
   items: QuotationItem[];
@@ -91,6 +92,26 @@ export interface QuotationRecord {
   salesPhone?: string;
   updatedBy?: string;
   updatedAt: string;
+}
+
+export interface QuotationDraft {
+  quoteNumber: string;
+  date: string;
+  customerId: string;
+  customerName: string;
+  customerBranch?: string;
+  customerAddress: string;
+  customerTaxId: string;
+  customerContact: string;
+  customerShipping: string;
+  validDays: string;
+  paymentTerm: string;
+  salesContact?: string;
+  salesPhone?: string;
+  note: string;
+  internalNote?: string;
+  includeVat: boolean;
+  items: QuotationItem[];
 }
 
 export interface BackorderItem extends QuotationItem {

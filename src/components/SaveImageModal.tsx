@@ -1,22 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { toJpeg, toPng } from 'html-to-image';
 import {
   AlertTriangle,
   Download,
   ExternalLink,
   FolderOpen,
   Save,
-  Share2,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { createServerExportDownloadUrl } from '../services/api';
+import {
+  renderElementToImageAsset,
+  triggerExportBlobDownload,
+} from '../services/imageExportClient';
 import {
   buildExportFilename,
-  dataUrlToBlob,
   detectSavePickerCapabilities,
-  getExportMimeType,
   saveImageWithPrompt,
   type ImageExportFormat,
   type SaveExportMode,
@@ -36,87 +35,6 @@ interface SaveImageModalProps {
     variant?: 'info' | 'success' | 'warning' | 'error'
   ) => void;
 }
-
-const EXPORT_STYLE_PROPERTIES = [
-  'display',
-  'box-sizing',
-  'position',
-  'top',
-  'right',
-  'bottom',
-  'left',
-  'z-index',
-  'overflow',
-  'overflow-x',
-  'overflow-y',
-  'visibility',
-  'opacity',
-  'width',
-  'min-width',
-  'max-width',
-  'height',
-  'min-height',
-  'max-height',
-  'margin-top',
-  'margin-right',
-  'margin-bottom',
-  'margin-left',
-  'padding-top',
-  'padding-right',
-  'padding-bottom',
-  'padding-left',
-  'flex-direction',
-  'flex-wrap',
-  'flex-grow',
-  'flex-shrink',
-  'flex-basis',
-  'justify-content',
-  'align-items',
-  'align-self',
-  'gap',
-  'row-gap',
-  'column-gap',
-  'grid-template-columns',
-  'grid-template-rows',
-  'table-layout',
-  'border-collapse',
-  'border-spacing',
-  'vertical-align',
-  'border-top-width',
-  'border-right-width',
-  'border-bottom-width',
-  'border-left-width',
-  'border-top-style',
-  'border-right-style',
-  'border-bottom-style',
-  'border-left-style',
-  'border-top-color',
-  'border-right-color',
-  'border-bottom-color',
-  'border-left-color',
-  'border-top-left-radius',
-  'border-top-right-radius',
-  'border-bottom-right-radius',
-  'border-bottom-left-radius',
-  'background-color',
-  'color',
-  'font-family',
-  'font-size',
-  'font-weight',
-  'font-style',
-  'font-variant-numeric',
-  'line-height',
-  'letter-spacing',
-  'text-align',
-  'text-decoration-line',
-  'white-space',
-  'word-break',
-  'overflow-wrap',
-  'object-fit',
-  'transform',
-  'fill',
-  'stroke',
-];
 
 export const SaveImageModal: React.FC<SaveImageModalProps> = ({
   open,
@@ -152,11 +70,6 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
     if (host.includes('googleusercontent.com')) return false;
     return /^https?:$/.test(window.location.protocol);
   }, [capabilities.isInIframe]);
-
-  const supportsFileShare = useMemo(() => {
-    if (typeof navigator === 'undefined') return false;
-    return typeof navigator.share === 'function' && typeof File !== 'undefined';
-  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -213,28 +126,14 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
         );
       }
 
-      const baseOptions = {
-        quality: 0.94,
-        pixelRatio: 2,
-        backgroundColor: '#ffffff',
-        cacheBust: false,
-        skipFonts: true,
-        includeStyleProperties: EXPORT_STYLE_PROPERTIES,
-      };
-      const renderFn = targetFormat === 'png' ? toPng : toJpeg;
-
       const task = (async () => {
-        const dataUrl = await renderFn(target, baseOptions);
-
-        const blob = dataUrlToBlob(dataUrl);
-        if (!blob || blob.size === 0) {
-          throw new Error(
-            t('ไฟล์รูปภาพว่างเปล่า', 'Generated image is empty')
-          );
-        }
-
-        cachedRenderRef.current = { format: targetFormat, dataUrl, blob };
-        return { dataUrl, blob };
+        const asset = await renderElementToImageAsset(target, targetFormat);
+        cachedRenderRef.current = {
+          format: targetFormat,
+          dataUrl: asset.dataUrl,
+          blob: asset.blob,
+        };
+        return asset;
       })();
 
       inFlightRenderRef.current = { format: targetFormat, promise: task };
@@ -266,104 +165,15 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
 
   if (!open) return null;
 
-  const clickDownloadAnchor = (href: string, downloadName: string) => {
-    const link = document.createElement('a');
-    link.download = downloadName;
-    link.href = href;
-    link.rel = 'noopener';
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    // Defer removal so WebKit/Safari & mobile Chromium finish reading the anchor target
-    window.setTimeout(() => {
-      link.remove();
-    }, 300);
-  };
-
   const triggerBrowserDownload = async (
     blob: Blob,
     downloadName: string,
     dataUrlHint?: string
   ) => {
-    let dataUrl = dataUrlHint || '';
-    if (!dataUrl && cachedRenderRef.current?.blob === blob) {
-      dataUrl = cachedRenderRef.current.dataUrl;
-    }
-
-    // 1. Prefer real HTTP attachment download from Express backend when active.
-    //    This avoids Chrome / Android DownloadManager / iOS Safari / iframe blob: failures.
-    if (dataUrl) {
-      const serverUrl = await createServerExportDownloadUrl(dataUrl, downloadName);
-      if (serverUrl) {
-        clickDownloadAnchor(serverUrl, downloadName);
-        return;
-      }
-    }
-
-    // 2. Fallback to Blob URL with generous 60s retention (never 1s, which breaks
-    //    "Ask where to save" prompts and slow mobile downloads -> "Failed to download file").
-    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-      const blobUrl = URL.createObjectURL(blob);
-      clickDownloadAnchor(blobUrl, downloadName);
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
-      return;
-    }
-
-    // 3. Last-resort direct data URL download for restricted WebViews
-    if (dataUrl) {
-      clickDownloadAnchor(dataUrl, downloadName);
-      return;
-    }
-
-    throw new Error(
-      t('เบราว์เซอร์ไม่รองรับการดาวน์โหลดอัตโนมัติ', 'Automatic download unsupported')
-    );
-  };
-
-  const handleNativeShare = async () => {
-    if (!exportElementRef.current || !supportsFileShare) return;
-    const finalFileName = buildExportFilename(
-      filename,
-      format,
-      defaultFilename || 'QT'
-    );
-    setExporting(true);
-    setBlockedReason(null);
-    try {
-      const { dataUrl, blob } = await renderElementAssets(format);
-      const file = new File([blob], finalFileName, {
-        type: getExportMimeType(format),
-      });
-      if (typeof navigator.canShare === 'function' && !navigator.canShare({ files: [file] })) {
-        setPreviewFallbackUrl(dataUrl);
-        await triggerBrowserDownload(blob, finalFileName, dataUrl);
-        return;
-      }
-      await navigator.share({
-        files: [file],
-        title: finalFileName,
-      });
-      onClose();
-    } catch (err) {
-      const errName = err && typeof err === 'object' ? (err as { name?: string }).name : '';
-      if (errName === 'AbortError') return;
-      try {
-        const { dataUrl, blob } = await renderElementAssets(format);
-        setPreviewFallbackUrl(dataUrl);
-        await triggerBrowserDownload(blob, finalFileName, dataUrl);
-      } catch (dlErr) {
-        onAlert(
-          t('ข้อผิดพลาด', 'Error'),
-          t(
-            `ไม่สามารถแชร์หรือบันทึกรูปภาพได้: ${dlErr instanceof Error ? dlErr.message : String(dlErr)}`,
-            `Unable to share or save image: ${dlErr instanceof Error ? dlErr.message : String(dlErr)}`
-          ),
-          'error'
-        );
-      }
-    } finally {
-      setExporting(false);
-    }
+    const dataUrl =
+      dataUrlHint ||
+      (cachedRenderRef.current?.blob === blob ? cachedRenderRef.current.dataUrl : '');
+    await triggerExportBlobDownload(blob, downloadName, dataUrl);
   };
 
   const handleSave = async (mode: SaveExportMode) => {
@@ -665,22 +475,11 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
               {t('ยกเลิก', 'Cancel')}
             </button>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 order-1 sm:order-2">
-              {supportsFileShare && (
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={() => void handleNativeShare()}
-                  className="macos-btn-secondary order-3 sm:order-1"
-                >
-                  <Share2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t('แชร์ / บันทึกรูป', 'Share / Photos')}</span>
-                </button>
-              )}
               <button
                 type="button"
                 disabled={exporting}
                 onClick={() => void handleSave('download')}
-                className="macos-btn-secondary order-2 sm:order-2"
+                className="macos-btn-secondary order-2 sm:order-1"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('ดาวน์โหลดเลย', 'Download')}</span>

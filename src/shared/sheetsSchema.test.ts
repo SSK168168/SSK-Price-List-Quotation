@@ -144,6 +144,7 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
     salesContact: 'ผู้ใช้งานทั่วไป',
     salesPhone: '089-111-2222',
     note: 'ทดสอบหมายเหตุ',
+    internalNote: 'ลดพิเศษลูกค้าประจำ · นัดส่งวันศุกร์',
     includeVat: true,
     grandTotal: 535,
     items: [],
@@ -153,6 +154,7 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
   assert.ok(qRows[0].includes('ผู้ดูแล'));
   assert.ok(qRows[0].includes('เบอร์โทรผู้ดูแล'));
   assert.ok(qRows[0].includes('สาขา'));
+  assert.ok(qRows[0].includes('หมายเหตุภายใน'));
   const qParsed = rowsToQuotations(qRows);
   assert.equal(qParsed[0].validDays, '90');
   assert.equal(qParsed[0].paymentTerm, 'เงินสด');
@@ -162,6 +164,7 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
   assert.equal(qParsed[0].customerTaxId, '0103534038184');
   assert.equal(qParsed[0].includeVat, true);
   assert.equal(qParsed[0].note, 'ทดสอบหมายเหตุ');
+  assert.equal(qParsed[0].internalNote, 'ลดพิเศษลูกค้าประจำ · นัดส่งวันศุกร์');
 });
 
 test('usersToRows and rowsToUsers round-trip with เบอร์โทร column and stay backward-compatible', () => {

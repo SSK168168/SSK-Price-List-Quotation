@@ -111,6 +111,7 @@ export function buildQuotationDraftFieldsFromSelection(
     salesContact: String(meta.salesContact || '').trim(),
     salesPhone: String(meta.salesPhone || '').trim(),
     note: record.note || '',
+    internalNote: record.internalNote || '',
     includeVat: Boolean(record.includeVat),
     items: copiedItems,
   };

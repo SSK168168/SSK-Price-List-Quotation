@@ -165,6 +165,12 @@ import {
   buildQuotationDraftFieldsFromSelection,
   type SelectedCopyItem,
 } from './shared/quotationHistoryHelpers';
+import {
+  clearQuotationDraftFromStorage,
+  hasMeaningfulQuotationDraft,
+  loadQuotationDraftFromStorage,
+  saveQuotationDraftToStorage,
+} from './shared/quotationDraftHelpers';
 import { upsertQuotationList } from './shared/pwaHelpers';
 import {
   insertItemAtIndex,
@@ -231,6 +237,7 @@ function createBlankDraft(
     salesContact,
     salesPhone,
     note: '',
+    internalNote: '',
     includeVat: false,
     items: [],
   };
@@ -385,14 +392,34 @@ export default function App({
   const [sheetsSyncing, setSheetsSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
-  const [isEditingQuotation, setIsEditingQuotation] = useState(false);
+  const initialRestoredDraft = useMemo(
+    () =>
+      typeof window !== 'undefined' && user?.username
+        ? loadQuotationDraftFromStorage(window.localStorage, user.username)
+        : null,
+    // Read once on mount for logged-in user; handleLoginSuccess handles fresh sign-ins.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  const [isEditingQuotation, setIsEditingQuotation] = useState(
+    () => Boolean(initialRestoredDraft?.isEditingQuotation)
+  );
   const [draft, setDraft] = useState<QuotationDraft>(() =>
-    createBlankDraft(
-      '',
-      lang,
-      resolveSalesContactForUser(user),
-      resolveSalesPhoneForUser(user)
-    )
+    initialRestoredDraft
+      ? initialRestoredDraft.draft
+      : createBlankDraft(
+          '',
+          lang,
+          resolveSalesContactForUser(user),
+          resolveSalesPhoneForUser(user)
+        )
+  );
+  const [draftRestoredAt, setDraftRestoredAt] = useState<string | null>(
+    () => initialRestoredDraft?.savedAt ?? null
+  );
+  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<string | null>(
+    () => initialRestoredDraft?.savedAt ?? null
   );
   const [isEditingBackorder, setIsEditingBackorder] = useState(false);
   const [backorderDraft, setBackorderDraft] = useState<BackorderDraft>(() =>
@@ -411,6 +438,10 @@ export default function App({
   const reconnectTimerRef = useRef<number | null>(null);
   const isEditingQuotationRef = useRef(isEditingQuotation);
   isEditingQuotationRef.current = isEditingQuotation;
+  const draftRef = useRef<QuotationDraft>(draft);
+  draftRef.current = draft;
+  const draftNeedsFlushRef = useRef(false);
+  const skipNextAutoSaveEffectRef = useRef(Boolean(initialRestoredDraft));
   const isEditingBackorderRef = useRef(isEditingBackorder);
   isEditingBackorderRef.current = isEditingBackorder;
   const activePageRef = useRef<PageId>(activePage);
@@ -469,6 +500,55 @@ export default function App({
   useEffect(() => {
     return () => {
       Object.values(undoTimersRef.current).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
+
+  // Auto-save active quotation draft per user (debounced + immediate flush on unload)
+  useEffect(() => {
+    if (!userUsername || typeof window === 'undefined') return;
+    if (skipNextAutoSaveEffectRef.current) {
+      skipNextAutoSaveEffectRef.current = false;
+      return;
+    }
+    const meaningful = hasMeaningfulQuotationDraft(draft, isEditingQuotation);
+    if (!meaningful) {
+      draftNeedsFlushRef.current = false;
+      clearQuotationDraftFromStorage(window.localStorage, userUsername);
+      setLastAutoSavedAt(null);
+      return;
+    }
+    draftNeedsFlushRef.current = true;
+    const timer = window.setTimeout(() => {
+      const saved = saveQuotationDraftToStorage(
+        window.localStorage,
+        userUsername,
+        draftRef.current,
+        isEditingQuotationRef.current
+      );
+      draftNeedsFlushRef.current = false;
+      setLastAutoSavedAt(saved?.savedAt ?? null);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [draft, isEditingQuotation, userUsername]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const flushPendingDraft = () => {
+      const activeUser = userRef.current;
+      if (!activeUser?.username || !draftNeedsFlushRef.current) return;
+      saveQuotationDraftToStorage(
+        window.localStorage,
+        activeUser.username,
+        draftRef.current,
+        isEditingQuotationRef.current
+      );
+      draftNeedsFlushRef.current = false;
+    };
+    window.addEventListener('beforeunload', flushPendingDraft);
+    window.addEventListener('pagehide', flushPendingDraft);
+    return () => {
+      window.removeEventListener('beforeunload', flushPendingDraft);
+      window.removeEventListener('pagehide', flushPendingDraft);
     };
   }, []);
 
@@ -687,6 +767,9 @@ export default function App({
       setUser(null);
       onSessionCleared?.();
       setBackorders([]);
+      draftNeedsFlushRef.current = false;
+      setDraftRestoredAt(null);
+      setLastAutoSavedAt(null);
       setIsEditingQuotation(false);
       setDraft(createBlankDraft('', lang, ''));
       setIsEditingBackorder(false);
@@ -820,7 +903,7 @@ export default function App({
         const nextNum = snap.nextQuoteNumber;
         setDraft((prev) => {
           const collides = latestQuotations.some((q) => q.quoteNumber === prev.quoteNumber);
-          if ((prev.items.length === 0 && !prev.customerName) || collides) {
+          if (!hasMeaningfulQuotationDraft(prev) || collides) {
             return prev.quoteNumber === nextNum ? prev : { ...prev, quoteNumber: nextNum };
           }
           return prev;
@@ -927,7 +1010,7 @@ export default function App({
           : (await fetchNextQuoteNumber(currentUser.username)).quoteNumber;
         setDraft((prev) => {
           const collides = latestQuotations.some((q) => q.quoteNumber === prev.quoteNumber);
-          if ((prev.items.length === 0 && !prev.customerName) || collides) {
+          if (!hasMeaningfulQuotationDraft(prev) || collides) {
             return { ...prev, quoteNumber: computedNextNum };
           }
           return prev;
@@ -1054,7 +1137,7 @@ export default function App({
               const nextQ = getNextQuoteNumber(latestQuotes.map((q) => q.quoteNumber));
               setDraft((prev) => {
                 const collides = latestQuotes.some((q) => q.quoteNumber === prev.quoteNumber);
-                return (prev.items.length === 0 && !prev.customerName) || collides
+                return !hasMeaningfulQuotationDraft(prev) || collides
                   ? { ...prev, quoteNumber: nextQ }
                   : prev;
               });
@@ -1147,7 +1230,7 @@ export default function App({
                 const collides = msg.payload.quotations.some(
                   (q) => q.quoteNumber === prev.quoteNumber
                 );
-                return (prev.items.length === 0 && !prev.customerName) || collides
+                return !hasMeaningfulQuotationDraft(prev) || collides
                   ? { ...prev, quoteNumber: nextQ }
                   : prev;
               });
@@ -1169,7 +1252,7 @@ export default function App({
                 const collides = msg.payload.some(
                   (q) => q.quoteNumber === prev.quoteNumber
                 );
-                return (prev.items.length === 0 && !prev.customerName) || collides
+                return !hasMeaningfulQuotationDraft(prev) || collides
                   ? { ...prev, quoteNumber: nextQ }
                   : prev;
               });
@@ -1936,7 +2019,20 @@ export default function App({
 
   const handleLoginSuccess = (loggedInUser: UserAccount) => {
     setUser(loggedInUser);
-    if (!isEditingQuotation) {
+    const restored =
+      typeof window !== 'undefined'
+        ? loadQuotationDraftFromStorage(window.localStorage, loggedInUser.username)
+        : null;
+    if (restored) {
+      skipNextAutoSaveEffectRef.current = true;
+      draftNeedsFlushRef.current = false;
+      setIsEditingQuotation(restored.isEditingQuotation);
+      setDraft(restored.draft);
+      setDraftRestoredAt(restored.savedAt);
+      setLastAutoSavedAt(restored.savedAt);
+    } else if (!isEditingQuotation) {
+      setDraftRestoredAt(null);
+      setLastAutoSavedAt(null);
       setDraft((prev) => ({
         ...prev,
         salesContact: resolveSalesContactForUser(loggedInUser),
@@ -1982,6 +2078,9 @@ export default function App({
       setUser(null);
       onSessionCleared?.();
       setBackorders([]);
+      draftNeedsFlushRef.current = false;
+      setDraftRestoredAt(null);
+      setLastAutoSavedAt(null);
       setIsEditingQuotation(false);
       setDraft(createBlankDraft('', lang, ''));
       setIsEditingBackorder(false);
@@ -2534,6 +2633,7 @@ export default function App({
           ? existingQuote.salesPhone || draft.salesPhone
           : draft.salesPhone || resolveSalesPhoneForUser(user),
         note: String(draft.note || '').trim(),
+        internalNote: String(draft.internalNote || '').trim(),
         includeVat: Boolean(draft.includeVat),
         grandTotal: Math.round(totals.grandTotal * 100) / 100,
         items: draft.items.map((item) => ({ ...item })),
@@ -2589,6 +2689,13 @@ export default function App({
         title: wasEditing ? 'แก้ไขใบเสนอราคา' : 'สร้างใบเสนอราคาใหม่',
         message: [optimisticRecord.quoteNumber, optimisticRecord.customerName].filter(Boolean).join(' - '),
       });
+
+      draftNeedsFlushRef.current = false;
+      if (typeof window !== 'undefined') {
+        clearQuotationDraftFromStorage(window.localStorage, user.username);
+      }
+      setDraftRestoredAt(null);
+      setLastAutoSavedAt(null);
 
       if (wasEditing) {
         showAlert(
@@ -2693,6 +2800,13 @@ export default function App({
       });
       void autoPushToSheets(['quotations', 'customers']);
       void refreshAfterMutationIfNoWs();
+      draftNeedsFlushRef.current = false;
+      if (typeof window !== 'undefined') {
+        clearQuotationDraftFromStorage(window.localStorage, user.username);
+      }
+      setDraftRestoredAt(null);
+      setLastAutoSavedAt(null);
+
       if (isEditingQuotation) {
         showAlert(
           t('บันทึกการแก้ไขสำเร็จ', 'Changes Saved'),
@@ -2742,12 +2856,16 @@ export default function App({
       ...draft,
       items: [...draft.items],
     };
-    const hasContent =
-      prevSnapshot.items.length > 0 ||
-      Boolean(prevSnapshot.customerName.trim()) ||
-      Boolean(prevSnapshot.note.trim());
+    const hasContent = hasMeaningfulQuotationDraft(prevSnapshot, isEditingQuotation);
 
     if (!hasContent) return;
+
+    draftNeedsFlushRef.current = false;
+    setDraftRestoredAt(null);
+    setLastAutoSavedAt(null);
+    if (typeof window !== 'undefined' && user?.username) {
+      clearQuotationDraftFromStorage(window.localStorage, user.username);
+    }
 
     if (isEditingQuotation) {
       setDraft((prev) => ({ ...prev, items: [] }));
@@ -2782,6 +2900,12 @@ export default function App({
         `Exit editing quotation ${draft.quoteNumber} and start a new draft?`
       ),
       () => {
+        draftNeedsFlushRef.current = false;
+        setDraftRestoredAt(null);
+        setLastAutoSavedAt(null);
+        if (typeof window !== 'undefined' && user?.username) {
+          clearQuotationDraftFromStorage(window.localStorage, user.username);
+        }
         setIsEditingQuotation(false);
         const nextNum = getNextQuoteNumber(quotations.map((q) => q.quoteNumber));
         setDraft(
@@ -2797,6 +2921,7 @@ export default function App({
   };
 
   const handleEditQuotationFromHistory = (record: QuotationRecord) => {
+    setDraftRestoredAt(null);
     setIsEditingQuotation(true);
     const savedContact = String(record.salesContact || '').trim();
     const savedPhone = String(record.salesPhone || '').trim();
@@ -2819,6 +2944,7 @@ export default function App({
       salesContact: savedContact,
       salesPhone: savedPhone || fallbackPhone,
       note: record.note || '',
+      internalNote: record.internalNote || '',
       includeVat: Boolean(record.includeVat),
       items: JSON.parse(JSON.stringify(record.items || [])),
     });
@@ -2895,6 +3021,10 @@ export default function App({
             message: [record.quoteNumber, record.customerName].filter(Boolean).join(' - '),
           });
           if (isEditingQuotation && draft.quoteNumber === record.quoteNumber) {
+            draftNeedsFlushRef.current = false;
+            setDraftRestoredAt(null);
+            setLastAutoSavedAt(null);
+            clearQuotationDraftFromStorage(window.localStorage, user.username);
             setIsEditingQuotation(false);
             setDraft(
               createBlankDraft(
@@ -2974,6 +3104,10 @@ export default function App({
           void autoPushToSheets(['quotations']);
           void refreshAfterMutationIfNoWs();
           if (isEditingQuotation && draft.quoteNumber === record.quoteNumber) {
+            draftNeedsFlushRef.current = false;
+            setDraftRestoredAt(null);
+            setLastAutoSavedAt(null);
+            clearQuotationDraftFromStorage(window.localStorage, user.username);
             setIsEditingQuotation(false);
             setDraft(
               createBlankDraft(
@@ -4537,6 +4671,9 @@ export default function App({
                   customers={customers}
                   quotations={quotations}
                   userRole={user.role}
+                  draftRestoredAt={draftRestoredAt}
+                  lastAutoSavedAt={lastAutoSavedAt}
+                  onDismissRestoredBanner={() => setDraftRestoredAt(null)}
                   onUpdateDraft={setDraft}
                   onSaveQuotation={handleSaveQuotation}
                   onClearQuotation={handleClearQuotation}

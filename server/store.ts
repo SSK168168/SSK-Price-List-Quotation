@@ -1268,6 +1268,7 @@ export class DataStore {
       validDays: String(input.validDays || '30').trim() || '30',
       paymentTerm: normalizePaymentTermValue(rawPaymentTermInput !== '' ? rawPaymentTermInput : '30'),
       note: String(input.note || '').trim(),
+      internalNote: String(input.internalNote || '').trim(),
       includeVat: Boolean(input.includeVat),
       grandTotal: Math.round((Number(input.grandTotal) || 0) * 100) / 100,
       items,

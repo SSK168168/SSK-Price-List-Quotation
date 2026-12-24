@@ -13,19 +13,27 @@ import {
   Minus, // [PROMO_HINT]
   Plus,
   Printer,
+  RotateCcw,
   Save,
   Search,
+  Share2,
   Tag, // [PROMO_HINT]
   Trash2,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import {
+  renderElementToImageAsset,
+  triggerExportBlobDownload,
+} from '../services/imageExportClient';
 import { SaveImageModal } from './SaveImageModal';
 import { SwipeableRow } from './SwipeableRow';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { getCategoryLabel } from '../shared/i18n';
 import {
+  buildExportFilename,
   buildQuotationExportTitle,
+  getExportMimeType,
   printWithQuotationTitle,
 } from '../shared/exportImage';
 import {
@@ -94,9 +102,15 @@ import {
   type PromoNotice,
 } from '../shared/promoHint';
 // [PROMO_HINT_END]
+import {
+  detectProductNoteAlert,
+  hasMeaningfulQuotationDraft,
+  type ProductNoteAlert,
+} from '../shared/quotationDraftHelpers';
 import type {
   Customer,
   Product,
+  QuotationDraft,
   QuotationItem,
   QuotationRecord,
   UserRole,
@@ -105,24 +119,7 @@ import { ItemPriceHistoryModal } from './ItemPriceHistoryModal';
 import { QuotationA4Sheet } from './QuotationA4Sheet';
 import { ResponsiveA4Preview } from './ResponsiveA4Preview';
 
-export interface QuotationDraft {
-  quoteNumber: string;
-  date: string;
-  customerId: string;
-  customerName: string;
-  customerBranch?: string;
-  customerAddress: string;
-  customerTaxId: string;
-  customerContact: string;
-  customerShipping: string;
-  validDays: string;
-  paymentTerm: string;
-  salesContact?: string;
-  salesPhone?: string;
-  note: string;
-  includeVat: boolean;
-  items: QuotationItem[];
-}
+export type { QuotationDraft };
 
 interface QuotationPageProps {
   draft: QuotationDraft;
@@ -131,6 +128,9 @@ interface QuotationPageProps {
   customers: Customer[];
   quotations?: QuotationRecord[];
   userRole: UserRole;
+  draftRestoredAt?: string | null;
+  lastAutoSavedAt?: string | null;
+  onDismissRestoredBanner?: () => void;
   onUpdateDraft: (updater: (prev: QuotationDraft) => QuotationDraft) => void;
   onSaveQuotation: () => Promise<void>;
   onClearQuotation: () => void;
@@ -255,6 +255,9 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   customers,
   quotations = [],
   userRole,
+  draftRestoredAt = null,
+  lastAutoSavedAt = null,
+  onDismissRestoredBanner,
   onUpdateDraft,
   onSaveQuotation,
   onClearQuotation,
@@ -328,7 +331,22 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   const a4PreviewDialogRef = useRef<HTMLDivElement | null>(null);
   const customerHistoryDialogRef = useRef<HTMLDivElement | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [productNoteAlerts, setProductNoteAlerts] = useState<
+    Array<{
+      id: string;
+      productId: string;
+      code: string;
+      name: string;
+      alert: ProductNoteAlert;
+    }>
+  >([]);
+  const [pickerSelectionAlert, setPickerSelectionAlert] = useState<{
+    code: string;
+    name: string;
+    alert: ProductNoteAlert;
+  } | null>(null);
 
   useBackHandler(customerHistoryModalOpen, () => setCustomerHistoryModalOpen(false));
   useBackHandler(Boolean(priceHistoryTarget), () => setPriceHistoryTarget(null));
@@ -452,8 +470,23 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
         setPromoTracking({});
       }
       setPromoNotices((prev) => (prev.length > 0 ? [] : prev));
+      setProductNoteAlerts((prev) => (prev.length > 0 ? [] : prev));
+      setPickerSelectionAlert(null);
     }
   }, [isEditingMode, draft.quoteNumber, draft.items.length]);
+
+  useEffect(() => {
+    if (draft.items.length === 0) return;
+    setProductNoteAlerts((prev) => {
+      if (prev.length === 0) return prev;
+      const activeProdIds = new Set(draft.items.map((it) => it.productId));
+      const activeCodes = new Set(draft.items.map((it) => it.code));
+      const next = prev.filter(
+        (entry) => activeProdIds.has(entry.productId) || activeCodes.has(entry.code)
+      );
+      return next.length === prev.length ? prev : next;
+    });
+  }, [draft.items]);
 
   // Reconcile promotion rules (auto-freebie rows, non-overlapping % discount, unitBaht price, notices, dedup on reopen)
   useEffect(() => {
@@ -844,9 +877,36 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
         </div>
       ) : null;
 
+    const noteAlert =
+      item.statusMode === 'normal' ? detectProductNoteAlert(item.note) : null;
+    const noteAlertBar = noteAlert ? (
+      <div
+        role="alert"
+        className="print:hidden flex flex-wrap items-center justify-between gap-2 text-[11px] leading-snug rounded-lg border px-2.5 py-1.5 bg-[#FF9500]/[0.12] dark:bg-[#FF9F0A]/[0.18] border-[#FF9500]/35 dark:border-[#FF9F0A]/40 text-[#9A4E00] dark:text-[#FFD60A]"
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-[#D97706] dark:text-[#FF9F0A]" />
+          <span className="font-semibold break-words">
+            {t(noteAlert.messageTh, noteAlert.messageEn)}
+          </span>
+        </div>
+      </div>
+    ) : null;
+
+    const combineWithNoteAlert = (node: React.ReactNode): React.ReactNode => {
+      if (!noteAlertBar) return node;
+      if (!node) return noteAlertBar;
+      return (
+        <div className="print:hidden space-y-1.5">
+          {noteAlertBar}
+          {node}
+        </div>
+      );
+    };
+
     const ev = promoEvalMap.get(item.id);
     if (!ev) {
-      return packAlertBar;
+      return combineWithNoteAlert(packAlertBar);
     }
     const track = promoTracking[item.id];
     const discEval = ev.discount ?? null;
@@ -928,7 +988,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       !isDismissedDiscCanApply &&
       !showTextOnly
     ) {
-      return packAlertBar;
+      return combineWithNoteAlert(packAlertBar);
     }
 
     const unitProj =
@@ -1167,8 +1227,8 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       </div>
     );
 
-    if (!packAlertBar) return promoCard;
-    return (
+    if (!packAlertBar) return combineWithNoteAlert(promoCard);
+    return combineWithNoteAlert(
       <div className="print:hidden space-y-1.5">
         {packAlertBar}
         {promoCard}
@@ -1354,6 +1414,29 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
     };
   }, []);
 
+  const pushProductNoteAlertBanner = (params: {
+    productId: string;
+    code: string;
+    name: string;
+    note?: string;
+  }) => {
+    const alert = detectProductNoteAlert(params.note);
+    if (!alert) return;
+    setProductNoteAlerts((prev) => {
+      const filtered = prev.filter((a) => a.productId !== params.productId);
+      return [
+        {
+          id: `note-alert-${params.productId}`,
+          productId: params.productId,
+          code: params.code,
+          name: params.name,
+          alert,
+        },
+        ...filtered,
+      ];
+    });
+  };
+
   const handleAddProduct = (p: Product, options?: { fromCatalogModal?: boolean }) => {
     // [PROMO_HINT_START]
     const initialQty = getInitialPromoPackQty(p.note, p.pkg, p.unit);
@@ -1364,7 +1447,24 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       items: [...prev.items, { ...newItem, cashPercent: newItem.cashPercent }],
     }));
 
+    const noteAlert = detectProductNoteAlert(p.note);
+    if (noteAlert) {
+      pushProductNoteAlertBanner({
+        productId: p.id,
+        code: p.code,
+        name: p.name,
+        note: p.note,
+      });
+    }
+
     if (options?.fromCatalogModal) {
+      if (noteAlert) {
+        setPickerSelectionAlert({
+          code: p.code,
+          name: p.name,
+          alert: noteAlert,
+        });
+      }
       if (pickTimerRef.current[p.id]) {
         window.clearTimeout(pickTimerRef.current[p.id]);
       }
@@ -1635,6 +1735,79 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
     setExportModalOpen(true);
   };
 
+  const handleShareImage = async () => {
+    if (sharing) return;
+    if (!draft.customerName.trim()) {
+      onAlert(t('แจ้งเตือน', 'Notice'), t('กรุณาระบุชื่อลูกค้าก่อนแชร์ใบเสนอราคา', 'Please enter a customer name before sharing'), 'warning');
+      return;
+    }
+    if (draft.items.length === 0) {
+      onAlert(t('แจ้งเตือน', 'Notice'), t('กรุณาเลือกรายการสินค้าก่อนแชร์ใบเสนอราคา', 'Please add at least one item before sharing'), 'warning');
+      return;
+    }
+    const target = exportRef.current;
+    if (!target) {
+      onAlert(t('ข้อผิดพลาด', 'Error'), t('ไม่พบต้นฉบับเอกสารสำหรับแชร์', 'Quotation preview element not found'), 'error');
+      return;
+    }
+
+    const baseTitle = buildQuotationExportTitle(draft.quoteNumber, draft.customerName, 'QT');
+    const finalFileName = buildExportFilename(baseTitle, 'jpeg', 'QT');
+    setSharing(true);
+    try {
+      const { dataUrl, blob } = await renderElementToImageAsset(target, 'jpeg');
+      const canUseWebShare =
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof File !== 'undefined';
+
+      if (canUseWebShare) {
+        const file = new File([blob], finalFileName, {
+          type: getExportMimeType('jpeg'),
+        });
+        const fileSupported =
+          typeof navigator.canShare !== 'function' ||
+          navigator.canShare({ files: [file] });
+        if (fileSupported) {
+          try {
+            await navigator.share({
+              files: [file],
+              title: finalFileName,
+            });
+            return;
+          } catch (shareErr) {
+            const errName =
+              shareErr && typeof shareErr === 'object'
+                ? (shareErr as { name?: string }).name
+                : '';
+            if (errName === 'AbortError') return;
+          }
+        }
+      }
+
+      await triggerExportBlobDownload(blob, finalFileName, dataUrl);
+      onAlert(
+        t('เตรียมไฟล์สำหรับแชร์แล้ว', 'Image Ready to Share'),
+        t(
+          `ดาวน์โหลดรูปภาพ ${finalFileName} แล้ว คุณสามารถส่งไฟล์นี้ต่อทาง LINE หรืออีเมลได้ทันที`,
+          `Downloaded ${finalFileName} for sharing.`
+        ),
+        'info'
+      );
+    } catch (err) {
+      onAlert(
+        t('ข้อผิดพลาด', 'Error'),
+        t(
+          `ไม่สามารถแชร์รูปภาพได้: ${err instanceof Error ? err.message : String(err)}`,
+          `Unable to share image: ${err instanceof Error ? err.message : String(err)}`
+        ),
+        'error'
+      );
+    } finally {
+      setSharing(false);
+    }
+  };
+
   const handleSaveCustomItem = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = cCode.trim();
@@ -1695,6 +1868,12 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       };
 
       onUpdateDraft((prev) => ({ ...prev, items: [...prev.items, newItem] }));
+      pushProductNoteAlertBanner({
+        productId: newItem.productId,
+        code: newItem.code,
+        name: newItem.name,
+        note: newItem.note,
+      });
       setCustomModalOpen(false);
       setCCode('');
       setCName('');
@@ -1720,16 +1899,36 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
               ? t(`แก้ไขใบเสนอราคา (${draft.quoteNumber})`, `Edit Quotation (${draft.quoteNumber})`)
               : t('สร้างใบเสนอราคา', 'Quotation Builder')}
           </h2>
-          <p className="text-xs sm:text-sm text-[var(--macos-text-secondary)]">
-            {t('ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'Srisongsakul Lohakit Ltd., Part.')} ·{' '}
-            {draft.items.length} {t('รายการ', 'items')} · {t('ยอดสุทธิ', 'Net Total')}{' '}
-            <strong className="text-[#1D1D1F] dark:text-white tabular-nums">
-              {formatPrice(totals.grandTotal)} ฿
-            </strong>
+          <p className="text-xs sm:text-sm text-[var(--macos-text-secondary)] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span>{t('ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'Srisongsakul Lohakit Ltd., Part.')}</span>
+            <span aria-hidden="true">·</span>
+            <span>{draft.items.length} {t('รายการ', 'items')}</span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {t('ยอดสุทธิ', 'Net Total')}{' '}
+              <strong className="text-[#1D1D1F] dark:text-white tabular-nums">
+                {formatPrice(totals.grandTotal)} ฿
+              </strong>
+            </span>
+            {lastAutoSavedAt && hasMeaningfulQuotationDraft(draft, isEditingMode) && (
+              <>
+                <span aria-hidden="true" className="hidden sm:inline">·</span>
+                <span
+                  data-testid="qt-autosave-status"
+                  className="w-full sm:w-auto inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 tabular-nums"
+                >
+                  <Check className="w-3 h-3 shrink-0" />
+                  {t(
+                    `บันทึกร่างอัตโนมัติ ${new Date(lastAutoSavedAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}`,
+                    `Draft auto-saved ${new Date(lastAutoSavedAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`
+                  )}
+                </span>
+              </>
+            )}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full lg:w-auto">
           <button
             type="button"
             onClick={handleSave}
@@ -1746,39 +1945,88 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setA4PreviewOpen(true)}
-            className="flex-1 sm:flex-initial min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Eye className="w-4 h-4 shrink-0" />
-            <span className="sm:hidden">{t('ดูตัวอย่าง', 'Preview')}</span>
-            <span className="hidden sm:inline">{t('ดูตัวอย่าง', 'Preview')}</span>
-          </button>
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setA4PreviewOpen(true)}
+              className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Eye className="w-4 h-4 shrink-0" />
+              <span>{t('ดูตัวอย่าง', 'Preview')}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handlePrintPdf}
-            className="flex-1 sm:flex-initial min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Printer className="w-4 h-4 shrink-0" />
-            <span>{t('พิมพ์ / PDF', 'Print / PDF')}</span>
-          </button>
+            <button
+              type="button"
+              onClick={handlePrintPdf}
+              className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Printer className="w-4 h-4 shrink-0" />
+              <span>{t('พิมพ์ / PDF', 'Print / PDF')}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleOpenExportModal}
-            className="flex-1 sm:flex-initial min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <FileImage className="w-4 h-4 shrink-0" />
-            <span className="sm:hidden">{t('บันทึกรูป', 'Save Image')}</span>
-            <span className="hidden sm:inline">{t('บันทึกรูปภาพ', 'Export Image')}</span>
-          </button>
+            <button
+              type="button"
+              onClick={handleOpenExportModal}
+              className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <FileImage className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden">{t('บันทึกรูป', 'Save Image')}</span>
+              <span className="hidden sm:inline">{t('บันทึกรูปภาพ', 'Export Image')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleShareImage()}
+              disabled={sharing}
+              className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Share2 className="w-4 h-4 shrink-0" />
+              <span>{sharing ? t('กำลังเตรียม...', 'Sharing...') : t('แชร์', 'Share')}</span>
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Scrollable Quotation Editor Content */}
       <div className="space-y-4 flex-1 min-h-0 overflow-y-auto scroll-touch pr-0.5 sm:pr-1 pb-4 print:hidden">
+      {/* Auto-Saved Draft Restored Banner */}
+      {draftRestoredAt && (
+        <div
+          role="status"
+          data-testid="qt-draft-restored-banner"
+          className="macos-inset-group border border-[#007AFF]/25 dark:border-[#0A84FF]/30 bg-[#007AFF]/[0.07] dark:bg-[#0A84FF]/[0.12] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#1D1D1F] dark:text-[#F5F5F7] print:hidden"
+        >
+          <div className="flex items-center gap-2 font-medium min-w-0">
+            <RotateCcw className="w-4 h-4 shrink-0 text-[#007AFF] dark:text-[#409CFF]" />
+            <span className="break-words">
+              {t(
+                `กู้คืนร่างใบเสนอราคาล่าสุดอัตโนมัติแล้ว (บันทึกเมื่อ ${new Date(draftRestoredAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })})`,
+                `Restored your unsaved quotation draft (saved ${new Date(draftRestoredAt).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })})`
+              )}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onClearQuotation}
+              className="px-3 py-1 rounded-full bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] font-semibold text-[#D70015] dark:text-[#FF453A] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] transition-colors cursor-pointer"
+            >
+              {t('ล้างร่าง', 'Discard Draft')}
+            </button>
+            {onDismissRestoredBanner && (
+              <button
+                type="button"
+                onClick={onDismissRestoredBanner}
+                aria-label={t('ปิดแถบกู้คืนร่าง', 'Dismiss draft restored banner')}
+                className="p-1.5 rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Edit Mode Lock Banner */}
       {isEditingMode && (
         <div className="macos-inset-group px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#1D1D1F] dark:text-[#F5F5F7] print:hidden">
@@ -2408,6 +2656,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
               ) : (
                 productSearchMatches.map((p, idx) => {
                   const pastEntry = pastItemHistoryMap.get(normalizeItemCodeKey(p.code))?.[0] ?? null;
+                  const noteAlert = detectProductNoteAlert(p.note);
                   return (
                     <button
                       key={p.id}
@@ -2428,12 +2677,20 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                         <div className="text-xs font-bold text-[#007AFF] dark:text-[#0A84FF] truncate">
                           [{p.code}] {p.name}
                         </div>
-                        {pastEntry && (
-                          <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 text-[10px] font-semibold tabular-nums">
-                            <Clock className="w-3 h-3" />
-                            {t(`เดิม ${formatPrice(pastEntry.customPrice)} ฿`, `Last ${formatPrice(pastEntry.customPrice)} ฿`)}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {noteAlert && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FF9500]/15 dark:bg-[#FF9F0A]/22 border border-[#FF9500]/35 text-[#9A4E00] dark:text-[#FFD60A] text-[10px] font-semibold">
+                              <AlertTriangle className="w-3 h-3 shrink-0" />
+                              {t(noteAlert.badgeTh, noteAlert.badgeEn)}
+                            </span>
+                          )}
+                          {pastEntry && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 text-[10px] font-semibold tabular-nums">
+                              <Clock className="w-3 h-3" />
+                              {t(`เดิม ${formatPrice(pastEntry.customPrice)} ฿`, `Last ${formatPrice(pastEntry.customPrice)} ฿`)}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="text-[11px] text-[var(--macos-text-secondary)] tabular-nums">
                         {t('ราคา:', 'Price:')} {formatPrice(p.price)} ฿ / {p.unit} · {t('ส่วนลด:', 'Disc:')}{' '}
@@ -2456,6 +2713,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             onClick={() => {
               setAllPickerQuery('');
               setPickerActiveIdx(0);
+              setPickerSelectionAlert(null);
               setAllPickerOpen(true);
             }}
             className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#1D1D1F] hover:bg-black dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[0_1px_3px_rgba(0,0,0,0.14)] transition-colors whitespace-nowrap cursor-pointer"
@@ -2484,6 +2742,38 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
 
       {/* Items Editor (Desktop Table + Mobile Cards) */}
       <div className="macos-panel overflow-hidden print:hidden">
+        {productNoteAlerts.length > 0 && (
+          <div
+            data-testid="qt-product-note-alerts"
+            className="print:hidden border-b border-[#FF9500]/30 dark:border-[#FF9F0A]/35 bg-[#FF9500]/[0.11] dark:bg-[#FF9F0A]/[0.16] px-3.5 py-2 space-y-1.5"
+          >
+            {productNoteAlerts.map((entry) => (
+              <div
+                key={entry.id}
+                role="alert"
+                className="flex items-center justify-between gap-2 text-xs text-[#9A4E00] dark:text-[#FFD60A]"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-[#D97706] dark:text-[#FF9F0A]" />
+                  <span className="min-w-0 break-words font-medium">
+                    <strong className="font-mono-nums">{entry.code}</strong> · {entry.name} —{' '}
+                    {t(entry.alert.messageTh, entry.alert.messageEn)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setProductNoteAlerts((prev) => prev.filter((a) => a.id !== entry.id))
+                  }
+                  aria-label={t('ปิดแถบแจ้งเตือนสินค้า', 'Dismiss product warning')}
+                  className="shrink-0 min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-md text-[#9A4E00] dark:text-[#FFD60A] hover:bg-[#FF9500]/20 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         {/* [PROMO_HINT_START] */}
         {promoNotices.length > 0 && (
           <div className="print:hidden border-b border-amber-200/70 dark:border-amber-800/60 bg-amber-50/90 dark:bg-amber-950/40 px-3.5 py-2 space-y-1.5">
@@ -3407,6 +3697,33 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
               ({getQuotationWords(totals.grandTotal, lang)})
             </strong>
           </div>
+          <div className="px-4 py-3 border-t border-[var(--macos-hairline)] bg-[#FF9500]/[0.05] dark:bg-[#FF9F0A]/[0.08] space-y-1.5 print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <label
+                htmlFor="qt-internal-note"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7]"
+              >
+                <Lock className="w-3.5 h-3.5 shrink-0 text-[#D97706] dark:text-[#FF9F0A]" />
+                <span>{t('หมายเหตุภายใน (ไม่แสดงใน A4)', 'Internal Note (Not shown on A4)')}</span>
+              </label>
+              <span className="text-[11px] font-medium text-[#9A4E00] dark:text-[#FFD60A]">
+                {t('บันทึกสำหรับทีมขาย/แอดมินเท่านั้น', 'Internal team only — excluded from customer A4')}
+              </span>
+            </div>
+            <textarea
+              id="qt-internal-note"
+              rows={2}
+              value={draft.internalNote || ''}
+              onChange={(e) =>
+                onUpdateDraft((p) => ({ ...p, internalNote: e.target.value }))
+              }
+              placeholder={t(
+                'เช่น เหตุผลที่ให้ราคาพิเศษ, วันนัดส่งสินค้า, เงื่อนไขภายใน (ไม่พิมพ์ลง A4)...',
+                'e.g. pricing rationale, scheduled delivery date, internal reminder (never printed on A4)...'
+              )}
+              className="w-full rounded-lg border border-[var(--macos-hairline)] bg-[var(--macos-surface)] dark:bg-[#2C2C2E] px-3 py-2 text-base sm:text-xs text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] resize-y focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
+            />
+          </div>
         </div>
 
         <div className="lg:col-span-5 macos-panel overflow-hidden divide-y divide-[var(--macos-hairline-subtle)] text-xs sm:text-sm">
@@ -3512,7 +3829,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <div className="shrink-0 p-3 sm:p-3.5 bg-[#F5F5F7]/75 dark:bg-[#1E1E22]/75 border-b border-[var(--macos-hairline)]">
+              <div className="shrink-0 p-3 sm:p-3.5 bg-[#F5F5F7]/75 dark:bg-[#1E1E22]/75 border-b border-[var(--macos-hairline)] space-y-2">
                 <input
                   type="text"
                   autoFocus
@@ -3525,11 +3842,33 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                   placeholder={t('พิมพ์ค้นหารหัส หรือรายละเอียดสินค้า...', 'Search by code or description...')}
                   className="w-full min-h-[40px] bg-[var(--macos-surface)] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-full px-4 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                 />
+                {pickerSelectionAlert && (
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[#FF9500]/35 bg-[#FF9500]/[0.12] dark:bg-[#FF9F0A]/[0.18] px-3 py-1.5 text-xs text-[#9A4E00] dark:text-[#FFD60A]"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-[#D97706] dark:text-[#FF9F0A]" />
+                      <span className="truncate font-medium">
+                        <strong>{pickerSelectionAlert.code}</strong> ·{' '}
+                        {t(pickerSelectionAlert.alert.messageTh, pickerSelectionAlert.alert.messageEn)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPickerSelectionAlert(null)}
+                      className="shrink-0 p-1 rounded hover:bg-[#FF9500]/20 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch bg-[#F5F5F7]/50 dark:bg-[#161618]/45 divide-y divide-[var(--macos-hairline-subtle)] p-2">
                 {pickerMatches.map((p, idx) => {
                   const isRecentlyPicked = Boolean(recentlyPickedIds[p.id]);
                   const inDraftCount = draftCountByCode.get(p.code) || 0;
+                  const noteAlert = detectProductNoteAlert(p.note);
                   return (
                     <div
                       key={p.id}
@@ -3550,6 +3889,12 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                           <span className="text-xs font-mono-nums font-bold text-[#007AFF] dark:text-[#0A84FF]">
                             {p.code} · {p.unit}
                           </span>
+                          {noteAlert && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FF9500]/15 dark:bg-[#FF9F0A]/22 border border-[#FF9500]/35 text-[#9A4E00] dark:text-[#FFD60A] text-[10.5px] font-semibold">
+                              <AlertTriangle className="w-3 h-3 shrink-0" />
+                              {t(noteAlert.badgeTh, noteAlert.badgeEn)}
+                            </span>
+                          )}
                           {inDraftCount > 0 && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#34C759]/15 dark:bg-[#30D158]/20 text-[#248A3D] dark:text-[#30D158] text-[11px] font-semibold tabular-nums">
                               <Check className="w-3 h-3" />
@@ -3937,6 +4282,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                                 paymentTerm: q.paymentTerm || prev.paymentTerm,
                                 includeVat: q.includeVat,
                                 note: q.note || prev.note,
+                                internalNote: q.internalNote ?? prev.internalNote ?? '',
                               }));
                               setCustomerHistoryModalOpen(false);
                               onAlert(

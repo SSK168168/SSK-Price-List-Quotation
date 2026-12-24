@@ -5,6 +5,7 @@ import {
   Copy,
   Eye,
   FileImage,
+  Lock,
   PackagePlus,
   Pencil,
   Printer,
@@ -107,7 +108,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         (q.customerBranch || '').toLowerCase().includes(kw) ||
         q.customerId.toLowerCase().includes(kw) ||
         (q.salesContact || '').toLowerCase().includes(kw) ||
-        (q.salesPhone || '').toLowerCase().includes(kw)
+        (q.salesPhone || '').toLowerCase().includes(kw) ||
+        (q.internalNote || '').toLowerCase().includes(kw)
     );
   }, [sortedQuotations, deferredSearchQuery]);
 
@@ -208,8 +210,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             }
           }}
           placeholder={t(
-            'ค้นหาเลขที่ใบเสนอราคา, รหัสลูกค้า, ชื่อร้าน หรือสาขา...',
-            'Search by quotation number, customer code, name, or branch...'
+            'ค้นหาเลขที่ใบเสนอราคา, รหัสลูกค้า, ชื่อร้าน, สาขา หรือหมายเหตุภายใน...',
+            'Search by quotation number, customer code, name, branch, or internal note...'
           )}
           className="w-full min-h-[40px] sm:min-h-[42px] macos-glass-btn rounded-full pl-10 pr-10 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF] transition-all"
         />
@@ -315,6 +317,15 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         {q.customerBranch?.trim() && (
                           <div className="text-[11px] font-normal text-[#86868B] dark:text-[#98989D]">
                             {t('สาขา:', 'Branch:')} {q.customerBranch.trim()}
+                          </div>
+                        )}
+                        {q.internalNote?.trim() && (
+                          <div
+                            title={q.internalNote.trim()}
+                            className="mt-1 inline-flex items-center gap-1 max-w-[260px] rounded-md bg-[#FF9500]/12 dark:bg-[#FF9F0A]/18 border border-[#FF9500]/25 px-2 py-0.5 text-[10.5px] font-medium text-[#9A4E00] dark:text-[#FFD60A]"
+                          >
+                            <Lock className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{q.internalNote.trim()}</span>
                           </div>
                         )}
                       </td>
@@ -523,6 +534,15 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         </>
                       )}
                     </div>
+                    {q.internalNote?.trim() && (
+                      <div className="flex items-start gap-1.5 rounded-lg border border-[#FF9500]/25 bg-[#FF9500]/[0.09] dark:bg-[#FF9F0A]/[0.14] px-2.5 py-1.5 text-[11px] text-[#9A4E00] dark:text-[#FFD60A] break-words">
+                        <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>{t('หมายเหตุภายใน:', 'Internal Note:')}</strong>{' '}
+                          {q.internalNote.trim()}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </SwipeableRow>
               ))}
@@ -572,7 +592,23 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch bg-[#E5E5EA]/75 dark:bg-[#161618]/80 p-2.5 sm:p-5">
+                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch bg-[#E5E5EA]/75 dark:bg-[#161618]/80 p-2.5 sm:p-5 space-y-3">
+                  {previewRecord.internalNote?.trim() && (
+                    <div
+                      data-testid="history-internal-note"
+                      className="max-w-[794px] mx-auto rounded-xl border border-[#FF9500]/35 dark:border-[#FF9F0A]/40 bg-[#FF9500]/[0.12] dark:bg-[#FF9F0A]/[0.16] px-4 py-2.5 text-xs text-[#9A4E00] dark:text-[#FFD60A] flex items-start gap-2 print:hidden"
+                    >
+                      <Lock className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706] dark:text-[#FF9F0A]" />
+                      <div className="min-w-0 break-words leading-relaxed">
+                        <div className="font-bold">
+                          {t('หมายเหตุภายใน (ไม่แสดงใน A4)', 'Internal Note (Not shown on A4)')}
+                        </div>
+                        <div className="mt-0.5 whitespace-pre-wrap">
+                          {previewRecord.internalNote.trim()}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   <ResponsiveA4Preview>
                     <QuotationA4Sheet
                       quoteNumber={previewRecord.quoteNumber}
