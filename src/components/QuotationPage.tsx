@@ -1,17 +1,21 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlertTriangle, // [PROMO_HINT]
   ArrowDown,
   ArrowUp,
   Check,
   Clock,
   Eye,
   FileImage,
+  Gift, // [PROMO_HINT]
   Lock,
+  Minus, // [PROMO_HINT]
   Plus,
   Printer,
   Save,
   Search,
+  Tag, // [PROMO_HINT]
   Trash2,
   X,
 } from 'lucide-react';
@@ -61,6 +65,35 @@ import {
   canUseSmartPriceSearch,
   rankSmartProductMatches,
 } from '../shared/smartSearch';
+// [PROMO_HINT_START]
+import {
+  buildPackAdjustmentNotice,
+  buildPromoFreeRowId,
+  buildUnitBahtBadge,
+  computeUnitBahtProjection,
+  doesFreeRowMatchMainItem,
+  evaluatePromoForItem,
+  findMandatoryPackMismatches,
+  formatPromoNumCompact,
+  formatPromoPrice2,
+  getInitialPromoPackQty,
+  getPromoFreeParentId,
+  isAutoPromoFreeRowId,
+  isQtyMultipleOfPack,
+  parseBaseDiscountInfo,
+  parseMandatoryPackRule,
+  reconcilePromoItems,
+  resolveTieredPercentStrategy,
+  snapQtyToPack,
+  stepQtyByPack,
+  type MandatoryPackMismatch,
+  type MandatoryPackRule,
+  type PromoDiscountRule,
+  type PromoEvaluation,
+  type PromoItemTracking,
+  type PromoNotice,
+} from '../shared/promoHint';
+// [PROMO_HINT_END]
 import type {
   Customer,
   Product,
@@ -116,12 +149,13 @@ interface NumericInputCellProps {
   placeholder?: string;
   className?: string;
   emptyAsZero?: boolean;
+  commitOnType?: boolean; // [PROMO_HINT]
   ariaLabel?: string;
   dataQtRow?: number;
   dataQtCol?: number;
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   normalizeOnBlur: (raw: string) => number;
-  onCommit: (val: number) => void;
+  onCommit: (val: number) => number | void;
 }
 
 const NumericInputCell: React.FC<NumericInputCellProps> = ({
@@ -132,6 +166,7 @@ const NumericInputCell: React.FC<NumericInputCellProps> = ({
   placeholder,
   className,
   emptyAsZero = false,
+  commitOnType = true,
   ariaLabel,
   dataQtRow,
   dataQtCol,
@@ -141,6 +176,9 @@ const NumericInputCell: React.FC<NumericInputCellProps> = ({
 }) => {
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState('');
+  const lastTextRef = useRef('');
+  const dirtyRef = useRef(false);
+  const skipNextBlurRef = useRef(false);
 
   const externalDisplay =
     emptyAsZero && value === 0 ? '' : String(Number.isFinite(value) ? value : 0);
@@ -156,14 +194,22 @@ const NumericInputCell: React.FC<NumericInputCellProps> = ({
       data-qt-col={dataQtCol}
       value={focused ? text : externalDisplay}
       onFocus={(e) => {
+        const initText = emptyAsZero && value === 0 ? '' : String(value);
         setFocused(true);
-        setText(emptyAsZero && value === 0 ? '' : String(value));
+        setText(initText);
+        lastTextRef.current = initText;
+        dirtyRef.current = false;
+        skipNextBlurRef.current = false;
         e.currentTarget.select();
       }}
       onChange={(e) => {
         const raw = e.target.value;
         if (raw !== '' && !/^-?\d*\.?\d*$/.test(raw)) return;
         setText(raw);
+        lastTextRef.current = raw;
+        dirtyRef.current = true;
+        skipNextBlurRef.current = false;
+        if (!commitOnType) return;
         if (raw === '' || raw === '-' || raw.endsWith('.')) return;
         const parsed = parseFloat(raw);
         if (!Number.isFinite(parsed)) return;
@@ -172,15 +218,28 @@ const NumericInputCell: React.FC<NumericInputCellProps> = ({
         onCommit(parsed);
       }}
       onBlur={() => {
-        const normalized = normalizeOnBlur(text);
         setFocused(false);
+        if (skipNextBlurRef.current) {
+          skipNextBlurRef.current = false;
+          return;
+        }
+        if (!commitOnType && !dirtyRef.current) return;
+        const normalized = normalizeOnBlur(lastTextRef.current);
         onCommit(normalized);
       }}
       onKeyDown={(e) => {
         if (!isImeComposingEvent(e) && e.key === 'Enter') {
-          const normalized = normalizeOnBlur(text);
-          onCommit(normalized);
-          setText(emptyAsZero && normalized === 0 ? '' : String(normalized));
+          if (commitOnType || dirtyRef.current) {
+            const normalized = normalizeOnBlur(lastTextRef.current);
+            const result = onCommit(normalized);
+            const finalVal =
+              typeof result === 'number' && Number.isFinite(result) ? result : normalized;
+            const nextStr = emptyAsZero && finalVal === 0 ? '' : String(finalVal);
+            lastTextRef.current = nextStr;
+            setText(nextStr);
+            dirtyRef.current = false;
+          }
+          skipNextBlurRef.current = true;
         }
         onKeyDown?.(e);
       }}
@@ -302,6 +361,821 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       autoAppliedCustomerRef.current = null;
     }
   }, [draft.customerId, draft.customerName]);
+
+  // [PROMO_HINT_START]
+  const [promoTracking, setPromoTracking] = useState<Record<string, PromoItemTracking>>({});
+  const promoTrackingRef = useRef<Record<string, PromoItemTracking>>({});
+  const [promoNotices, setPromoNotices] = useState<PromoNotice[]>([]);
+  const [promoConfirm, setPromoConfirm] = useState<{
+    open: boolean;
+    itemId: string;
+    itemName: string;
+    mode: 'percent' | 'unitBaht';
+    currentSummaryTh: string;
+    currentSummaryEn: string;
+    targetSummaryTh: string;
+    targetSummaryEn: string;
+    rule: PromoDiscountRule;
+    baseTierRule?: PromoDiscountRule | null;
+  } | null>(null);
+  const promoCancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const promoConfirmBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [savePackConfirm, setSavePackConfirm] = useState<{
+    open: boolean;
+    mismatches: MandatoryPackMismatch[];
+  } | null>(null);
+  const savePackCancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const savePackConfirmBtnRef = useRef<HTMLButtonElement | null>(null);
+  const prevPromoQuoteKeyRef = useRef<string>(`${isEditingMode ? 'edit' : 'new'}::${draft.quoteNumber}`);
+
+  const commitPromoTracking = (next: Record<string, PromoItemTracking>) => {
+    promoTrackingRef.current = next;
+    setPromoTracking(next);
+  };
+
+  useBackHandler(Boolean(promoConfirm?.open), () => setPromoConfirm(null));
+  useBackHandler(Boolean(savePackConfirm?.open), () => setSavePackConfirm(null));
+
+  useEffect(() => {
+    if (!promoConfirm?.open) return;
+    promoCancelBtnRef.current?.focus();
+    const handlePromoConfirmKey = (e: KeyboardEvent) => {
+      if (isImeComposingEvent(e)) return;
+      if (shouldHandleEscapeKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPromoConfirm(null);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (document.activeElement === promoCancelBtnRef.current) {
+          promoConfirmBtnRef.current?.focus();
+        } else {
+          promoCancelBtnRef.current?.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', handlePromoConfirmKey, true);
+    return () => window.removeEventListener('keydown', handlePromoConfirmKey, true);
+  }, [promoConfirm?.open]);
+
+  useEffect(() => {
+    if (!savePackConfirm?.open) return;
+    savePackCancelBtnRef.current?.focus();
+    const handleSavePackKey = (e: KeyboardEvent) => {
+      if (isImeComposingEvent(e)) return;
+      if (shouldHandleEscapeKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setSavePackConfirm(null);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (document.activeElement === savePackCancelBtnRef.current) {
+          savePackConfirmBtnRef.current?.focus();
+        } else {
+          savePackCancelBtnRef.current?.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleSavePackKey, true);
+    return () => window.removeEventListener('keydown', handleSavePackKey, true);
+  }, [savePackConfirm?.open]);
+
+  // Reset promo tracking when switching to a different quotation or clearing all items
+  useEffect(() => {
+    const nextKey = `${isEditingMode ? 'edit' : 'new'}::${draft.quoteNumber}`;
+    if (prevPromoQuoteKeyRef.current !== nextKey || draft.items.length === 0) {
+      prevPromoQuoteKeyRef.current = nextKey;
+      if (Object.keys(promoTrackingRef.current).length > 0) {
+        promoTrackingRef.current = {};
+        setPromoTracking({});
+      }
+      setPromoNotices((prev) => (prev.length > 0 ? [] : prev));
+    }
+  }, [isEditingMode, draft.quoteNumber, draft.items.length]);
+
+  // Reconcile promotion rules (auto-freebie rows, non-overlapping % discount, unitBaht price, notices, dedup on reopen)
+  useEffect(() => {
+    if (draft.items.length === 0) return;
+    const prevTracking = promoTrackingRef.current;
+    const result = reconcilePromoItems(draft.items, prevTracking, {
+      catalogProducts: products,
+    });
+    const trackingChanged =
+      JSON.stringify(prevTracking) !== JSON.stringify(result.tracking);
+
+    if (trackingChanged) {
+      promoTrackingRef.current = result.tracking;
+      setPromoTracking(result.tracking);
+    }
+    if (result.notices.length > 0) {
+      setPromoNotices((prev) => {
+        const next = [...prev];
+        for (const notice of result.notices) {
+          const existingIdx = next.findIndex((n) => n.id === notice.id);
+          if (existingIdx >= 0) next[existingIdx] = notice;
+          else next.push(notice);
+        }
+        return next;
+      });
+    } else {
+      // Auto-dismiss stale withdrawal notices once an item re-qualifies or is deleted
+      setPromoNotices((prev) => {
+        if (prev.length === 0) return prev;
+        const aliveIds = new Set(draft.items.map((it) => it.id));
+        const next = prev.filter((notice) => {
+          const freeSuffix = '-free-removed';
+          const discSuffix = '-disc-removed';
+          const packSuffix = '-pack-adjusted';
+          if (notice.id.endsWith(freeSuffix)) {
+            const itemId = notice.id.slice(0, -freeSuffix.length);
+            if (!aliveIds.has(itemId)) return false;
+            const it = draft.items.find((x) => x.id === itemId);
+            if (!it) return false;
+            const ev = evaluatePromoForItem(it.note, it.pkg, it.unit, it.qty);
+            if (ev?.free?.isQualified) return false;
+          } else if (notice.id.endsWith(discSuffix)) {
+            const itemId = notice.id.slice(0, -discSuffix.length);
+            if (!aliveIds.has(itemId)) return false;
+            const it = draft.items.find((x) => x.id === itemId);
+            if (!it) return false;
+            const tr = result.tracking[it.id];
+            const isFreeDismissed =
+              tr?.dismissedFreeAtQty !== undefined &&
+              tr?.dismissedFreeAtQty !== null &&
+              Math.abs(tr.dismissedFreeAtQty - it.qty) < 1e-9;
+            const autoFreeId = buildPromoFreeRowId(it.id);
+            const pairedFree =
+              draft.items.find((f) => f.statusMode === 'free' && f.id === autoFreeId) ??
+              draft.items.find((f) => f.statusMode === 'free' && doesFreeRowMatchMainItem(f, it));
+            const ev = evaluatePromoForItem(it.note, it.pkg, it.unit, it.qty, {
+              actualFreeQty: isFreeDismissed
+                ? 0
+                : pairedFree
+                  ? Math.max(0, Number(pairedFree.qty) || 0)
+                  : undefined,
+              freeDismissed: isFreeDismissed,
+            });
+            if (ev?.discount?.isQualified) return false;
+          } else if (notice.id.endsWith(packSuffix)) {
+            const itemId = notice.id.slice(0, -packSuffix.length);
+            if (!aliveIds.has(itemId)) return false;
+          }
+          return true;
+        });
+        return next.length === prev.length ? prev : next;
+      });
+    }
+    if (result.changed) {
+      onUpdateDraft((prev) =>
+        prev.items === draft.items ? { ...prev, items: result.items } : prev
+      );
+    }
+  }, [draft.items, promoTracking, products, onUpdateDraft]);
+
+  const promoEvalMap = useMemo(() => {
+    const map = new Map<string, PromoEvaluation>();
+    const claimedFreeIds = new Set<string>();
+    const freeById = new Map<string, QuotationItem>();
+    for (const it of draft.items) {
+      if (it.statusMode === 'free') freeById.set(it.id, it);
+    }
+    for (const it of draft.items) {
+      if (it.statusMode !== 'normal') continue;
+      const autoFreeId = buildPromoFreeRowId(it.id);
+      if (freeById.has(autoFreeId)) claimedFreeIds.add(autoFreeId);
+    }
+    for (const it of draft.items) {
+      if (it.statusMode !== 'normal') continue;
+      const tr = promoTracking[it.id];
+      const freeDismissed =
+        tr?.dismissedFreeAtQty !== undefined &&
+        tr?.dismissedFreeAtQty !== null &&
+        Math.abs(tr.dismissedFreeAtQty - it.qty) < 1e-9;
+
+      let pairedFree: QuotationItem | undefined = freeById.get(buildPromoFreeRowId(it.id));
+      if (!pairedFree) {
+        for (const candidate of draft.items) {
+          if (claimedFreeIds.has(candidate.id)) continue;
+          if (doesFreeRowMatchMainItem(candidate, it)) {
+            pairedFree = candidate;
+            claimedFreeIds.add(candidate.id);
+            break;
+          }
+        }
+      }
+
+      const ev = evaluatePromoForItem(it.note, it.pkg, it.unit, it.qty, {
+        actualFreeQty: freeDismissed
+          ? 0
+          : pairedFree
+            ? Math.max(0, Number(pairedFree.qty) || 0)
+            : undefined,
+        freeDismissed,
+      });
+      if (ev) map.set(it.id, ev);
+    }
+    return map;
+  }, [draft.items, promoTracking]);
+
+  const packRuleMap = useMemo(() => {
+    const map = new Map<string, MandatoryPackRule>();
+    for (const it of draft.items) {
+      if (it.statusMode !== 'normal') continue;
+      const pr = parseMandatoryPackRule(it.note, it.pkg, it.unit);
+      if (pr) map.set(it.id, pr);
+    }
+    return map;
+  }, [draft.items]);
+
+  const handleCommitQty = (item: QuotationItem, rawQty: number): number => {
+    const packRule = item.statusMode === 'normal' ? packRuleMap.get(item.id) : undefined;
+    if (packRule?.status === 'enforced' && packRule.packSize !== null) {
+      const snapped = snapQtyToPack(rawQty, packRule.packSize);
+      if (snapped.adjusted) {
+        const msg = buildPackAdjustmentNotice(item.name, packRule, rawQty, snapped.nextQty);
+        const noticeId = `${item.id}-pack-adjusted`;
+        setPromoNotices((prev) => [
+          ...prev.filter((n) => n.id !== noticeId),
+          {
+            id: noticeId,
+            kind: 'pack_adjusted',
+            messageTh: msg.th,
+            messageEn: msg.en,
+          },
+        ]);
+      }
+      updateItem(item.id, { qty: snapped.nextQty });
+      return snapped.nextQty;
+    }
+    updateItem(item.id, { qty: rawQty });
+    return rawQty;
+  };
+
+  const handleStepPackQty = (item: QuotationItem, delta: -1 | 1) => {
+    const packRule = item.statusMode === 'normal' ? packRuleMap.get(item.id) : undefined;
+    if (!packRule || packRule.status !== 'enforced' || packRule.packSize === null) return;
+    const nextQty = stepQtyByPack(item.qty, packRule.packSize, delta);
+    const noticeId = `${item.id}-pack-adjusted`;
+    setPromoNotices((prev) => prev.filter((n) => n.id !== noticeId));
+    updateItem(item.id, { qty: nextQty });
+  };
+
+  const handleCancelPromoDiscount = (item: QuotationItem) => {
+    const prevT = promoTrackingRef.current[item.id] ?? {};
+    const nextT: PromoItemTracking = {
+      ...prevT,
+      appliedMode: null,
+      appliedDiscountPct: null,
+      appliedCustomDiscount: null,
+      appliedUnitPrice: null,
+      appliedDiscountLabel: null,
+      appliedPromoBadgeTh: null,
+      appliedPromoBadgeEn: null,
+      originalCustomDiscount: null,
+      originalItemDiscVal: null,
+      originalPrice: null,
+      dismissedDiscountAtQty: item.qty,
+    };
+    commitPromoTracking({
+      ...promoTrackingRef.current,
+      [item.id]: nextT,
+    });
+    onUpdateDraft((prev) => ({
+      ...prev,
+      items: prev.items.map((it) => {
+        if (it.id !== item.id) return it;
+        if (prevT.appliedMode === 'unitPrice') {
+          return {
+            ...it,
+            customPrice:
+              prevT.originalPrice !== undefined && prevT.originalPrice !== null
+                ? prevT.originalPrice
+                : it.basePrice,
+          };
+        }
+        return {
+          ...it,
+          customDiscount: prevT.originalCustomDiscount ?? it.customDiscount,
+          itemDiscVal: prevT.originalItemDiscVal ?? 0,
+        };
+      }),
+    }));
+  };
+
+  const applyPromoDiscountNow = (
+    item: QuotationItem,
+    rule: PromoDiscountRule,
+    baseTierRule?: PromoDiscountRule | null
+  ) => {
+    const prevT = promoTrackingRef.current[item.id] ?? {};
+
+    if (rule.discountType === 'unitBaht') {
+      const origPrice = Math.round(
+        Math.max(0, Number.isFinite(item.customPrice) ? item.customPrice : item.basePrice) * 100
+      ) / 100;
+      const newPrice = Math.max(0, Math.round((origPrice - rule.amountPerUnit) * 100) / 100);
+      const badge = buildUnitBahtBadge(rule, origPrice);
+      commitPromoTracking({
+        ...promoTrackingRef.current,
+        [item.id]: {
+          ...prevT,
+          appliedMode: 'unitPrice',
+          originalPrice: origPrice,
+          appliedUnitPrice: newPrice,
+          appliedDiscountPct: null,
+          appliedCustomDiscount: null,
+          originalCustomDiscount: null,
+          originalItemDiscVal: null,
+          appliedDiscountLabel: rule.label,
+          appliedPromoBadgeTh: badge.th,
+          appliedPromoBadgeEn: badge.en,
+          manualPriceTouched: false,
+          dismissedDiscountAtQty: null,
+        },
+      });
+      onUpdateDraft((prev) => ({
+        ...prev,
+        items: prev.items.map((it) =>
+          it.id === item.id ? { ...it, customPrice: newPrice } : it
+        ),
+      }));
+      return;
+    }
+
+    const strategy = resolveTieredPercentStrategy(item.customDiscount, rule, baseTierRule);
+    if (strategy.action !== 'extra' && strategy.action !== 'replace') return;
+
+    commitPromoTracking({
+      ...promoTrackingRef.current,
+      [item.id]: {
+        ...prevT,
+        appliedMode: strategy.action === 'replace' ? 'replace' : 'extra',
+        originalCustomDiscount: item.customDiscount,
+        originalItemDiscVal: Number(item.itemDiscVal) || 0,
+        originalPrice: null,
+        appliedUnitPrice: null,
+        appliedCustomDiscount: strategy.targetCustomDiscount,
+        appliedDiscountPct: strategy.targetItemDiscVal,
+        appliedDiscountLabel: strategy.badgeTh,
+        appliedPromoBadgeTh: strategy.badgeTh,
+        appliedPromoBadgeEn: strategy.badgeEn,
+        dismissedDiscountAtQty: null,
+      },
+    });
+    onUpdateDraft((prev) => ({
+      ...prev,
+      items: prev.items.map((it) =>
+        it.id === item.id
+          ? {
+              ...it,
+              customDiscount: strategy.targetCustomDiscount,
+              itemDiscVal: strategy.targetItemDiscVal,
+            }
+          : it
+      ),
+    }));
+  };
+
+  const handleApplyPromoDiscount = (
+    item: QuotationItem,
+    rule: PromoDiscountRule,
+    baseTierRule?: PromoDiscountRule | null
+  ) => {
+    const prevT = promoTrackingRef.current[item.id];
+    if (rule.discountType === 'unitBaht') {
+      const curPrice = Number.isFinite(item.customPrice) ? item.customPrice : item.basePrice;
+      const isOwned = prevT?.appliedMode === 'unitPrice';
+      const hasManualPrice =
+        !isOwned && (prevT?.manualPriceTouched || Math.abs(curPrice - item.basePrice) > 0.005);
+
+      if (hasManualPrice) {
+        const nextPrice = Math.max(0, Math.round((curPrice - rule.amountPerUnit) * 100) / 100);
+        setPromoConfirm({
+          open: true,
+          itemId: item.id,
+          itemName: item.name,
+          mode: 'unitBaht',
+          currentSummaryTh: `ราคา ${formatPromoPrice2(curPrice)} บาท`,
+          currentSummaryEn: `price ${formatPromoPrice2(curPrice)} THB`,
+          targetSummaryTh: `${formatPromoPrice2(nextPrice)} บาท (${rule.label})`,
+          targetSummaryEn: `${formatPromoPrice2(nextPrice)} THB (${rule.label})`,
+          rule,
+        });
+        return;
+      }
+      applyPromoDiscountNow(item, rule, baseTierRule);
+      return;
+    }
+
+    const currentExtra = Number(item.itemDiscVal) || 0;
+    const isPromoOwned =
+      prevT?.appliedMode === 'extra' || prevT?.appliedMode === 'replace';
+
+    if (currentExtra > 0 && !isPromoOwned) {
+      setPromoConfirm({
+        open: true,
+        itemId: item.id,
+        itemName: item.name,
+        mode: 'percent',
+        currentSummaryTh: `ลดพิเศษ ${currentExtra}% ที่กรอกเอง`,
+        currentSummaryEn: `manual ${currentExtra}% extra discount`,
+        targetSummaryTh: `"${rule.label}"`,
+        targetSummaryEn: `"${rule.label}"`,
+        rule,
+        baseTierRule,
+      });
+      return;
+    }
+    applyPromoDiscountNow(item, rule, baseTierRule);
+  };
+
+  const renderPromoBadgeAndControls = (
+    item: QuotationItem,
+    isMobile: boolean
+  ): React.ReactNode => {
+    const packRule = item.statusMode === 'normal' ? packRuleMap.get(item.id) : undefined;
+    const isPackMismatch =
+      packRule?.status === 'enforced' &&
+      packRule.packSize !== null &&
+      !isQtyMultipleOfPack(item.qty, packRule.packSize);
+    const isPackWarning = packRule?.status === 'warning';
+    const suggestedPackQty =
+      isPackMismatch && packRule?.packSize !== null
+        ? snapQtyToPack(item.qty, packRule.packSize).nextQty
+        : null;
+
+    const btnSizeCls = isMobile
+      ? 'min-h-[44px] px-3 py-1.5 text-xs'
+      : 'px-2.5 py-1 text-[11px]';
+
+    const packAlertBar =
+      isPackWarning && packRule?.warningTh ? (
+        <div className="print:hidden flex flex-wrap items-center justify-between gap-2 text-[11px] leading-snug rounded-lg border px-2.5 py-1.5 bg-[#FF9500]/[0.10] dark:bg-[#FF9F0A]/[0.16] border-[#FF9500]/30 dark:border-[#FF9F0A]/35 text-[#9A4E00] dark:text-[#FFD60A]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span className="font-medium break-words">
+              {t(packRule.warningTh, packRule.warningEn || packRule.warningTh)}
+            </span>
+          </div>
+        </div>
+      ) : isPackMismatch && packRule && suggestedPackQty !== null ? (
+        <div className="print:hidden flex flex-wrap items-center justify-between gap-2 text-[11px] leading-snug rounded-lg border px-2.5 py-1.5 bg-[#FF9500]/[0.10] dark:bg-[#FF9F0A]/[0.16] border-[#FF9500]/30 dark:border-[#FF9F0A]/35 text-[#9A4E00] dark:text-[#FFD60A]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span className="font-medium break-words">
+              {t(
+                `จำนวน ${formatPromoNumCompact(item.qty)} ไม่เต็มแพ็ก (${packRule.badgeTh}) — กรุณาตรวจสอบก่อนบันทึก`,
+                `Qty ${formatPromoNumCompact(item.qty)} is not a multiple of ${packRule.badgeEn}`
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleCommitQty(item, suggestedPackQty)}
+            className={`${btnSizeCls} rounded-md font-semibold bg-[#FF9500] hover:bg-[#E08600] dark:bg-[#FF9F0A] dark:text-[#1D1D1F] text-white transition-colors whitespace-nowrap cursor-pointer`}
+          >
+            {t(
+              `ปรับเป็น ${formatPromoNumCompact(suggestedPackQty)}`,
+              `Set ${formatPromoNumCompact(suggestedPackQty)}`
+            )}
+          </button>
+        </div>
+      ) : null;
+
+    const ev = promoEvalMap.get(item.id);
+    if (!ev) {
+      return packAlertBar;
+    }
+    const track = promoTracking[item.id];
+    const discEval = ev.discount ?? null;
+    const discRule = discEval?.rule ?? null;
+    const currentExtra = Number(item.itemDiscVal) || 0;
+    const curPrice = Number.isFinite(item.customPrice) ? item.customPrice : item.basePrice;
+
+    const isAutoUnitPriceActive =
+      Boolean(discRule?.discountType === 'unitBaht') &&
+      track?.appliedMode === 'unitPrice' &&
+      track?.appliedUnitPrice !== undefined &&
+      track?.appliedUnitPrice !== null &&
+      Math.abs(curPrice - track.appliedUnitPrice) < 0.005;
+
+    const isAutoPercentActive =
+      Boolean(discRule?.discountType === 'percent') &&
+      (track?.appliedMode === 'extra' || track?.appliedMode === 'replace');
+
+    const isAutoDiscountActive = isAutoUnitPriceActive || isAutoPercentActive;
+
+    const percentStrategy =
+      discRule && discRule.discountType === 'percent' && !isAutoPercentActive
+        ? resolveTieredPercentStrategy(item.customDiscount, discRule, discEval?.baseTierRule)
+        : null;
+
+    const isEqualPercentNote = percentStrategy?.action === 'equal';
+    const isBaseAmountNote = percentStrategy?.action === 'textOnly';
+
+    const isManualUnitPriceBlocking =
+      Boolean(discEval?.isQualified) &&
+      discRule?.discountType === 'unitBaht' &&
+      !isAutoUnitPriceActive &&
+      Boolean(track?.manualPriceTouched || Math.abs(curPrice - item.basePrice) > 0.005);
+
+    const isManualPercentBlocking =
+      Boolean(discEval?.isQualified) &&
+      discRule?.discountType === 'percent' &&
+      !isAutoPercentActive &&
+      !isEqualPercentNote &&
+      !isBaseAmountNote &&
+      currentExtra > 0;
+
+    const isManualBlocking = isManualUnitPriceBlocking || isManualPercentBlocking;
+
+    const isDismissedDiscCanApply =
+      Boolean(discEval?.isQualified) &&
+      !isAutoDiscountActive &&
+      !isManualBlocking &&
+      !isEqualPercentNote &&
+      !isBaseAmountNote &&
+      track?.dismissedDiscountAtQty !== undefined &&
+      track?.dismissedDiscountAtQty !== null;
+
+    const matchedFreeRow = draft.items.find(
+      (x) =>
+        x.statusMode === 'free' &&
+        (x.id === buildPromoFreeRowId(item.id) || doesFreeRowMatchMainItem(x, item))
+    );
+    const activeFreeQty = matchedFreeRow
+      ? Math.max(0, Number(matchedFreeRow.qty) || 0)
+      : 0;
+    const showNearFree = Boolean(ev.free?.isNearNext);
+    const showActiveFree = Boolean(ev.free?.isQualified && matchedFreeRow && activeFreeQty > 0);
+    const showNearDisc = Boolean(discEval?.isNear);
+    const showNearNextTier = Boolean(discEval?.isNearNextTier && discEval?.nextRule);
+    const showTextOnly =
+      ev.parsed.kind === 'textOnly' ||
+      Boolean(ev.parsed.extraTextNote) ||
+      isEqualPercentNote ||
+      isBaseAmountNote;
+
+    if (
+      !showNearFree &&
+      !showActiveFree &&
+      !showNearDisc &&
+      !showNearNextTier &&
+      !isAutoDiscountActive &&
+      !isManualBlocking &&
+      !isDismissedDiscCanApply &&
+      !showTextOnly
+    ) {
+      return packAlertBar;
+    }
+
+    const unitProj =
+      discRule?.discountType === 'unitBaht' && (showNearDisc || isAutoUnitPriceActive)
+        ? computeUnitBahtProjection(item, discRule, track?.originalPrice)
+        : null;
+
+    const toneCls =
+      isAutoDiscountActive || showActiveFree
+        ? 'bg-[#34C759]/[0.08] dark:bg-[#30D158]/[0.14] border-[#34C759]/25 dark:border-[#30D158]/30 text-[#1D5E2E] dark:text-[#A9F0BA]'
+        : showNearFree || showNearDisc || showNearNextTier
+          ? 'bg-[#007AFF]/[0.07] dark:bg-[#0A84FF]/[0.14] border-[#007AFF]/20 dark:border-[#0A84FF]/30 text-[#00408A] dark:text-[#9FD0FF]'
+          : 'bg-[#F2F2F7]/80 dark:bg-[#2C2C2E]/80 border-[var(--macos-hairline)] text-[var(--macos-text-secondary)]';
+
+    const applyBtnLabelTh =
+      discRule?.discountType === 'unitBaht'
+        ? `ใช้โปรลด ${formatPromoNumCompact(discRule.amountPerUnit)} บาท`
+        : discRule?.isFollowExtra
+          ? `ใช้โปร (${discRule.label})`
+          : `ใช้โปรลด ${discRule?.discountPercent ?? 0}%`;
+    const applyBtnLabelEn =
+      discRule?.discountType === 'unitBaht'
+        ? `Apply -${formatPromoNumCompact(discRule.amountPerUnit)} THB`
+        : `Apply ${discRule?.discountPercent ?? 0}%`;
+
+    const hasCombinedQualifiedSummary = Boolean(
+      showActiveFree &&
+        ev.free &&
+        isAutoDiscountActive &&
+        discRule &&
+        discEval &&
+        discEval.freeQtyCounted > 0
+    );
+    const hasCombinedNearSummary = Boolean(
+      showActiveFree &&
+        ev.free &&
+        showNearDisc &&
+        discEval &&
+        discEval.freeQtyCounted > 0
+    );
+    const mergeNearFreeIntoDisc = Boolean(
+      showNearFree &&
+        ev.free &&
+        showNearDisc &&
+        discEval &&
+        Math.abs(ev.free.shortQty - discEval.shortQty) < 1e-6
+    );
+    const buildCombinedTargetPrefixTh = (rule: PromoDiscountRule, billed: number, free: number, total: number) => {
+      const expr = `(${formatPromoNumCompact(billed)} + ${formatPromoNumCompact(free)} = ${formatPromoNumCompact(total)})`;
+      if (rule.sourceKind === 'carton') return `ครบยกลัง ${expr}`;
+      if (rule.sourceKind === 'pack') {
+        const packPrefix = rule.label.replace(/(?:ลด|ตาม).*$/, '').trim();
+        return `ครบ${packPrefix || 'แพ็ก'} ${expr}`;
+      }
+      return `ครบเป้า ${expr}`;
+    };
+
+    const promoCard = (
+      <div
+        className={`print:hidden flex flex-wrap items-center justify-between gap-2 text-[11px] leading-snug rounded-lg border px-2.5 py-1.5 ${toneCls}`}
+      >
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+          {ev.free && !discRule ? (
+            <Gift className="w-3.5 h-3.5 shrink-0 opacity-85" />
+          ) : (
+            <Tag className="w-3.5 h-3.5 shrink-0 opacity-85" />
+          )}
+
+          {hasCombinedQualifiedSummary && discRule && discEval && (
+            <span className="font-semibold">
+              {t(
+                `แถม ${formatPromoNumCompact(activeFreeQty)} ${item.unit || ''} · ${buildCombinedTargetPrefixTh(
+                  discRule,
+                  item.qty,
+                  discEval.freeQtyCounted,
+                  discEval.countedQty
+                )} ${track?.appliedPromoBadgeTh || discRule.label}`,
+                `Free ${formatPromoNumCompact(activeFreeQty)} ${item.unit || ''} · Reached target (${formatPromoNumCompact(item.qty)} + ${formatPromoNumCompact(discEval.freeQtyCounted)} = ${formatPromoNumCompact(discEval.countedQty)}) ${track?.appliedPromoBadgeEn || discRule.label}`
+              )}
+            </span>
+          )}
+
+          {!hasCombinedQualifiedSummary && hasCombinedNearSummary && discEval && (
+            <span className="font-semibold">
+              {t(
+                `แถม ${formatPromoNumCompact(activeFreeQty)} ${item.unit || ''} (รวม ${formatPromoNumCompact(item.qty)} + ${formatPromoNumCompact(discEval.freeQtyCounted)} = ${formatPromoNumCompact(discEval.countedQty)})`,
+                `Free ${formatPromoNumCompact(activeFreeQty)} ${item.unit || ''} (total ${formatPromoNumCompact(item.qty)} + ${formatPromoNumCompact(discEval.freeQtyCounted)} = ${formatPromoNumCompact(discEval.countedQty)})`
+              )}
+            </span>
+          )}
+
+          {!hasCombinedQualifiedSummary &&
+            !hasCombinedNearSummary &&
+            showActiveFree &&
+            ev.free && (
+              <span className="font-semibold">
+                {t(
+                  `แถมอัตโนมัติ ${formatPromoNumCompact(activeFreeQty)} ${item.unit || ''}`,
+                  `Auto-free ${formatPromoNumCompact(activeFreeQty)} ${item.unit || ''}`
+                )}
+                <span className="font-normal opacity-80"> ({ev.free.rule.label})</span>
+              </span>
+            )}
+
+          {!hasCombinedQualifiedSummary && isAutoDiscountActive && discRule && (
+            <span className="font-semibold">
+              {showActiveFree ? '· ' : ''}
+              {t(
+                `ใช้โปร: ${track?.appliedPromoBadgeTh || discRule.label}`,
+                `Applied promo: ${track?.appliedPromoBadgeEn || discRule.label}`
+              )}
+            </span>
+          )}
+
+          {showNearFree && !mergeNearFreeIntoDisc && ev.free && (
+            <span>
+              {showActiveFree || isAutoDiscountActive ? '· ' : ''}
+              {ev.free.earnedFreeQty > 0
+                ? t(
+                    `ขาดอีก ${ev.free.shortQty} ${item.unit || ''} เพื่อรับเพิ่มแถม ${ev.free.nextFreeQty} (รวมแถม ${ev.free.totalIfToppedUp})`,
+                    `Add ${ev.free.shortQty} more ${item.unit || ''} for +${ev.free.nextFreeQty} free (total ${ev.free.totalIfToppedUp})`
+                  )
+                : t(
+                    `ขาดอีก ${ev.free.shortQty} ${item.unit || ''} เพื่อรับแถม ${ev.free.nextFreeQty}`,
+                    `Add ${ev.free.shortQty} more ${item.unit || ''} for ${ev.free.nextFreeQty} free`
+                  )}
+            </span>
+          )}
+
+          {showNearDisc && discEval && (
+            <span>
+              {showActiveFree || (showNearFree && !mergeNearFreeIntoDisc) ? '· ' : ''}
+              {discRule?.discountType === 'unitBaht' && unitProj
+                ? t(
+                    `ขาดอีก ${discEval.shortQty} ${item.unit || ''} เพื่อรับ ${discRule.label} · ราคาใหม่ ${formatPromoPrice2(unitProj.newPrice)} (ยอด ${discRule.targetQty} ${item.unit || ''}: ${formatPromoPrice2(unitProj.beforeTotalAtTarget)} → ${formatPromoPrice2(unitProj.afterTotalAtTarget)})`,
+                    `Add ${discEval.shortQty} more ${item.unit || ''} for ${discRule.label} · New price ${formatPromoPrice2(unitProj.newPrice)} (${discRule.targetQty} ${item.unit || ''}: ${formatPromoPrice2(unitProj.beforeTotalAtTarget)} → ${formatPromoPrice2(unitProj.afterTotalAtTarget)})`
+                  )
+                : mergeNearFreeIntoDisc && ev.free
+                  ? t(
+                      `ขาดอีก ${discEval.shortQty} ${item.unit || ''} เพื่อรับ ${discEval.rule.label} และแถมเพิ่ม ${ev.free.nextFreeQty} (รวมแถม ${ev.free.totalIfToppedUp})`,
+                      `Add ${discEval.shortQty} more ${item.unit || ''} for ${discEval.rule.label} and +${ev.free.nextFreeQty} free (total ${ev.free.totalIfToppedUp})`
+                    )
+                  : t(
+                      `ขาดอีก ${discEval.shortQty} ${item.unit || ''} เพื่อรับ ${discEval.rule.label}`,
+                      `Add ${discEval.shortQty} more ${item.unit || ''} for ${discEval.rule.label}`
+                    )}
+            </span>
+          )}
+
+          {showNearNextTier && discEval?.nextRule && (
+            <span>
+              {isAutoDiscountActive || showActiveFree ? '· ' : ''}
+              {t(
+                `ขาดอีก ${discEval.nextShortQty} ${item.unit || ''} เพื่อรับ ${discEval.nextRule.label}`,
+                `Add ${discEval.nextShortQty} more ${item.unit || ''} for ${discEval.nextRule.label}`
+              )}
+            </span>
+          )}
+
+          {isManualUnitPriceBlocking && discRule && (
+            <span>
+              {t(
+                `เข้าเงื่อนไข ${discRule.label} (คงราคาที่กรอกเอง ${formatPromoPrice2(curPrice)})`,
+                `Qualified for ${discRule.label} (manual price ${formatPromoPrice2(curPrice)} kept)`
+              )}
+            </span>
+          )}
+
+          {isManualPercentBlocking && discRule && (
+            <span>
+              {t(
+                `เข้าเงื่อนไข ${discRule.label} (มีลดพิเศษที่กรอกเอง ${currentExtra}%)`,
+                `Qualified for ${discRule.label} (manual ${currentExtra}% kept)`
+              )}
+            </span>
+          )}
+
+          {isDismissedDiscCanApply && discRule && (
+            <span>
+              {t(
+                `เข้าเงื่อนไข ${discRule.label} (ยกเลิกไว้ที่จำนวนนี้)`,
+                `Qualified for ${discRule.label} (dismissed at this qty)`
+              )}
+            </span>
+          )}
+
+          {isEqualPercentNote && percentStrategy?.action === 'equal' && (
+            <span className="text-[var(--macos-text-secondary)]">
+              {t(percentStrategy.messageTh, percentStrategy.messageEn)}
+            </span>
+          )}
+
+          {isBaseAmountNote && discRule && (
+            <span className="text-[var(--macos-text-secondary)]">
+              {t(
+                `หมายเหตุโปร: ${ev.parsed.rawNote} (ส่วนลดเดิม "${item.customDiscount}" เป็นจำนวนเงิน — ไม่คำนวณอัตโนมัติ)`,
+                `Promo note: ${ev.parsed.rawNote} (Baht discount "${item.customDiscount}" — text only)`
+              )}
+            </span>
+          )}
+
+          {ev.parsed.kind === 'textOnly' && (
+            <span className="text-[var(--macos-text-secondary)]">
+              {t(`หมายเหตุโปร: ${ev.parsed.rawNote}`, `Promo note: ${ev.parsed.rawNote}`)}
+            </span>
+          )}
+
+          {ev.parsed.kind !== 'textOnly' && ev.parsed.extraTextNote && (
+            <span className="opacity-80">
+              · {t(`เพิ่มเติม: ${ev.parsed.extraTextNote}`, `Note: ${ev.parsed.extraTextNote}`)}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {isAutoDiscountActive && (
+            <button
+              type="button"
+              onClick={() => handleCancelPromoDiscount(item)}
+              className={`${btnSizeCls} rounded-md font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#D70015] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.08] transition-colors whitespace-nowrap cursor-pointer`}
+            >
+              {t('ยกเลิกโปร', 'Cancel promo')}
+            </button>
+          )}
+
+          {(isManualBlocking || isDismissedDiscCanApply) && discRule && (
+            <button
+              type="button"
+              onClick={() => handleApplyPromoDiscount(item, discRule, discEval?.baseTierRule)}
+              className={`${btnSizeCls} rounded-md font-semibold bg-[#007AFF] hover:bg-[#0066D6] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white transition-colors whitespace-nowrap cursor-pointer`}
+            >
+              {t(applyBtnLabelTh, applyBtnLabelEn)}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+
+    if (!packAlertBar) return promoCard;
+    return (
+      <div className="print:hidden space-y-1.5">
+        {packAlertBar}
+        {promoCard}
+      </div>
+    );
+  };
+  // [PROMO_HINT_END]
 
   const deferredProductQuery = useDeferredValue(productSearchQuery);
   const deferredPickerQuery = useDeferredValue(allPickerQuery);
@@ -481,7 +1355,10 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   }, []);
 
   const handleAddProduct = (p: Product, options?: { fromCatalogModal?: boolean }) => {
-    const newItem = createQuotationItemFromProduct(p, draft.paymentTerm, 1);
+    // [PROMO_HINT_START]
+    const initialQty = getInitialPromoPackQty(p.note, p.pkg, p.unit);
+    // [PROMO_HINT_END]
+    const newItem = createQuotationItemFromProduct(p, draft.paymentTerm, initialQty);
     onUpdateDraft((prev) => ({
       ...prev,
       items: [...prev.items, { ...newItem, cashPercent: newItem.cashPercent }],
@@ -507,6 +1384,45 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   };
 
   const updateItem = (id: string, patch: Partial<QuotationItem>) => {
+    // [PROMO_HINT_START]
+    const editingPrice = 'customPrice' in patch;
+    const editingDisc = 'itemDiscVal' in patch || 'customDiscount' in patch;
+    if (editingPrice || editingDisc) {
+      const targetItem = draft.items.find((it) => it.id === id);
+      const prevT = promoTrackingRef.current[id] ?? {};
+      const nextT: PromoItemTracking = { ...prevT };
+      if (editingPrice) {
+        nextT.manualPriceTouched = true;
+        if (prevT.appliedMode === 'unitPrice') {
+          nextT.appliedMode = null;
+          nextT.appliedUnitPrice = null;
+          nextT.appliedDiscountLabel = null;
+          nextT.appliedPromoBadgeTh = null;
+          nextT.appliedPromoBadgeEn = null;
+          nextT.originalPrice = null;
+          nextT.dismissedDiscountAtQty = targetItem ? targetItem.qty : prevT.dismissedDiscountAtQty;
+        }
+      }
+      if (editingDisc && (prevT.appliedMode === 'extra' || prevT.appliedMode === 'replace' || 'itemDiscVal' in patch)) {
+        if (prevT.appliedMode !== 'unitPrice') {
+          nextT.appliedMode = null;
+          nextT.appliedCustomDiscount = null;
+          nextT.appliedDiscountPct = null;
+          nextT.appliedDiscountLabel = null;
+          nextT.appliedPromoBadgeTh = null;
+          nextT.appliedPromoBadgeEn = null;
+          nextT.originalCustomDiscount = null;
+          nextT.originalItemDiscVal = null;
+          nextT.dismissedDiscountAtQty = targetItem ? targetItem.qty : prevT.dismissedDiscountAtQty;
+        }
+      }
+      promoTrackingRef.current = {
+        ...promoTrackingRef.current,
+        [id]: nextT,
+      };
+      setPromoTracking(promoTrackingRef.current);
+    }
+    // [PROMO_HINT_END]
     onUpdateDraft((prev) => ({
       ...prev,
       items: prev.items.map((it) => (it.id === id ? { ...it, ...patch } : it)),
@@ -532,6 +1448,28 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
     if (!snap.removed) return;
     const removedItem = snap.removed;
     const removedIdx = snap.removedIndex;
+    // [PROMO_HINT_START]
+    const removedAutoFreeParentId =
+      getPromoFreeParentId(removedItem.id) ??
+      (removedItem.statusMode === 'free'
+        ? draft.items.find(
+            (it) => it.statusMode === 'normal' && doesFreeRowMatchMainItem(removedItem, it)
+          )?.id ?? null
+        : null);
+    if (removedAutoFreeParentId) {
+      const parentItem = draft.items.find((it) => it.id === removedAutoFreeParentId);
+      if (parentItem) {
+        const prevT = promoTrackingRef.current[removedAutoFreeParentId] ?? {};
+        commitPromoTracking({
+          ...promoTrackingRef.current,
+          [removedAutoFreeParentId]: {
+            ...prevT,
+            dismissedFreeAtQty: parentItem.qty,
+          },
+        });
+      }
+    }
+    // [PROMO_HINT_END]
     onUpdateDraft((prev) => ({
       ...prev,
       items: prev.items.filter((it) => it.id !== id),
@@ -542,6 +1480,18 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       messageEn: `Removed "${removedItem.name}"`,
       durationMs: 6000,
       onUndo: () => {
+        // [PROMO_HINT_START]
+        if (removedAutoFreeParentId) {
+          const prevT = promoTrackingRef.current[removedAutoFreeParentId] ?? {};
+          commitPromoTracking({
+            ...promoTrackingRef.current,
+            [removedAutoFreeParentId]: {
+              ...prevT,
+              dismissedFreeAtQty: null,
+            },
+          });
+        }
+        // [PROMO_HINT_END]
         onUpdateDraft((prev) => {
           if (prev.items.some((it) => it.id === removedItem.id)) return prev;
           return {
@@ -641,6 +1591,15 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
     }
   };
 
+  const executeSaveQuotation = async () => {
+    setSaving(true);
+    try {
+      await onSaveQuotation();
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!draft.customerName.trim()) {
       onAlert(t('แจ้งเตือน', 'Notice'), t('กรุณาระบุชื่อลูกค้าก่อนบันทึก', 'Please enter a customer name before saving'), 'warning');
@@ -650,12 +1609,14 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       onAlert(t('แจ้งเตือน', 'Notice'), t('กรุณาเลือกรายการสินค้าในใบเสนอราคาก่อนบันทึก', 'Please add at least one item before saving'), 'warning');
       return;
     }
-    setSaving(true);
-    try {
-      await onSaveQuotation();
-    } finally {
-      setSaving(false);
+    // [PROMO_HINT_START]
+    const mismatches = findMandatoryPackMismatches(draft.items);
+    if (mismatches.length > 0) {
+      setSavePackConfirm({ open: true, mismatches });
+      return;
     }
+    // [PROMO_HINT_END]
+    await executeSaveQuotation();
   };
 
   const handlePrintPdf = () => {
@@ -1523,6 +2484,33 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
 
       {/* Items Editor (Desktop Table + Mobile Cards) */}
       <div className="macos-panel overflow-hidden print:hidden">
+        {/* [PROMO_HINT_START] */}
+        {promoNotices.length > 0 && (
+          <div className="print:hidden border-b border-amber-200/70 dark:border-amber-800/60 bg-amber-50/90 dark:bg-amber-950/40 px-3.5 py-2 space-y-1.5">
+            {promoNotices.map((notice) => (
+              <div
+                key={notice.id}
+                role="status"
+                className="flex items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-100"
+              >
+                <span className="min-w-0 break-words">
+                  {t(notice.messageTh, notice.messageEn)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPromoNotices((prev) => prev.filter((n) => n.id !== notice.id))
+                  }
+                  aria-label={t('ปิดแจ้งเตือนโปรโมชั่น', 'Dismiss promo notice')}
+                  className="shrink-0 min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-md text-amber-800 dark:text-amber-300 hover:bg-amber-200/60 dark:hover:bg-amber-900/50 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {/* [PROMO_HINT_END] */}
         {draft.items.length === 0 ? (
           <div className="py-12 px-4 text-center text-sm font-medium text-[var(--macos-text-secondary)]">
             {t(
@@ -1540,7 +2528,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                     <th className="p-3 text-center w-10 whitespace-nowrap">No.</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('รหัสสินค้า', 'Code')}</th>
                     <th className="p-3 text-center min-w-[230px]">{t('รายละเอียดสินค้า', 'Description')}</th>
-                    <th className="p-3 text-center w-24 whitespace-nowrap">{t('จำนวน', 'Qty')}</th>
+                    <th className="p-3 text-center min-w-[116px] w-32 whitespace-nowrap">{t('จำนวน', 'Qty')}</th>
                     <th className="p-3 text-center w-20 whitespace-nowrap">{t('หน่วย', 'Unit')}</th>
                     <th className="p-3 text-center w-28 whitespace-nowrap">{t('ราคา', 'Price')}</th>
                     <th className="p-3 text-center w-24 whitespace-nowrap">{t('ส่วนลด', 'Discount')}</th>
@@ -1597,6 +2585,14 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                         </td>
                         <td className="p-2.5 font-mono-nums font-semibold text-[#007AFF] dark:text-[#0A84FF] whitespace-nowrap">
                           <div>{item.code}</div>
+                          {/* [PROMO_HINT_START] */}
+                          {isAutoPromoFreeRowId(item.id) && (
+                            <span className="print:hidden mt-0.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-sans font-semibold bg-[#34C759]/[0.14] dark:bg-[#30D158]/[0.20] text-[#1D5E2E] dark:text-[#A9F0BA]">
+                              <Gift className="w-2.5 h-2.5" />
+                              {t('แถมอัตโนมัติ', 'Auto Free')}
+                            </span>
+                          )}
+                          {/* [PROMO_HINT_END] */}
                         </td>
                         <td className="p-2.5">
                           <input
@@ -1610,18 +2606,76 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                           />
                         </td>
                         <td className="p-2.5">
-                          <NumericInputCell
-                            value={item.qty}
-                            step="0.01"
-                            min={0.01}
-                            dataQtRow={idx}
-                            dataQtCol={1}
-                            ariaLabel={t(`จำนวน ${item.name}`, `Quantity ${item.name}`)}
-                            onKeyDown={(e) => handleTableCellKeyDown(e, idx, 1)}
-                            normalizeOnBlur={(raw) => parseQtyValue(raw)}
-                            onCommit={(val) => updateItem(item.id, { qty: val })}
-                            className="w-full text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1 text-xs font-bold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
-                          />
+                          {/* [PROMO_HINT_START] */}
+                          {(() => {
+                            const packRule =
+                              item.statusMode === 'normal' ? packRuleMap.get(item.id) : undefined;
+                            const isPackEnforced =
+                              packRule?.status === 'enforced' && packRule.packSize !== null;
+                            const isPackWarning = packRule?.status === 'warning';
+                            const isPackMismatch =
+                              isPackEnforced && !isQtyMultipleOfPack(item.qty, packRule.packSize!);
+                            const qtyInput = (
+                              <NumericInputCell
+                                value={item.qty}
+                                step="0.01"
+                                min={0.01}
+                                commitOnType={!isPackEnforced}
+                                dataQtRow={idx}
+                                dataQtCol={1}
+                                ariaLabel={t(`จำนวน ${item.name}`, `Quantity ${item.name}`)}
+                                onKeyDown={(e) => handleTableCellKeyDown(e, idx, 1)}
+                                normalizeOnBlur={(raw) => parseQtyValue(raw)}
+                                onCommit={(val) => handleCommitQty(item, val)}
+                                className="w-full min-w-[44px] text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1 text-xs font-bold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
+                              />
+                            );
+                            if (!packRule) return qtyInput;
+                            return (
+                              <div className="space-y-1">
+                                {isPackEnforced ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStepPackQty(item, -1)}
+                                      disabled={item.qty <= packRule.packSize!}
+                                      aria-label={t(
+                                        `ลดจำนวน ${item.name} ทีละ ${formatPromoNumCompact(packRule.packSize!)}`,
+                                        `Decrease ${item.name} by ${formatPromoNumCompact(packRule.packSize!)}`
+                                      )}
+                                      className="print:hidden shrink-0 w-6 h-[26px] inline-flex items-center justify-center rounded-md border border-[var(--macos-hairline)] bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                                    >
+                                      <Minus className="w-3 h-3" />
+                                    </button>
+                                    {qtyInput}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStepPackQty(item, 1)}
+                                      aria-label={t(
+                                        `เพิ่มจำนวน ${item.name} ทีละ ${formatPromoNumCompact(packRule.packSize!)}`,
+                                        `Increase ${item.name} by ${formatPromoNumCompact(packRule.packSize!)}`
+                                      )}
+                                      className="print:hidden shrink-0 w-6 h-[26px] inline-flex items-center justify-center rounded-md border border-[var(--macos-hairline)] bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] cursor-pointer"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  qtyInput
+                                )}
+                                <div
+                                  className={`print:hidden text-[10px] leading-tight font-semibold text-center break-words ${
+                                    isPackWarning || isPackMismatch
+                                      ? 'text-[#B25000] dark:text-[#FF9F0A]'
+                                      : 'text-[#00408A] dark:text-[#9FD0FF]'
+                                  }`}
+                                >
+                                  {t(packRule.badgeTh, packRule.badgeEn)}
+                                </div>
+                              </div>
+                            );
+                          })()}
+                          {/* [PROMO_HINT_END] */}
                         </td>
                         <td className="p-2.5">
                           <input
@@ -1651,6 +2705,22 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                             onCommit={(val) => updateItem(item.id, { customPrice: val })}
                             className="w-full text-right bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1 text-xs font-bold tabular-nums disabled:opacity-50 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                           />
+                          {/* [PROMO_HINT_START] */}
+                          {promoTracking[item.id]?.appliedMode === 'unitPrice' &&
+                            promoTracking[item.id]?.appliedUnitPrice !== undefined &&
+                            promoTracking[item.id]?.appliedUnitPrice !== null &&
+                            Math.abs(
+                              (Number(item.customPrice) || 0) -
+                                (promoTracking[item.id].appliedUnitPrice as number)
+                            ) < 0.005 && (
+                              <div className="print:hidden mt-1 text-[10px] leading-tight font-semibold text-right text-[#1D5E2E] dark:text-[#A9F0BA] break-words">
+                                {t(
+                                  promoTracking[item.id].appliedPromoBadgeTh || 'โปรโมชั่น',
+                                  promoTracking[item.id].appliedPromoBadgeEn || 'Promo'
+                                )}
+                              </div>
+                            )}
+                          {/* [PROMO_HINT_END] */}
                         </td>
                         <td className="p-2.5">
                           <input
@@ -1671,6 +2741,20 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                             onKeyDown={(e) => handleTableCellKeyDown(e, idx, 4)}
                             className="w-full text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1 text-xs disabled:opacity-50 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                           />
+                          {/* [PROMO_HINT_START] */}
+                          {promoTracking[item.id]?.appliedMode === 'replace' &&
+                            parseBaseDiscountInfo(item.customDiscount).displayLabel ===
+                              parseBaseDiscountInfo(
+                                promoTracking[item.id].appliedCustomDiscount ?? ''
+                              ).displayLabel && (
+                              <div className="print:hidden mt-1 text-[10px] leading-tight font-semibold text-center text-[#1D5E2E] dark:text-[#A9F0BA] break-words">
+                                {t(
+                                  promoTracking[item.id].appliedPromoBadgeTh || 'โปรโมชั่น',
+                                  promoTracking[item.id].appliedPromoBadgeEn || 'Promo'
+                                )}
+                              </div>
+                            )}
+                          {/* [PROMO_HINT_END] */}
                         </td>
                         <td className="p-2.5">
                           <NumericInputCell
@@ -1694,6 +2778,22 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                             onCommit={(val) => updateItem(item.id, { itemDiscVal: val })}
                             className="w-full text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1 text-xs tabular-nums disabled:opacity-50 text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                           />
+                          {/* [PROMO_HINT_START] */}
+                          {promoTracking[item.id]?.appliedMode === 'extra' &&
+                            promoTracking[item.id]?.appliedDiscountPct !== undefined &&
+                            promoTracking[item.id]?.appliedDiscountPct !== null &&
+                            Math.abs(
+                              (Number(item.itemDiscVal) || 0) -
+                                (promoTracking[item.id].appliedDiscountPct as number)
+                            ) < 1e-9 && (
+                              <div className="print:hidden mt-1 text-[10px] leading-tight font-semibold text-center text-[#1D5E2E] dark:text-[#A9F0BA] break-words">
+                                {t(
+                                  promoTracking[item.id].appliedPromoBadgeTh || 'โปรโมชั่น',
+                                  promoTracking[item.id].appliedPromoBadgeEn || 'Promo'
+                                )}
+                              </div>
+                            )}
+                          {/* [PROMO_HINT_END] */}
                         </td>
                         <td className="p-2.5 text-center">
                           <button
@@ -1836,6 +2936,19 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                           </td>
                         </tr>
                       )}
+                      {/* [PROMO_HINT_START] */}
+                      {(() => {
+                        const promoNode = renderPromoBadgeAndControls(item, false);
+                        if (!promoNode) return null;
+                        return (
+                          <tr className="print:hidden">
+                            <td colSpan={12} className="px-3 py-1.5 border-t border-[var(--macos-hairline-subtle)]">
+                              {promoNode}
+                            </td>
+                          </tr>
+                        );
+                      })()}
+                      {/* [PROMO_HINT_END] */}
                       </React.Fragment>
                     );
                   })}
@@ -1910,6 +3023,14 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                         <span className="text-xs font-mono-nums font-bold text-[#007AFF] dark:text-[#0A84FF]">
                           #{idx + 1} · {item.code}
                         </span>
+                        {/* [PROMO_HINT_START] */}
+                        {isAutoPromoFreeRowId(item.id) && (
+                          <span className="print:hidden inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-[#34C759]/[0.14] dark:bg-[#30D158]/[0.20] text-[#1D5E2E] dark:text-[#A9F0BA]">
+                            <Gift className="w-2.5 h-2.5" />
+                            {t('แถมอัตโนมัติ', 'Auto Free')}
+                          </span>
+                        )}
+                        {/* [PROMO_HINT_END] */}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7]">
@@ -1989,51 +3110,145 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                       className="w-full min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-3 py-2 text-base sm:text-sm font-medium text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                     />
 
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
-                          {t('จำนวน', 'Qty')}
-                        </label>
+                    {/* [PROMO_HINT_START] */}
+                    {(() => {
+                      const packRule =
+                        item.statusMode === 'normal' ? packRuleMap.get(item.id) : undefined;
+                      const isPackEnforced =
+                        packRule?.status === 'enforced' && packRule.packSize !== null;
+                      const isPackWarning = packRule?.status === 'warning';
+                      const isPackMismatch =
+                        isPackEnforced && !isQtyMultipleOfPack(item.qty, packRule.packSize!);
+                      const mobileQtyInput = (
                         <NumericInputCell
                           value={item.qty}
                           step="0.01"
                           min={0.01}
+                          commitOnType={!isPackEnforced}
                           ariaLabel={t(`จำนวน ${item.name}`, `Quantity ${item.name}`)}
                           normalizeOnBlur={(raw) => parseQtyValue(raw)}
-                          onCommit={(val) => updateItem(item.id, { qty: val })}
+                          onCommit={(val) => handleCommitQty(item, val)}
                           className="w-full min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1.5 text-base sm:text-sm text-center font-bold tabular-nums focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                         />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
-                          {t('หน่วย', 'Unit')}
-                        </label>
-                        <input
-                          type="text"
-                          value={item.unit}
-                          onChange={(e) => updateItem(item.id, { unit: e.target.value })}
-                          className="w-full min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1.5 text-base sm:text-sm text-center focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
-                          {t('ราคา', 'Price')}
-                        </label>
-                        <NumericInputCell
-                          value={displayedPrice}
-                          disabled={disabled}
-                          step="0.01"
-                          min={0}
-                          ariaLabel={t(`ราคา ${item.name}`, `Price ${item.name}`)}
-                          normalizeOnBlur={(raw) => {
-                            const n = parseFloat(raw);
-                            return Number.isFinite(n) ? Math.max(0, n) : 0;
-                          }}
-                          onCommit={(val) => updateItem(item.id, { customPrice: val })}
-                          className="w-full min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1.5 text-base sm:text-sm text-right font-bold tabular-nums disabled:opacity-50 focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
-                        />
-                      </div>
-                    </div>
+                      );
+                      const mobileUnitEl = (
+                        <div>
+                          <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
+                            {t('หน่วย', 'Unit')}
+                          </label>
+                          <input
+                            type="text"
+                            value={item.unit}
+                            onChange={(e) => updateItem(item.id, { unit: e.target.value })}
+                            className="w-full min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1.5 text-base sm:text-sm text-center focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
+                          />
+                        </div>
+                      );
+                      const mobilePriceEl = (
+                        <div>
+                          <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
+                            {t('ราคา', 'Price')}
+                          </label>
+                          <NumericInputCell
+                            value={displayedPrice}
+                            disabled={disabled}
+                            step="0.01"
+                            min={0}
+                            ariaLabel={t(`ราคา ${item.name}`, `Price ${item.name}`)}
+                            normalizeOnBlur={(raw) => {
+                              const n = parseFloat(raw);
+                              return Number.isFinite(n) ? Math.max(0, n) : 0;
+                            }}
+                            onCommit={(val) => updateItem(item.id, { customPrice: val })}
+                            className="w-full min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1.5 text-base sm:text-sm text-right font-bold tabular-nums disabled:opacity-50 focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
+                          />
+                          {promoTracking[item.id]?.appliedMode === 'unitPrice' &&
+                            promoTracking[item.id]?.appliedUnitPrice !== undefined &&
+                            promoTracking[item.id]?.appliedUnitPrice !== null &&
+                            Math.abs(
+                              (Number(item.customPrice) || 0) -
+                                (promoTracking[item.id].appliedUnitPrice as number)
+                            ) < 0.005 && (
+                              <div className="print:hidden mt-1 text-[10.5px] leading-tight font-semibold text-right text-[#1D5E2E] dark:text-[#A9F0BA] break-words">
+                                {t(
+                                  promoTracking[item.id].appliedPromoBadgeTh || 'โปรโมชั่น',
+                                  promoTracking[item.id].appliedPromoBadgeEn || 'Promo'
+                                )}
+                              </div>
+                            )}
+                        </div>
+                      );
+                      if (isPackEnforced) {
+                        return (
+                          <div className="space-y-2">
+                            <div>
+                              <div className="flex items-center justify-between gap-2 mb-0.5">
+                                <label className="text-[11px] font-medium text-[var(--macos-text-secondary)]">
+                                  {t('จำนวน', 'Qty')}
+                                </label>
+                                <span
+                                  className={`print:hidden text-[10.5px] font-semibold ${
+                                    isPackMismatch
+                                      ? 'text-[#B25000] dark:text-[#FF9F0A]'
+                                      : 'text-[#00408A] dark:text-[#9FD0FF]'
+                                  }`}
+                                >
+                                  {t(packRule.badgeTh, packRule.badgeEn)}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStepPackQty(item, -1)}
+                                  disabled={item.qty <= packRule.packSize!}
+                                  aria-label={t(
+                                    `ลดจำนวน ${item.name} ทีละ ${formatPromoNumCompact(packRule.packSize!)}`,
+                                    `Decrease ${item.name} by ${formatPromoNumCompact(packRule.packSize!)}`
+                                  )}
+                                  className="print:hidden shrink-0 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg border border-[var(--macos-hairline)] bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F] dark:text-[#F5F5F7] active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                                >
+                                  <Minus className="w-4 h-4" />
+                                </button>
+                                {mobileQtyInput}
+                                <button
+                                  type="button"
+                                  onClick={() => handleStepPackQty(item, 1)}
+                                  aria-label={t(
+                                    `เพิ่มจำนวน ${item.name} ทีละ ${formatPromoNumCompact(packRule.packSize!)}`,
+                                    `Increase ${item.name} by ${formatPromoNumCompact(packRule.packSize!)}`
+                                  )}
+                                  className="print:hidden shrink-0 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg border border-[var(--macos-hairline)] bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F] dark:text-[#F5F5F7] active:scale-95 cursor-pointer"
+                                >
+                                  <Plus className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2.5">
+                              {mobileUnitEl}
+                              {mobilePriceEl}
+                            </div>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
+                              {t('จำนวน', 'Qty')}
+                            </label>
+                            {mobileQtyInput}
+                            {isPackWarning && packRule && (
+                              <div className="print:hidden mt-1 text-[10px] leading-tight font-semibold text-center text-[#B25000] dark:text-[#FF9F0A] break-words">
+                                {t(packRule.badgeTh, packRule.badgeEn)}
+                              </div>
+                            )}
+                          </div>
+                          {mobileUnitEl}
+                          {mobilePriceEl}
+                        </div>
+                      );
+                    })()}
+                    {/* [PROMO_HINT_END] */}
 
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
@@ -2055,6 +3270,20 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                           }
                           className="w-full min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-center disabled:opacity-50 focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                         />
+                        {/* [PROMO_HINT_START] */}
+                        {promoTracking[item.id]?.appliedMode === 'replace' &&
+                          parseBaseDiscountInfo(item.customDiscount).displayLabel ===
+                            parseBaseDiscountInfo(
+                              promoTracking[item.id].appliedCustomDiscount ?? ''
+                            ).displayLabel && (
+                            <div className="print:hidden mt-1 text-[10.5px] leading-tight font-semibold text-center text-[#1D5E2E] dark:text-[#A9F0BA] break-words">
+                              {t(
+                                promoTracking[item.id].appliedPromoBadgeTh || 'โปรโมชั่น',
+                                promoTracking[item.id].appliedPromoBadgeEn || 'Promo'
+                              )}
+                            </div>
+                          )}
+                        {/* [PROMO_HINT_END] */}
                       </div>
                       <div>
                         <label className="block text-[11px] font-medium text-[var(--macos-text-secondary)] mb-0.5">
@@ -2078,6 +3307,22 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                           onCommit={(val) => updateItem(item.id, { itemDiscVal: val })}
                           className="w-full min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-center tabular-nums disabled:opacity-50 focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                         />
+                        {/* [PROMO_HINT_START] */}
+                        {promoTracking[item.id]?.appliedMode === 'extra' &&
+                          promoTracking[item.id]?.appliedDiscountPct !== undefined &&
+                          promoTracking[item.id]?.appliedDiscountPct !== null &&
+                          Math.abs(
+                            (Number(item.itemDiscVal) || 0) -
+                              (promoTracking[item.id].appliedDiscountPct as number)
+                          ) < 1e-9 && (
+                            <div className="print:hidden mt-1 text-[10.5px] leading-tight font-semibold text-center text-[#1D5E2E] dark:text-[#A9F0BA] break-words">
+                              {t(
+                                promoTracking[item.id].appliedPromoBadgeTh || 'โปรโมชั่น',
+                                promoTracking[item.id].appliedPromoBadgeEn || 'Promo'
+                              )}
+                            </div>
+                          )}
+                        {/* [PROMO_HINT_END] */}
                       </div>
                     </div>
 
@@ -2123,6 +3368,9 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                         />
                       </label>
                     </div>
+                    {/* [PROMO_HINT_START] */}
+                    {renderPromoBadgeAndControls(item, true)}
+                    {/* [PROMO_HINT_END] */}
                   </div>
                   </SwipeableRow>
                 );
@@ -2806,6 +4054,137 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
         onClose={() => setExportModalOpen(false)}
         onAlert={onAlert}
       />
+
+      {/* [PROMO_HINT_START] */}
+      {promoConfirm?.open &&
+        createPortal(
+          <div
+            className="print:hidden fixed inset-0 z-[70] flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="promo-confirm-title"
+          >
+            <div className="macos-sheet w-full max-w-sm max-h-full flex flex-col overflow-hidden animate-modal-enter">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-6 text-center space-y-4">
+                <div className="w-12 h-12 rounded-full bg-[#007AFF]/[0.12] dark:bg-[#0A84FF]/[0.18] text-[#007AFF] dark:text-[#0A84FF] flex items-center justify-center mx-auto">
+                  <Tag className="w-6 h-6" />
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <h3
+                    id="promo-confirm-title"
+                    className="text-base font-semibold tracking-[-0.015em] text-[var(--macos-text)] break-words"
+                  >
+                    {promoConfirm.mode === 'unitBaht'
+                      ? t('แทนที่ราคาที่กรอกเอง?', 'Replace Manual Price?')
+                      : t('แทนที่ส่วนลดที่กรอกเอง?', 'Replace Manual Discount?')}
+                  </h3>
+                  <p className="text-sm text-[var(--macos-text-secondary)] leading-relaxed break-words">
+                    {t(
+                      `รายการ "${promoConfirm.itemName}" มี${promoConfirm.currentSummaryTh}อยู่ ต้องการเปลี่ยนเป็น ${promoConfirm.targetSummaryTh} หรือไม่?`,
+                      `Item "${promoConfirm.itemName}" already has ${promoConfirm.currentSummaryEn}. Replace with ${promoConfirm.targetSummaryEn}?`
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="macos-modal-footer grid grid-cols-2 sm:flex sm:items-center sm:justify-center gap-2.5">
+                <button
+                  ref={promoCancelBtnRef}
+                  type="button"
+                  onClick={() => setPromoConfirm(null)}
+                  className="macos-btn-secondary sm:min-w-[104px]"
+                >
+                  {t('ยกเลิก', 'Cancel')}
+                </button>
+                <button
+                  ref={promoConfirmBtnRef}
+                  type="button"
+                  onClick={() => {
+                    const target = promoConfirm;
+                    setPromoConfirm(null);
+                    if (!target) return;
+                    const itemObj = draft.items.find((it) => it.id === target.itemId);
+                    if (itemObj) applyPromoDiscountNow(itemObj, target.rule, target.baseTierRule);
+                  }}
+                  className="macos-btn-primary sm:min-w-[104px]"
+                >
+                  {t('ยืนยัน', 'Confirm')}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+      {/* [PROMO_HINT_START] */}
+      {savePackConfirm?.open &&
+        createPortal(
+          <div
+            className="print:hidden fixed inset-0 z-[70] flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="save-pack-confirm-title"
+          >
+            <div className="macos-sheet w-full max-w-md max-h-full flex flex-col overflow-hidden animate-modal-enter">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scroll-touch p-6 text-center space-y-4">
+                <div className="w-12 h-12 rounded-full bg-[#FF9500]/[0.14] dark:bg-[#FF9F0A]/[0.20] text-[#B25000] dark:text-[#FF9F0A] flex items-center justify-center mx-auto">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <h3
+                    id="save-pack-confirm-title"
+                    className="text-base font-semibold tracking-[-0.015em] text-[var(--macos-text)] break-words"
+                  >
+                    {t('พบรายการจำนวนไม่ตรงเงื่อนไขแพ็ก', 'Pack Quantity Mismatch')}
+                  </h3>
+                  <p className="text-sm text-[var(--macos-text-secondary)] leading-relaxed break-words">
+                    {t(
+                      'มีรายการที่จำนวนยังไม่เต็มแพ็กตามหมายเหตุ (ระบบไม่ได้แก้ไขจำนวนให้อัตโนมัติ) ต้องการบันทึกต่อหรือไม่?',
+                      'Some items do not match required pack multiples (quantities were kept as-is). Save anyway?'
+                    )}
+                  </p>
+                </div>
+                <ul className="text-left text-xs rounded-xl border border-[#FF9500]/25 bg-[#FF9500]/[0.06] dark:bg-[#FF9F0A]/[0.10] divide-y divide-[#FF9500]/15 px-3 py-1.5 max-h-40 overflow-y-auto">
+                  {savePackConfirm.mismatches.map((m) => (
+                    <li key={m.item.id} className="py-1.5 text-[var(--macos-text)] break-words">
+                      <span className="font-mono-nums font-semibold text-[#007AFF] dark:text-[#0A84FF]">
+                        {m.item.code}
+                      </span>{' '}
+                      <span className="font-medium">{m.item.name}</span>:{' '}
+                      <span className="text-[#B25000] dark:text-[#FF9F0A] font-semibold">
+                        {t(
+                          `จำนวน ${formatPromoNumCompact(m.item.qty)} (${m.rule.badgeTh})`,
+                          `Qty ${formatPromoNumCompact(m.item.qty)} (${m.rule.badgeEn})`
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="macos-modal-footer grid grid-cols-2 sm:flex sm:items-center sm:justify-center gap-2.5">
+                <button
+                  ref={savePackCancelBtnRef}
+                  type="button"
+                  onClick={() => setSavePackConfirm(null)}
+                  className="macos-btn-secondary sm:min-w-[116px]"
+                >
+                  {t('กลับไปแก้ไข', 'Back to Edit')}
+                </button>
+                <button
+                  ref={savePackConfirmBtnRef}
+                  type="button"
+                  onClick={() => {
+                    setSavePackConfirm(null);
+                    void executeSaveQuotation();
+                  }}
+                  className="macos-btn-primary sm:min-w-[116px]"
+                >
+                  {t('ยืนยันบันทึก', 'Save Anyway')}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+      {/* [PROMO_HINT_END] */}
     </div>
   );
 };

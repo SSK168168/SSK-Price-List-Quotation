@@ -159,6 +159,7 @@ import {
   resolveSalesContactForUser,
   resolveSalesPhoneForUser,
 } from './shared/quotationMath';
+import { getInitialPromoPackQty } from './shared/promoHint'; // [PROMO_HINT]
 import {
   buildBackorderDraftFieldsFromSelection,
   buildQuotationDraftFieldsFromSelection,
@@ -2015,7 +2016,11 @@ export default function App({
           ...prev,
           items: [
             ...prev.items,
-            createQuotationItemFromProduct(product, prev.paymentTerm, 1),
+            createQuotationItemFromProduct(
+              product,
+              prev.paymentTerm,
+              getInitialPromoPackQty(product.note, product.pkg, product.unit) // [PROMO_HINT]
+            ),
           ],
         };
       });

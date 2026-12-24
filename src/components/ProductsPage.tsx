@@ -31,6 +31,7 @@ import {
   normalizeCashPercentColumn,
   normalizeDiscountColumn,
 } from '../shared/quotationMath';
+import { inspectNoteInterpretation } from '../shared/promoHint';
 import type { CategoryRuleItem, Product, UserRole } from '../shared/types';
 import { useBackHandler } from '../hooks/useBackHandler';
 
@@ -218,6 +219,11 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   const previewCategory = getCategoryLabel(
     editingProduct?.category || detectCategoryCode(fCode, fName),
     lang
+  );
+
+  const noteInterpretation = useMemo(
+    () => inspectNoteInterpretation(fNote, fPkg, fUnit, fDiscount),
+    [fNote, fPkg, fUnit, fDiscount]
   );
 
   return (
@@ -846,6 +852,31 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                         onChange={(e) => setFNote(e.target.value)}
                         className="w-full min-h-[34px] bg-transparent text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
                       />
+                      <div
+                        data-testid="prod-note-interpretation"
+                        className={`mt-2 rounded-lg border px-2.5 py-2 text-[11px] leading-snug ${
+                          noteInterpretation.tone === 'ok'
+                            ? 'bg-[#34C759]/[0.08] dark:bg-[#30D158]/[0.14] border-[#34C759]/25 dark:border-[#30D158]/30 text-[#1D5E2E] dark:text-[#A9F0BA]'
+                            : noteInterpretation.tone === 'warning'
+                              ? 'bg-[#FF9500]/[0.10] dark:bg-[#FF9F0A]/[0.16] border-[#FF9500]/30 dark:border-[#FF9F0A]/35 text-[#9A4E00] dark:text-[#FFD60A]'
+                              : noteInterpretation.tone === 'textOnly'
+                                ? 'bg-[#007AFF]/[0.07] dark:bg-[#0A84FF]/[0.14] border-[#007AFF]/20 dark:border-[#0A84FF]/30 text-[#00408A] dark:text-[#9FD0FF]'
+                                : 'bg-[var(--macos-surface-muted)] border-[var(--macos-hairline)] text-[var(--macos-text-secondary)]'
+                        }`}
+                      >
+                        <div className="font-semibold">
+                          {t(noteInterpretation.headlineTh, noteInterpretation.headlineEn)}
+                        </div>
+                        {noteInterpretation.detailsTh.length > 0 && (
+                          <ul className="mt-1 space-y-0.5 list-disc list-inside">
+                            {noteInterpretation.detailsTh.map((detail, idx) => (
+                              <li key={idx}>
+                                {t(detail, noteInterpretation.detailsEn[idx] ?? detail)}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
