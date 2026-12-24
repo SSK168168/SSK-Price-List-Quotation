@@ -3,12 +3,14 @@ import { sanitizeBackorderImages } from '../src/shared/imageUpload.ts';
 import path from 'node:path';
 import { parsePriceListCsv } from '../src/shared/csvPriceList.ts';
 import {
+  calculateQuotationTotals,
   detectCategoryCode,
   getNextQuoteNumber,
   normalizeCashPercentColumn,
   normalizeDiscountColumn,
   normalizePaymentTermValue,
   normalizeRoleName,
+  normalizeValidDaysValue,
   parseQtyValue,
 } from '../src/shared/quotationMath.ts';
 import {
@@ -968,7 +970,14 @@ export class DataStore {
     if (!code || !name) {
       return { success: false, message: 'กรุณาระบุรหัสสินค้าและชื่อสินค้าให้ครบถ้วน' };
     }
-    const price = parseFloat(String(input.price ?? '0').replace(/,/g, '')) || 0;
+    let price = 0;
+    if (input.price !== undefined && input.price !== null && String(input.price).trim() !== '') {
+      const parsedPrice = Number(String(input.price).replace(/,/g, '').trim());
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+        return { success: false, message: 'ราคาสินค้าต้องเป็นตัวเลขที่ไม่ติดลบ' };
+      }
+      price = parsedPrice;
+    }
     const category = detectCategoryCode(code, name, input.category || '');
     const product: Product = {
       id: `prod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -976,7 +985,7 @@ export class DataStore {
       name,
       pkg: String(input.pkg || '-').trim() || '-',
       unit: String(input.unit || 'ชิ้น').trim() || 'ชิ้น',
-      price: Math.max(0, Math.round(price * 100) / 100),
+      price: Math.round(price * 100) / 100,
       discount: normalizeDiscountColumn(input.discount),
       cashPercent: normalizeCashPercentColumn(input.cashPercent),
       note: String(input.note || '-').trim() || '-',
@@ -1011,10 +1020,18 @@ export class DataStore {
     if (!code || !name) {
       return { success: false, message: 'กรุณาระบุรหัสสินค้าและชื่อสินค้าให้ครบถ้วน' };
     }
-    const price =
-      input.price !== undefined
-        ? parseFloat(String(input.price).replace(/,/g, '')) || 0
-        : existing.price;
+    let price = existing.price;
+    if (input.price !== undefined) {
+      const rawPrice = String(input.price ?? '').replace(/,/g, '').trim();
+      if (rawPrice === '') {
+        return { success: false, message: 'กรุณาระบุราคาสินค้าให้ถูกต้อง' };
+      }
+      const parsedPrice = Number(rawPrice);
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+        return { success: false, message: 'ราคาสินค้าต้องเป็นตัวเลขที่ไม่ติดลบ' };
+      }
+      price = parsedPrice;
+    }
 
     const updated: Product = {
       ...existing,
@@ -1022,7 +1039,7 @@ export class DataStore {
       name,
       pkg: String(input.pkg ?? existing.pkg).trim() || '-',
       unit: String(input.unit ?? existing.unit).trim() || 'ชิ้น',
-      price: Math.max(0, Math.round(price * 100) / 100),
+      price: Math.round(price * 100) / 100,
       discount:
         input.discount !== undefined
           ? normalizeDiscountColumn(input.discount)
@@ -1111,15 +1128,23 @@ export class DataStore {
     }
     const nextCode = code || base?.code || generatedCode;
 
+    const pickField = (incoming: unknown, existingVal: string | undefined): string => {
+      if (silentNotification) {
+        const cleaned = String(incoming ?? '').trim();
+        return cleaned || String(existingVal ?? '').trim();
+      }
+      return String(incoming ?? existingVal ?? '').trim();
+    };
+
     const record: Customer = {
       id: base?.id || `cust-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       code: nextCode,
       name: name || base?.name || nextCode,
-      branch: String(input.branch ?? base?.branch ?? '').trim(),
-      address: String(input.address ?? base?.address ?? '').trim(),
-      taxId: String(input.taxId ?? base?.taxId ?? '').trim(),
-      phone: String(input.phone ?? base?.phone ?? '').trim(),
-      shipping: String(input.shipping ?? base?.shipping ?? '').trim(),
+      branch: pickField(input.branch, base?.branch),
+      address: pickField(input.address, base?.address),
+      taxId: pickField(input.taxId, base?.taxId),
+      phone: pickField(input.phone, base?.phone),
+      shipping: pickField(input.shipping, base?.shipping),
       paymentTerm: normalizePaymentTermValue(input.paymentTerm ?? base?.paymentTerm ?? '30'),
       updatedAt: new Date().toISOString(),
     };
@@ -1249,6 +1274,12 @@ export class DataStore {
     const rawPaymentTermInput =
       input.paymentTerm !== undefined ? String(input.paymentTerm).trim() : '30';
 
+    const includeVat = Boolean(input.includeVat);
+    const computedGrandTotal =
+      items.length > 0
+        ? calculateQuotationTotals(items, includeVat).grandTotal
+        : 0;
+
     const record: QuotationRecord = {
       quoteNumber,
       date:
@@ -1265,12 +1296,12 @@ export class DataStore {
       customerTaxId: String(input.customerTaxId || '').trim(),
       customerContact: String(input.customerContact || '').trim(),
       customerShipping: String(input.customerShipping || '').trim(),
-      validDays: String(input.validDays || '30').trim() || '30',
+      validDays: normalizeValidDaysValue(String(input.validDays || '30').trim() || '30'),
       paymentTerm: normalizePaymentTermValue(rawPaymentTermInput !== '' ? rawPaymentTermInput : '30'),
       note: String(input.note || '').trim(),
       internalNote: String(input.internalNote || '').trim(),
-      includeVat: Boolean(input.includeVat),
-      grandTotal: Math.round((Number(input.grandTotal) || 0) * 100) / 100,
+      includeVat,
+      grandTotal: Math.round(computedGrandTotal * 100) / 100,
       items,
       ...(resolvedSalesContact ? { salesContact: resolvedSalesContact } : {}),
       ...(resolvedSalesPhone ? { salesPhone: resolvedSalesPhone } : {}),
@@ -1603,6 +1634,17 @@ export class DataStore {
     }
     if (target.username.toLowerCase() === actorUsername.toLowerCase()) {
       return { success: false, message: 'ไม่สามารถลบบัญชีที่กำลังเข้าสู่ระบบอยู่ได้' };
+    }
+    if (target.role === 'Super Admin' && target.status === 'Active') {
+      const hasOtherActiveSuperAdmin = this.state.users.some(
+        (u) => u.id !== target.id && u.role === 'Super Admin' && u.status === 'Active'
+      );
+      if (!hasOtherActiveSuperAdmin) {
+        return {
+          success: false,
+          message: 'ต้องมี Super Admin ที่ใช้งานได้เหลืออย่างน้อย 1 บัญชี',
+        };
+      }
     }
     this.state.users = this.state.users.filter((u) => u.id !== id);
     this.persist();

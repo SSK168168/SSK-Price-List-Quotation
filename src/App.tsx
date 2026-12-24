@@ -2609,10 +2609,19 @@ export default function App({
           (draft.customerId && c.code.toLowerCase() === draft.customerId.trim().toLowerCase()) ||
           c.name.toLowerCase() === customerName.toLowerCase()
       );
-      const resolvedCustomerCode =
-        String(draft.customerId || '').trim() ||
-        existingCustomer?.code ||
-        `CUST-${String(prevCustomersSnapshot.length + 1).padStart(3, '0')}`;
+      let resolvedCustomerCode =
+        String(draft.customerId || '').trim() || existingCustomer?.code || '';
+      if (!resolvedCustomerCode) {
+        const usedCodes = new Set(
+          prevCustomersSnapshot.map((c) => c.code.trim().toUpperCase())
+        );
+        let n = prevCustomersSnapshot.length + 1;
+        resolvedCustomerCode = `CUST-${String(n).padStart(3, '0')}`;
+        while (usedCodes.has(resolvedCustomerCode.toUpperCase())) {
+          n += 1;
+          resolvedCustomerCode = `CUST-${String(n).padStart(3, '0')}`;
+        }
+      }
       const nowIso = new Date().toISOString();
       const optimisticRecord: QuotationRecord = {
         quoteNumber,

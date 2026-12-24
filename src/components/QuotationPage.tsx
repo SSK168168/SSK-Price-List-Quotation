@@ -223,7 +223,8 @@ const NumericInputCell: React.FC<NumericInputCellProps> = ({
           skipNextBlurRef.current = false;
           return;
         }
-        if (!commitOnType && !dirtyRef.current) return;
+        if (!dirtyRef.current) return;
+        dirtyRef.current = false;
         const normalized = normalizeOnBlur(lastTextRef.current);
         onCommit(normalized);
       }}
@@ -480,10 +481,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
     setProductNoteAlerts((prev) => {
       if (prev.length === 0) return prev;
       const activeProdIds = new Set(draft.items.map((it) => it.productId));
-      const activeCodes = new Set(draft.items.map((it) => it.code));
-      const next = prev.filter(
-        (entry) => activeProdIds.has(entry.productId) || activeCodes.has(entry.code)
-      );
+      const next = prev.filter((entry) => activeProdIds.has(entry.productId));
       return next.length === prev.length ? prev : next;
     });
   }, [draft.items]);

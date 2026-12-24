@@ -121,6 +121,9 @@ const NumericInputCell: React.FC<NumericInputCellProps> = ({
 }) => {
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState('');
+  const lastTextRef = useRef('');
+  const dirtyRef = useRef(false);
+  const skipNextBlurRef = useRef(false);
 
   const externalDisplay =
     emptyAsZero && value === 0 ? '' : String(Number.isFinite(value) ? value : 0);
@@ -136,14 +139,21 @@ const NumericInputCell: React.FC<NumericInputCellProps> = ({
       data-bo-col={dataCol}
       value={focused ? text : externalDisplay}
       onFocus={(e) => {
+        const initText = emptyAsZero && value === 0 ? '' : String(value);
         setFocused(true);
-        setText(emptyAsZero && value === 0 ? '' : String(value));
+        setText(initText);
+        lastTextRef.current = initText;
+        dirtyRef.current = false;
+        skipNextBlurRef.current = false;
         e.currentTarget.select();
       }}
       onChange={(e) => {
         const raw = e.target.value;
         if (raw !== '' && !/^-?\d*\.?\d*$/.test(raw)) return;
         setText(raw);
+        lastTextRef.current = raw;
+        dirtyRef.current = true;
+        skipNextBlurRef.current = false;
         if (raw === '' || raw === '-' || raw.endsWith('.')) return;
         const parsed = parseFloat(raw);
         if (!Number.isFinite(parsed)) return;
@@ -152,15 +162,27 @@ const NumericInputCell: React.FC<NumericInputCellProps> = ({
         onCommit(parsed);
       }}
       onBlur={() => {
-        const normalized = normalizeOnBlur(text);
         setFocused(false);
+        if (skipNextBlurRef.current) {
+          skipNextBlurRef.current = false;
+          return;
+        }
+        if (!dirtyRef.current) return;
+        dirtyRef.current = false;
+        const normalized = normalizeOnBlur(lastTextRef.current);
         onCommit(normalized);
       }}
       onKeyDown={(e) => {
         if (!isImeComposingEvent(e) && e.key === 'Enter') {
-          const normalized = normalizeOnBlur(text);
-          onCommit(normalized);
-          setText(emptyAsZero && normalized === 0 ? '' : String(normalized));
+          if (dirtyRef.current) {
+            const normalized = normalizeOnBlur(lastTextRef.current);
+            onCommit(normalized);
+            const nextStr = emptyAsZero && normalized === 0 ? '' : String(normalized);
+            lastTextRef.current = nextStr;
+            setText(nextStr);
+            dirtyRef.current = false;
+          }
+          skipNextBlurRef.current = true;
         }
         onKeyDown?.(e);
       }}

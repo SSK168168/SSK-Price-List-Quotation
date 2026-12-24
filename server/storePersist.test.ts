@@ -125,3 +125,145 @@ test('DataStore flushPersistSync writes dirty changes immediately and upsertSync
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('DataStore addProduct and updateProduct reject invalid or negative prices while allowing zero', async () => {
+  const { dir, dbPath } = makeTempDbPath();
+  try {
+    const testStore = new DataStore(dbPath);
+    const badText = testStore.addProduct({ code: 'T-1', name: 'สินค้าทดสอบ', price: 'abc' as unknown as number }, 'admin');
+    assert.equal(badText.success, false);
+    const badSuffix = testStore.addProduct({ code: 'T-1', name: 'สินค้าทดสอบ', price: '12abc' as unknown as number }, 'admin');
+    assert.equal(badSuffix.success, false);
+    const badNeg = testStore.addProduct({ code: 'T-1', name: 'สินค้าทดสอบ', price: -5 }, 'admin');
+    assert.equal(badNeg.success, false);
+
+    const zeroOk = testStore.addProduct({ code: 'T-ZERO', name: 'สินค้าฟรี', price: 0 }, 'admin');
+    assert.equal(zeroOk.success, true);
+    if (zeroOk.success) {
+      assert.equal(zeroOk.product.price, 0);
+      const blankUpdate = testStore.updateProduct(zeroOk.product.id, { price: '' as unknown as number }, 'admin');
+      assert.equal(blankUpdate.success, false);
+      const badSuffixUpdate = testStore.updateProduct(zeroOk.product.id, { price: '50x' as unknown as number }, 'admin');
+      assert.equal(badSuffixUpdate.success, false);
+      const negUpdate = testStore.updateProduct(zeroOk.product.id, { price: -1 }, 'admin');
+      assert.equal(negUpdate.success, false);
+      const commaUpdate = testStore.updateProduct(zeroOk.product.id, { price: '1,250.5' as unknown as number }, 'admin');
+      assert.equal(commaUpdate.success, true);
+      if (commaUpdate.success) {
+        assert.equal(commaUpdate.product.price, 1250.5);
+      }
+    }
+    testStore.flushPersistSync();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('DataStore saveQuotation recomputes grandTotal server-side, normalizes validDays, and preserves existing customer fields when quotation leaves them blank', async () => {
+  const { dir, dbPath } = makeTempDbPath();
+  try {
+    const testStore = new DataStore(dbPath);
+    const seeded = testStore.upsertCustomer(
+      {
+        code: 'C-KEEP',
+        name: 'บริษัท เก็บข้อมูล จำกัด',
+        branch: 'สำนักงานใหญ่',
+        address: '123 ถนนสุขุมวิท',
+        taxId: '0105551234567',
+        phone: '02-111-2222',
+        shipping: 'ขนส่งเอกชน',
+        paymentTerm: '30',
+      },
+      'admin',
+      false
+    );
+    assert.equal(seeded.success, true);
+
+    const saved = testStore.saveQuotation(
+      {
+        quoteNumber: 'QT6912950',
+        customerId: 'C-KEEP',
+        customerName: 'บริษัท เก็บข้อมูล จำกัด',
+        customerBranch: '',
+        customerAddress: '',
+        customerTaxId: '',
+        customerContact: '',
+        customerShipping: '',
+        validDays: '15 วัน',
+        includeVat: true,
+        grandTotal: 999999,
+        items: [
+          {
+            id: 'item-1',
+            productId: 'prod-1',
+            code: '01-01-1001',
+            name: 'กลอนเหล็ก',
+            pkg: '1 : 20',
+            unit: 'โหล',
+            basePrice: 100,
+            customPrice: 100,
+            qty: 2,
+            customDiscount: 'net',
+            itemDiscVal: 0,
+            statusMode: 'normal',
+            includeCash: false,
+            cashPercent: '0%',
+            note: '-',
+          },
+        ],
+      },
+      'admin'
+    );
+    assert.equal(saved.success, true);
+    if (saved.success) {
+      // 2 * 100 = 200 + 7% VAT = 214
+      assert.equal(saved.quotation.grandTotal, 214);
+      assert.equal(saved.quotation.validDays, '15');
+    }
+
+    const cust = testStore.getSnapshot().customers.find((c) => c.code === 'C-KEEP');
+    assert.ok(cust);
+    assert.equal(cust.branch, 'สำนักงานใหญ่');
+    assert.equal(cust.address, '123 ถนนสุขุมวิท');
+    assert.equal(cust.taxId, '0105551234567');
+    assert.equal(cust.phone, '02-111-2222');
+    assert.equal(cust.shipping, 'ขนส่งเอกชน');
+
+    // Explicit edit (silentNotification = false) can still clear fields to ""
+    const cleared = testStore.upsertCustomer(
+      {
+        id: cust.id,
+        code: cust.code,
+        name: cust.name,
+        shipping: '',
+      },
+      'admin',
+      false
+    );
+    assert.equal(cleared.success, true);
+    if (cleared.success) {
+      assert.equal(cleared.customer.shipping, '');
+    }
+
+    testStore.flushPersistSync();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('DataStore deleteUser refuses deleting the last active Super Admin', async () => {
+  const { dir, dbPath } = makeTempDbPath();
+  try {
+    const testStore = new DataStore(dbPath);
+    const superAdmin = testStore.getSafeUsers().find((u) => u.role === 'Super Admin' && u.status === 'Active');
+    assert.ok(superAdmin);
+
+    const blocked = testStore.deleteUser(superAdmin.id, 'staff1');
+    assert.equal(blocked.success, false);
+    assert.ok(testStore.getSafeUsers().some((u) => u.id === superAdmin.id));
+    testStore.flushPersistSync();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+

@@ -64,6 +64,7 @@ interface TrackedClient {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '25mb' }));
 
   const server = http.createServer(app);
@@ -74,6 +75,8 @@ async function startServer() {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws, req);
       });
+    } else if (isProd || process.env.DISABLE_HMR === 'true') {
+      socket.destroy();
     }
   });
   const clients = new Set<TrackedClient>();
