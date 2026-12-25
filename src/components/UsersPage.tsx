@@ -7,7 +7,8 @@ import {
   isTopmostDialog,
   shouldHandleEscapeKey,
 } from '../shared/keyboardNav';
-import { paginateItems } from '../shared/pagination';
+import { DEFAULT_PAGE_SIZE, paginateItems } from '../shared/pagination';
+import type { NotificationFocusTarget } from '../shared/notificationHelpers';
 import type { UserAccount, UserRole, UserStatus } from '../shared/types';
 import { PaginationBar } from './PaginationBar';
 import { SwipeableRow } from './SwipeableRow';
@@ -16,6 +17,7 @@ import { useBackHandler } from '../hooks/useBackHandler';
 interface UsersPageProps {
   users: UserAccount[];
   currentUsername: string;
+  focusTarget?: NotificationFocusTarget | null;
   onSaveUser: (data: Partial<UserAccount>) => Promise<void>;
   onToggleUserStatus?: (user: UserAccount) => Promise<void>;
   onDeleteUser: (user: UserAccount) => void;
@@ -24,6 +26,7 @@ interface UsersPageProps {
 export const UsersPage: React.FC<UsersPageProps> = ({
   users,
   currentUsername,
+  focusTarget = null,
   onSaveUser,
   onToggleUserStatus,
   onDeleteUser,
@@ -101,6 +104,26 @@ export const UsersPage: React.FC<UsersPageProps> = ({
     setStatus(u.status);
     setFormOpen(true);
   };
+
+  const lastHandledFocusNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'users') return;
+    if (lastHandledFocusNonceRef.current === focusTarget.nonce) return;
+    lastHandledFocusNonceRef.current = focusTarget.nonce;
+    const key = (focusTarget.targetId || focusTarget.searchQuery || '').trim().toLowerCase();
+    if (!key) return;
+    const idx = users.findIndex(
+      (u) =>
+        (u.id || '').trim().toLowerCase() === key ||
+        u.username.trim().toLowerCase() === key
+    );
+    if (idx >= 0) {
+      setCurrentPage(Math.floor(idx / DEFAULT_PAGE_SIZE) + 1);
+      if (focusTarget.openDetail !== false) {
+        openEdit(users[idx]);
+      }
+    }
+  }, [focusTarget, users]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

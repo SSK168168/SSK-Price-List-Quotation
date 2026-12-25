@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ChevronDown,
@@ -24,11 +24,13 @@ import { getLocale } from '../shared/i18n';
 import { isImeComposingEvent } from '../shared/keyboardNav';
 import { paginateItems } from '../shared/pagination';
 import { formatPrice } from '../shared/quotationMath';
+import type { NotificationFocusTarget } from '../shared/notificationHelpers';
 import type { AuditLogCategory, AuditLogEntry } from '../shared/types';
 import { PaginationBar } from './PaginationBar';
 
 interface AuditLogPageProps {
   auditLogs: AuditLogEntry[];
+  focusTarget?: NotificationFocusTarget | null;
   onRefresh?: () => Promise<void> | void;
   onDeleteAll?: () => Promise<void> | void;
   onDeleteEntry?: (id: string) => Promise<void> | void;
@@ -36,6 +38,7 @@ interface AuditLogPageProps {
 
 export const AuditLogPage: React.FC<AuditLogPageProps> = ({
   auditLogs,
+  focusTarget = null,
   onRefresh,
   onDeleteAll,
   onDeleteEntry,
@@ -49,6 +52,29 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
   const entryRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const lastHandledFocusNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'audit-log') return;
+    if (lastHandledFocusNonceRef.current === focusTarget.nonce) return;
+    lastHandledFocusNonceRef.current = focusTarget.nonce;
+    setCategory('all');
+    setCurrentPage(1);
+    const nextSearch = (focusTarget.searchQuery ?? '').trim();
+    setQuery(nextSearch);
+    if (nextSearch) {
+      const kw = nextSearch.toLowerCase();
+      const matched = auditLogs.find(
+        (entry) =>
+          (entry.targetId || '').toLowerCase() === kw ||
+          (entry.summary || '').toLowerCase().includes(kw) ||
+          (entry.targetLabel || '').toLowerCase().includes(kw)
+      );
+      if (matched) {
+        setExpandedId(matched.id);
+      }
+    }
+  }, [focusTarget, auditLogs]);
 
   const focusEntry = (index: number) => {
     const target = entryRefs.current[index];
@@ -168,9 +194,6 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
       {/* macOS Pane Header */}
       <header className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-0.5">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-[11px] macos-nav-active flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-[18px] h-[18px]" />
-          </div>
           <div className="min-w-0">
             <h2 className="text-[19px] sm:text-[21px] font-bold tracking-[-0.025em] text-[#1D1D1F] dark:text-[#F5F5F7] leading-tight truncate">
               {t('ประวัติ', 'History')}

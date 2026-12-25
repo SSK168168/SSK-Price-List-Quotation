@@ -97,7 +97,7 @@ test('buildRealtimeNotificationFromDbChange handles INSERT, UPDATE, and DELETE e
     },
   });
   assert.ok(insWithPrice);
-  assert.equal(insWithPrice.title, 'เพิ่มสินค้าใหม่จาก Google Sheets');
+  assert.equal(insWithPrice.title, 'เพิ่มสินค้าใหม่จากสเปรดชีต');
   assert.equal(insWithPrice.message, 'ประแจปากตาย (ราคา 185.00 บาท)');
 
   const updPrice = buildRealtimeNotificationFromDbChange(
@@ -115,7 +115,7 @@ test('buildRealtimeNotificationFromDbChange handles INSERT, UPDATE, and DELETE e
     { previousPrice: 185 }
   );
   assert.ok(updPrice);
-  assert.equal(updPrice.title, 'แก้ไขราคาสินค้าใน Google Sheets');
+  assert.equal(updPrice.title, 'แก้ไขราคาสินค้าในสเปรดชีต');
   assert.equal(updPrice.message, 'ประแจปากตาย · ราคาใหม่ 210.00 บาท (เดิม 185.00 บาท)');
 
   const del = buildRealtimeNotificationFromDbChange({

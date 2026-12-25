@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  extractGoogleDriveFileId,
+  getGoogleDriveViewUrl,
+  isGoogleDriveImageUrl,
   MAX_BACKORDER_IMAGES,
   MAX_IMAGE_DATA_URL_LENGTH,
+  mergeBackordersPreservingOmittedImages,
   sanitizeBackorderImages,
 } from './imageUpload.ts';
 
@@ -39,3 +43,36 @@ test('sanitizeBackorderImages returns empty array for non-array input', () => {
   assert.deepEqual(sanitizeBackorderImages(undefined), []);
   assert.deepEqual(sanitizeBackorderImages('https://example.com/a.jpg'), []);
 });
+
+test('Google Drive URL helpers extract file IDs and format view links', () => {
+  const thumbUrl = 'https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQrSt&sz=w1600';
+  const viewUrl = 'https://drive.google.com/file/d/1ZzYyXxWwVvUuTtSsRrQq/view?usp=sharing';
+  const nonDrive = 'https://example.com/photo.jpg?id=1234567890abcdef';
+
+  assert.equal(extractGoogleDriveFileId(thumbUrl), '1AbCdEfGhIjKlMnOpQrSt');
+  assert.equal(extractGoogleDriveFileId(viewUrl), '1ZzYyXxWwVvUuTtSsRrQq');
+  assert.equal(extractGoogleDriveFileId(nonDrive), null);
+
+  assert.equal(isGoogleDriveImageUrl(thumbUrl), true);
+  assert.equal(isGoogleDriveImageUrl(nonDrive), false);
+  assert.equal(
+    getGoogleDriveViewUrl(thumbUrl),
+    'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrSt/view'
+  );
+  assert.equal(getGoogleDriveViewUrl(nonDrive), nonDrive);
+});
+
+test('mergeBackordersPreservingOmittedImages preserves local images only when omitted and respects explicit empty arrays', () => {
+  const existing = [
+    { id: 'BO-1', images: ['https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOp&sz=w1600'] },
+    { id: 'BO-2', images: ['https://drive.google.com/thumbnail?id=2AbCdEfGhIjKlMnOp&sz=w1600'] },
+  ];
+  const incoming: Array<{ id: string; images?: string[] }> = [
+    { id: 'BO-1' }, // omitted -> preserve
+    { id: 'BO-2', images: [] }, // explicit clear -> clear
+  ];
+  const merged = mergeBackordersPreservingOmittedImages(existing, incoming);
+  assert.deepEqual(merged[0].images, existing[0].images);
+  assert.deepEqual(merged[1].images, []);
+});
+

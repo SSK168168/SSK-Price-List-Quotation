@@ -1,5 +1,8 @@
 import fs from 'node:fs';
-import { sanitizeBackorderImages } from '../src/shared/imageUpload.ts';
+import {
+  mergeBackordersPreservingOmittedImages,
+  sanitizeBackorderImages,
+} from '../src/shared/imageUpload.ts';
 import path from 'node:path';
 import { parsePriceListCsv } from '../src/shared/csvPriceList.ts';
 import {
@@ -684,7 +687,10 @@ export class DataStore {
       quotationsUpdated = true;
     }
     if (Array.isArray(params.backorders)) {
-      this.state.backorders = params.backorders;
+      this.state.backorders = mergeBackordersPreservingOmittedImages(
+        this.state.backorders || [],
+        params.backorders
+      );
       backordersUpdated = true;
     }
     if (Array.isArray(params.categoryRules)) {
@@ -1494,7 +1500,7 @@ export class DataStore {
       grandTotal: computeBackorderGrandTotal(items),
       items,
       note: String(input.note || '').trim(),
-      ...(nextImages && nextImages.length > 0 ? { images: nextImages } : {}),
+      ...(nextImages !== undefined ? { images: nextImages } : {}),
       status: String(input.status || '').trim() || 'ค้างส่ง',
       updatedBy: actorUsername,
       updatedAt: new Date().toISOString(),
@@ -1701,16 +1707,17 @@ export class DataStore {
     let auditLogsUpdated = false;
 
     if (params.products && params.products.length > 0) {
+      const mergedProducts = params.products;
       const sheetPriceAudits = buildProductPriceAuditEntriesFromSheetDiff({
         beforeProducts: this.state.products,
-        afterProducts: params.products,
+        afterProducts: mergedProducts,
         actor: {
           username: 'google-sheets',
           name: 'Google Sheets',
           role: 'Admin',
         },
       });
-      this.state.products = params.products;
+      this.state.products = mergedProducts;
       productsUpdated = true;
       if (sheetPriceAudits.length > 0) {
         const existing = this.filterAuditLogsByTombstones(this.state.auditLogs || []);
@@ -1730,7 +1737,10 @@ export class DataStore {
       quotationsUpdated = true;
     }
     if (params.backorders) {
-      this.state.backorders = params.backorders;
+      this.state.backorders = mergeBackordersPreservingOmittedImages(
+        this.state.backorders || [],
+        params.backorders
+      );
       backordersUpdated = true;
     }
     if (params.categoryRules) {

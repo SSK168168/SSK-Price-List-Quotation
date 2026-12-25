@@ -17,6 +17,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useBackHandler } from '../hooks/useBackHandler';
 import { PaginationBar } from './PaginationBar';
 import { SwipeableRow } from './SwipeableRow';
+import { BackorderImagesPanel } from './BackorderImagesPanel';
 import {
   flattenAndSortBackorderRows,
   formatBackorderDateDisplay,
@@ -32,15 +33,22 @@ import {
 } from '../shared/keyboardNav';
 import { paginateItems } from '../shared/pagination';
 import { calculateQuotationLine, formatPrice } from '../shared/quotationMath';
+import type { NotificationFocusTarget } from '../shared/notificationHelpers';
 import type { BackorderRecord } from '../shared/types';
 
 interface BackorderRecordsPageProps {
   backorders: BackorderRecord[];
   readOnly?: boolean;
+  focusTarget?: NotificationFocusTarget | null;
   onOpenEntryPage: () => void;
   onEditBackorder: (record: BackorderRecord) => void;
   onDeleteBackorder: (record: BackorderRecord) => void;
   onUpdateBackorderImages?: (record: BackorderRecord, images: string[]) => Promise<void> | void;
+  onAlert?: (
+    title: string,
+    message: string,
+    variant?: 'info' | 'success' | 'warning' | 'error'
+  ) => void;
   onStartBackorderForCustomer: (customerInfo: {
     customerId: string;
     customerName: string;
@@ -55,10 +63,12 @@ type ViewMode = 'table' | 'cards';
 export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
   backorders,
   readOnly = false,
+  focusTarget = null,
   onOpenEntryPage,
   onEditBackorder,
   onDeleteBackorder,
   onUpdateBackorderImages,
+  onAlert,
   onStartBackorderForCustomer,
 }) => {
   const { lang, t } = useLanguage();
@@ -71,6 +81,29 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
     () => (detailRecordId ? backorders.find((b) => b.id === detailRecordId) || null : null),
     [backorders, detailRecordId]
   );
+  const lastHandledFocusNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'backorder-records') return;
+    if (lastHandledFocusNonceRef.current === focusTarget.nonce) return;
+    lastHandledFocusNonceRef.current = focusTarget.nonce;
+    setCurrentPage(1);
+    const nextSearch = (focusTarget.searchQuery ?? '').trim();
+    if (nextSearch) {
+      setSearch(nextSearch);
+    }
+    if (focusTarget.openDetail !== false && focusTarget.targetId) {
+      const targetIdLower = focusTarget.targetId.trim().toLowerCase();
+      const matched = backorders.find(
+        (b) =>
+          b.id.trim().toLowerCase() === targetIdLower ||
+          (b.poNumber || '').trim().toLowerCase() === targetIdLower
+      );
+      if (matched) {
+        setDetailRecordId(matched.id);
+      }
+    }
+  }, [focusTarget, backorders]);
 
   const openDetailModal = (record: BackorderRecord) => {
     setDetailRecordId(record.id);
@@ -971,6 +1004,20 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {/* Attached Images (Multi-upload + Google Drive Sync) */}
+                <BackorderImagesPanel
+                  images={detailRecord.images || []}
+                  readOnly={readOnly}
+                  titleTh=""
+                  titleEn=""
+                  hintTh=""
+                  hintEn=""
+                  onChange={(nextImages) =>
+                    onUpdateBackorderImages?.(detailRecord, nextImages)
+                  }
+                  onAlert={onAlert}
+                />
               </div>
 
               {/* Modal Footer */}

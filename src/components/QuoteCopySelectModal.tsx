@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, PackagePlus, X } from 'lucide-react';
+import { Check, PackagePlus, X } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { getTodayIsoDate } from '../shared/backorderUtils';
 import {
@@ -17,11 +17,8 @@ import {
 } from '../shared/quotationMath';
 import type { QuotationRecord } from '../shared/types';
 
-export type QuoteCopyMode = 'duplicate' | 'backorder';
-
 interface QuoteCopySelectModalProps {
   open: boolean;
-  mode: QuoteCopyMode;
   record: QuotationRecord | null;
   onClose: () => void;
   onConfirm: (
@@ -33,7 +30,6 @@ interface QuoteCopySelectModalProps {
 
 export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
   open,
-  mode,
   record,
   onClose,
   onConfirm,
@@ -56,7 +52,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
     setQtyMap(nextQty);
     setPoNumber('');
     setDeliveryDate(getTodayIsoDate());
-  }, [open, record, mode]);
+  }, [open, record]);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const items = record?.items || [];
@@ -104,7 +100,6 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
 
   if (!open || !record) return null;
 
-  const isBackorder = mode === 'backorder';
   const allSelected = items.length > 0 && selectedEntries.length === items.length;
 
   const toggleAll = (checked: boolean) => {
@@ -129,11 +124,7 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/35 dark:bg-black/60 backdrop-blur-md p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4 print:hidden"
       role="dialog"
       aria-modal="true"
-      aria-label={
-        isBackorder
-          ? t('เลือกรายการเพื่อแปลงเป็นค้างส่ง', 'Select items to convert to backorder')
-          : t('เลือกรายการเพื่อคัดลอกใบเสนอราคา', 'Select items to duplicate quotation')
-      }
+      aria-label={t('เลือกรายการเพื่อแปลงเป็นค้างส่ง', 'Select items to convert to backorder')}
       onClick={onClose}
     >
       <div
@@ -143,15 +134,9 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
         <div className="shrink-0 macos-toolbar px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--macos-hairline)] flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <h3 className="text-sm sm:text-base font-semibold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] flex items-center gap-2">
-              {isBackorder ? (
-                <PackagePlus className="w-4 h-4 text-[#FF9500] dark:text-[#FF9F0A] shrink-0" />
-              ) : (
-                <Copy className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0" />
-              )}
+              <PackagePlus className="w-4 h-4 text-[#FF9500] dark:text-[#FF9F0A] shrink-0" />
               <span className="truncate">
-                {isBackorder
-                  ? t('แปลงเป็นรายการค้างส่ง', 'Convert to Backorder')
-                  : t('คัดลอกใบเสนอราคาใหม่', 'Duplicate Quotation')}
+                {t('แปลงเป็นรายการค้างส่ง', 'Convert to Backorder')}
               </span>
             </h3>
             <p className="text-xs text-[var(--macos-text-secondary)] mt-0.5 break-words">
@@ -172,41 +157,39 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
           </button>
         </div>
 
-        {isBackorder && (
-          <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#FF9500]/[0.07] dark:bg-[#FF9F0A]/[0.12] border-b border-[var(--macos-hairline-subtle)] grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="min-w-0">
-              <label
-                htmlFor="copy-bo-po"
-                className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1"
-              >
-                {t('เลขที่ PO (ไม่บังคับ)', 'PO Number (optional)')}
-              </label>
-              <input
-                id="copy-bo-po"
-                type="text"
-                value={poNumber}
-                onChange={(e) => setPoNumber(e.target.value)}
-                placeholder={t('เช่น PO-691201', 'e.g. PO-691201')}
-                className="w-full min-h-[40px] bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] px-3 py-1.5 text-base sm:text-sm text-[var(--macos-text)] focus:outline-none focus:border-[var(--macos-accent)]"
-              />
-            </div>
-            <div className="min-w-0">
-              <label
-                htmlFor="copy-bo-date"
-                className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1"
-              >
-                {t('วันที่กำหนดส่ง', 'Delivery Date')}
-              </label>
-              <input
-                id="copy-bo-date"
-                type="date"
-                value={deliveryDate}
-                onChange={(e) => setDeliveryDate(e.target.value)}
-                className="w-full min-h-[40px] bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] px-3 py-1.5 text-base sm:text-sm tabular-nums text-[var(--macos-text)] focus:outline-none focus:border-[var(--macos-accent)]"
-              />
-            </div>
+        <div className="shrink-0 px-4 sm:px-5 py-3 bg-[#FF9500]/[0.07] dark:bg-[#FF9F0A]/[0.12] border-b border-[var(--macos-hairline-subtle)] grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="min-w-0">
+            <label
+              htmlFor="copy-bo-po"
+              className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1"
+            >
+              {t('เลขที่ PO (ไม่บังคับ)', 'PO Number (optional)')}
+            </label>
+            <input
+              id="copy-bo-po"
+              type="text"
+              value={poNumber}
+              onChange={(e) => setPoNumber(e.target.value)}
+              placeholder={t('เช่น PO-691201', 'e.g. PO-691201')}
+              className="w-full min-h-[40px] bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] px-3 py-1.5 text-base sm:text-sm text-[var(--macos-text)] focus:outline-none focus:border-[var(--macos-accent)]"
+            />
           </div>
-        )}
+          <div className="min-w-0">
+            <label
+              htmlFor="copy-bo-date"
+              className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1"
+            >
+              {t('วันที่กำหนดส่ง', 'Delivery Date')}
+            </label>
+            <input
+              id="copy-bo-date"
+              type="date"
+              value={deliveryDate}
+              onChange={(e) => setDeliveryDate(e.target.value)}
+              className="w-full min-h-[40px] bg-white dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] px-3 py-1.5 text-base sm:text-sm tabular-nums text-[var(--macos-text)] focus:outline-none focus:border-[var(--macos-accent)]"
+            />
+          </div>
+        </div>
 
         <div className="shrink-0 px-4 sm:px-5 py-2.5 bg-[#F5F5F7]/85 dark:bg-[#1E1E22]/75 border-b border-[var(--macos-hairline-subtle)] flex items-center justify-between gap-2 text-xs">
           <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
@@ -357,13 +340,11 @@ export const QuoteCopySelectModal: React.FC<QuoteCopySelectModalProps> = ({
               type="button"
               onClick={handleConfirm}
               disabled={selectedEntries.length === 0}
-              className={isBackorder ? 'macos-btn-warning' : 'macos-btn-primary'}
+              className="macos-btn-warning"
             >
               <Check className="w-3.5 h-3.5 shrink-0" />
               <span>
-                {isBackorder
-                  ? t(`สร้างค้างส่ง (${selectedEntries.length})`, `Create Backorder (${selectedEntries.length})`)
-                  : t(`คัดลอก (${selectedEntries.length})`, `Duplicate (${selectedEntries.length})`)}
+                {t(`สร้างค้างส่ง (${selectedEntries.length})`, `Create Backorder (${selectedEntries.length})`)}
               </span>
             </button>
           </div>

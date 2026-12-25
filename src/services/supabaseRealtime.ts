@@ -278,7 +278,7 @@ export function buildRealtimeNotificationFromDbChange(
       id: `pg-ins-${id}-${updatedAt}`,
       category: 'product',
       action: 'created',
-      title: isFromSheets ? 'เพิ่มสินค้าใหม่จาก Google Sheets' : 'เพิ่มสินค้าใหม่',
+      title: isFromSheets ? 'เพิ่มสินค้าใหม่จากสเปรดชีต' : 'เพิ่มสินค้าใหม่',
       message:
         newPrice !== null
           ? `${displayName} (ราคา ${formatThaiBahtPrice(newPrice)} บาท)`
@@ -294,7 +294,7 @@ export function buildRealtimeNotificationFromDbChange(
       id: `pg-del-${id}-${updatedAt}`,
       category: 'product',
       action: 'deleted',
-      title: isFromSheets ? 'ลบสินค้าใน Google Sheets' : 'ลบรายการสินค้า',
+      title: isFromSheets ? 'ลบสินค้าในสเปรดชีต' : 'ลบรายการสินค้า',
       message: displayName,
       actor: updatedBy,
       targetId: id,
@@ -312,7 +312,7 @@ export function buildRealtimeNotificationFromDbChange(
       id: `pg-upd-${id}-${updatedAt}`,
       category: 'product',
       action: 'updated',
-      title: isFromSheets ? 'แก้ไขราคาสินค้าใน Google Sheets' : 'แก้ไขราคาสินค้า',
+      title: isFromSheets ? 'แก้ไขราคาสินค้าในสเปรดชีต' : 'แก้ไขราคาสินค้า',
       message: `${displayName} · ราคาใหม่ ${formatThaiBahtPrice(newPrice)} บาท (เดิม ${formatThaiBahtPrice(oldPrice)} บาท)`,
       actor: updatedBy,
       targetId: id,
@@ -325,7 +325,7 @@ export function buildRealtimeNotificationFromDbChange(
     id: `pg-upd-${id}-${updatedAt}`,
     category: 'product',
     action: 'updated',
-    title: isFromSheets ? 'อัปเดตสินค้าใน Google Sheets' : 'อัปเดตสินค้า',
+    title: isFromSheets ? 'อัปเดตสินค้าในสเปรดชีต' : 'อัปเดตสินค้า',
     message:
       newPrice !== null && isFromSheets
         ? `${displayName} (ราคา ${formatThaiBahtPrice(newPrice)} บาท)`

@@ -1008,5 +1008,98 @@ test('นับยกลังรวมของแถม (ราคา 18 ล�
   assert.equal(evDeletedFreeAt33?.discount?.shortQty, 3);
 });
 
+test('โปรแถมหลายขั้น "10 แถม 3, 60 แถม 20" คำนวณตามเสต็ปอัตโนมัติ (60→20, 120→40, 130→43)', () => {
+  const variants = [
+    '10 แถม 3, 60 แถม 20',
+    '10แถม3 60แถม20',
+    '10 แถม 3 / 60 แถม 20',
+    '10 แถม 3 ยกลังแถม 20',
+  ];
+
+  for (const note of variants) {
+    const parsed = parsePromoNote(note, '1 : 60', 'กล่อง');
+    assert.ok(parsed?.freeRule, `expected freeRule for "${note}"`);
+    assert.deepEqual(
+      parsed!.freeRule!.tiers?.map(({ buyQty, freeQty }) => ({ buyQty, freeQty })),
+      [
+        { buyQty: 10, freeQty: 3 },
+        { buyQty: 60, freeQty: 20 },
+      ],
+      `unexpected tiers for "${note}"`
+    );
+
+    const expectedPairs: Array<[number, number]> = [
+      [9, 0],
+      [10, 3],
+      [20, 6],
+      [50, 15],
+      [59, 15],
+      [60, 20],
+      [70, 23],
+      [80, 26],
+      [110, 35],
+      [120, 40],
+      [130, 43],
+      [180, 60],
+    ];
+    for (const [qty, expectedFree] of expectedPairs) {
+      const ev = evaluatePromoForItem(note, '1 : 60', 'กล่อง', qty);
+      assert.equal(
+        ev?.free?.earnedFreeQty,
+        expectedFree,
+        `note="${note}" qty=${qty}: expected ${expectedFree} free, got ${ev?.free?.earnedFreeQty}`
+      );
+    }
+  }
+
+  // Near-next-tier hints: 50 → 60 (+5 free -> total 20), 110 → 120 (+5 free -> total 40), 18 → 20 (+3 free -> total 6)
+  const ev50 = evaluatePromoForItem('10 แถม 3, 60 แถม 20', '1 : 60', 'กล่อง', 50);
+  assert.equal(ev50?.free?.isNearNext, true);
+  assert.equal(ev50?.free?.shortQty, 10);
+  assert.equal(ev50?.free?.nextFreeQty, 5);
+  assert.equal(ev50?.free?.totalIfToppedUp, 20);
+
+  const ev110 = evaluatePromoForItem('10 แถม 3, 60 แถม 20', '1 : 60', 'กล่อง', 110);
+  assert.equal(ev110?.free?.isNearNext, true);
+  assert.equal(ev110?.free?.shortQty, 10);
+  assert.equal(ev110?.free?.nextFreeQty, 5);
+  assert.equal(ev110?.free?.totalIfToppedUp, 40);
+
+  const ev18 = evaluatePromoForItem('10 แถม 3, 60 แถม 20', '1 : 60', 'กล่อง', 18);
+  assert.equal(ev18?.free?.isNearNext, true);
+  assert.equal(ev18?.free?.shortQty, 2);
+  assert.equal(ev18?.free?.nextFreeQty, 3);
+  assert.equal(ev18?.free?.totalIfToppedUp, 6);
+
+  // reconcilePromoItems lifecycle: 10→3, 60→20, 120→40, back to 50→15, drop to 5→removed
+  const r10 = reconcilePromoItems([makeItem({ id: 'tf-1', note: '10 แถม 3, 60 แถม 20', pkg: '1 : 60', unit: 'กล่อง', qty: 10 })], {});
+  assert.equal(r10.items.length, 2);
+  assert.equal(r10.items[1].statusMode, 'free');
+  assert.equal(r10.items[1].qty, 3);
+
+  const r60 = reconcilePromoItems([{ ...r10.items[0], qty: 60 }, r10.items[1]], r10.tracking);
+  assert.equal(r60.items[1].qty, 20);
+
+  const r120 = reconcilePromoItems([{ ...r60.items[0], qty: 120 }, r60.items[1]], r60.tracking);
+  assert.equal(r120.items[1].qty, 40);
+
+  const r50 = reconcilePromoItems([{ ...r120.items[0], qty: 50 }, r120.items[1]], r120.tracking);
+  assert.equal(r50.items[1].qty, 15);
+
+  const r5 = reconcilePromoItems([{ ...r50.items[0], qty: 5 }, r50.items[1]], r50.tracking);
+  assert.equal(r5.items.length, 1);
+  assert.equal(r5.notices[0]?.kind, 'free_removed');
+
+  // Note preview mentions stepped tiers
+  const preview = inspectNoteInterpretation('10 แถม 3, 60 แถม 20', '1 : 60', 'กล่อง', 'net');
+  assert.equal(preview.tone, 'ok');
+  assert.ok(preview.detailsTh.some((d) => d.includes('60 → แถม 20') && d.includes('120 → แถม 40')));
+
+  // Single-tier regression check: "10 แถม 3" alone must still yield 60 → 18
+  const singleEv60 = evaluatePromoForItem('10 แถม 3', '1 : 60', 'กล่อง', 60);
+  assert.equal(singleEv60?.free?.earnedFreeQty, 18);
+});
+
+
 
 

@@ -577,12 +577,12 @@ export const GuidePage: React.FC<GuidePageProps> = ({ userRole }) => {
                         <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                         <div className="min-w-0">
                           <div className="font-bold">
-                            {t('หมายเหตุภายใน (ไม่แสดงใน A4)', 'Internal Note (Not shown on A4)')}
+                            {t('หมายเหตุภายใน', 'Internal Note')}
                           </div>
                           <p className="text-xs mt-0.5 opacity-90">
                             {t(
-                              'นัดส่งวันจันทร์บ่าย ลูกค้ารายนี้ขอราคาพิเศษจากยอดสั่งรวมทั้งเดือน — ข้อความนี้จะไม่ถูกพิมพ์ลงใบ A4 ด้านล่าง',
-                              'Delivery scheduled Monday afternoon; special rate approved for monthly volume — excluded from the A4 sheet below.'
+                              'นัดส่งวันจันทร์บ่าย ลูกค้ารายนี้ขอราคาพิเศษจากยอดสั่งรวมทั้งเดือน',
+                              'Delivery scheduled Monday afternoon; special rate approved for monthly volume.'
                             )}
                           </p>
                         </div>

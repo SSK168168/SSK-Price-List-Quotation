@@ -333,7 +333,7 @@ export async function createNewSpreadsheetWithData(
             gridProperties: {
               frozenRowCount: 1,
               rowCount: Math.max(data.products.length + 100, 1000),
-              columnCount: 10,
+              columnCount: 9,
             },
           },
         },

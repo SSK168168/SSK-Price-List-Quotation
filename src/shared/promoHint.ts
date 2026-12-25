@@ -26,10 +26,18 @@ export interface PromoDiscountRule {
   sourceKind: 'carton' | 'pack' | 'unit';
 }
 
+export interface PromoFreeTier {
+  buyQty: number;
+  freeQty: number;
+  label: string;
+}
+
 export interface PromoFreeRule {
   buyQty: number;
   freeQty: number;
   label: string;
+  /** Ordered ascending by buyQty when multiple freebie steps are defined (e.g., 10->3, 60->20). */
+  tiers?: PromoFreeTier[];
 }
 
 export interface ParsedPromo {
@@ -495,6 +503,10 @@ export function buildUnitBahtBadge(
   };
 }
 
+export interface PromoParseOptions {
+  // Cleaned of experimental options
+}
+
 /**
  * Parse Thai promotion note together with `pkg` and `unit`.
  * Returns `null` when the note does not describe any promotion (e.g., empty, "-", or unrelated text).
@@ -502,14 +514,15 @@ export function buildUnitBahtBadge(
 export function parsePromoNote(
   note: string | undefined | null,
   pkg: string | undefined | null,
-  unit: string | undefined | null
+  unit: string | undefined | null,
+  _options?: PromoParseOptions
 ): ParsedPromo | null {
   const rawNote = String(note ?? '')
     .replace(/\u00a0/g, ' ')
     .trim();
   if (!rawNote || rawNote === '-') return null;
 
-  // Quick exit if note doesn't mention discount or freebie keywords at all
+  // Quick exit if note doesn't mention discount or freebie keywords
   // (exclude "สไลด์" which contains the substring "ลด" followed by "์")
   const keywordProbe = rawNote.replace(/สไลด์/g, '');
   if (!/(ลด(?!์)|แถม)/.test(keywordProbe)) return null;
@@ -517,22 +530,87 @@ export function parsePromoNote(
   const pkgInfo = parsePkgInfo(pkg);
   const normUnit = normalizeUnit(unit);
   const hasRatioCartonPkg = pkgInfo.isRatio && pkgInfo.last !== null && pkgInfo.last > 1;
+  const resolvedCartonBoxes = hasRatioCartonPkg ? pkgInfo.last! : null;
+  const hasCartonTarget = resolvedCartonBoxes !== null && hasRatioCartonPkg;
 
-  // 1) Try parsing freebie rule: "A แถม B" / "ขาย A แถม B"
+  // 1) Try parsing single- or multi-step freebie rules:
+  //    e.g. "10 แถม 3", "10 แถม 3, 60 แถม 20", "10แถม3 / 60แถม20", "10 แถม 3 ยกลังแถม 20"
   let freeRule: PromoFreeRule | null = null;
   let remainingAfterFree = rawNote;
-  const freeMatch = rawNote.match(/(?:ขาย\s*)?(\d+(?:\.\d+)?)\s*แถม\s*(\d+(?:\.\d+)?)/);
-  if (freeMatch) {
-    const buyQty = Number(freeMatch[1]);
-    const freeQty = Number(freeMatch[2]);
+  const parsedFreeTiers: PromoFreeTier[] = [];
+  const consumedFreeSpans: string[] = [];
+
+  const freeNumericRe = /(?:ขาย\s*)?(\d+(?:\.\d+)?)\s*แถม\s*(\d+(?:\.\d+)?)/g;
+  let fm: RegExpExecArray | null;
+  while ((fm = freeNumericRe.exec(rawNote)) !== null) {
+    const buyQty = Number(fm[1]);
+    const freeQty = Number(fm[2]);
     if (Number.isFinite(buyQty) && Number.isFinite(freeQty) && buyQty > 0 && freeQty > 0) {
-      freeRule = {
+      parsedFreeTiers.push({
         buyQty,
         freeQty,
         label: `${formatPromoNumCompact(buyQty)} แถม ${formatPromoNumCompact(freeQty)}`,
-      };
-      remainingAfterFree = rawNote.replace(freeMatch[0], ' ').trim();
+      });
+      consumedFreeSpans.push(fm[0]);
     }
+  }
+
+  // Also support carton shorthand like "ยกลังแถม 20" when carton qty is known from pkg
+  if (hasCartonTarget && resolvedCartonBoxes !== null) {
+    const cartonFreeRe = /(?:ขาย\s*)?(?:ยก|ยด)\s*ลัง\s*แถม\s*(\d+(?:\.\d+)?)/g;
+    let cfm: RegExpExecArray | null;
+    while ((cfm = cartonFreeRe.exec(rawNote)) !== null) {
+      const freeQty = Number(cfm[1]);
+      if (Number.isFinite(freeQty) && freeQty > 0) {
+        parsedFreeTiers.push({
+          buyQty: resolvedCartonBoxes,
+          freeQty,
+          label: `ยกลังแถม ${formatPromoNumCompact(freeQty)}`,
+        });
+        consumedFreeSpans.push(cfm[0]);
+      }
+    }
+  }
+
+  if (parsedFreeTiers.length > 0) {
+    const dedupedByBuy = new Map<number, PromoFreeTier>();
+    for (const tier of parsedFreeTiers) {
+      const key = round2(tier.buyQty);
+      const existing = dedupedByBuy.get(key);
+      if (!existing || tier.freeQty > existing.freeQty) {
+        dedupedByBuy.set(key, tier);
+      }
+    }
+    const sortedFreeTiers = Array.from(dedupedByBuy.values()).sort(
+      (a, b) => a.buyQty - b.buyQty
+    );
+
+    if (sortedFreeTiers.length === 1) {
+      freeRule = {
+        buyQty: sortedFreeTiers[0].buyQty,
+        freeQty: sortedFreeTiers[0].freeQty,
+        label: sortedFreeTiers[0].label,
+      };
+    } else {
+      freeRule = {
+        buyQty: sortedFreeTiers[0].buyQty,
+        freeQty: sortedFreeTiers[0].freeQty,
+        label: sortedFreeTiers.map((tier) => tier.label).join(' / '),
+        tiers: sortedFreeTiers,
+      };
+    }
+
+    let cleanedAfterFree = rawNote;
+    for (const span of consumedFreeSpans) {
+      cleanedAfterFree = cleanedAfterFree.replace(span, ' ');
+    }
+    cleanedAfterFree = cleanedAfterFree
+      .replace(/[,/|;]+/g, ' ')
+      .replace(/\(\s*\)/g, ' ')
+      .replace(/(?:^|\s)(?:และ|หรือ)(?=\s|$)/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    remainingAfterFree = cleanedAfterFree;
   }
 
   // 2) Inspect the discount clause(s)
@@ -564,11 +642,11 @@ export function parsePromoNote(
           if (Number.isFinite(amountPerUnit) && amountPerUnit > 0) {
             if (noteUnitRaw && normalizeUnit(noteUnitRaw) !== normUnit) {
               textOnlyReason = 'unit-mismatch';
-            } else if (hasRatioCartonPkg) {
+            } else if (hasCartonTarget) {
               discountTiers = [
                 {
                   discountType: 'unitBaht',
-                  targetQty: pkgInfo.last!,
+                  targetQty: resolvedCartonBoxes!,
                   discountPercent: 0,
                   amountPerUnit,
                   modifier: 'auto',
@@ -613,10 +691,10 @@ export function parsePromoNote(
                 ? 'replace'
                 : 'auto';
 
-          if (pct > 0 && pct <= 100 && hasRatioCartonPkg) {
+          if (pct > 0 && pct <= 100 && hasCartonTarget) {
             parsedClauses.push({
               discountType: 'percent',
-              targetQty: pkgInfo.last!,
+              targetQty: resolvedCartonBoxes!,
               discountPercent: pct,
               amountPerUnit: 0,
               modifier,
@@ -647,7 +725,7 @@ export function parsePromoNote(
                 : 'auto';
 
           const mandatoryPack = hasSellPrefix
-            ? parseMandatoryPackRule(rawNote, pkg, unit)
+            ? parseMandatoryPackRule(rawNote, pkg, unit, _options)
             : null;
 
           if (
@@ -710,10 +788,10 @@ export function parsePromoNote(
 
           if (qtyA > 0 && pct > 0 && pct <= 100 && !/(ลด|ตาม|แถม)/.test(noteUnit)) {
             if (noteUnit === 'ลัง') {
-              if (hasRatioCartonPkg) {
+              if (hasCartonTarget) {
                 parsedClauses.push({
                   discountType: 'percent',
-                  targetQty: round2(qtyA * pkgInfo.last!),
+                  targetQty: round2(qtyA * resolvedCartonBoxes!),
                   discountPercent: pct,
                   amountPerUnit: 0,
                   modifier,
@@ -817,30 +895,88 @@ export function parsePromoNote(
   };
 }
 
+export function getNormalizedFreeTiers(rule: PromoFreeRule): PromoFreeTier[] {
+  const source =
+    rule.tiers && rule.tiers.length > 0
+      ? rule.tiers
+      : [{ buyQty: rule.buyQty, freeQty: rule.freeQty, label: rule.label }];
+  return source
+    .filter((t) => Number.isFinite(t.buyQty) && Number.isFinite(t.freeQty) && t.buyQty > 0 && t.freeQty > 0)
+    .slice()
+    .sort((a, b) => a.buyQty - b.buyQty);
+}
+
+function computeTieredFreeQty(
+  tiersDesc: readonly PromoFreeTier[],
+  qty: number
+): { earnedFreeQty: number; remainderQty: number } {
+  let remaining = Number.isFinite(qty) && qty > 0 ? qty : 0;
+  let earnedFreeQty = 0;
+  for (const tier of tiersDesc) {
+    const sets = Math.floor((remaining + EPS) / tier.buyQty);
+    if (sets > 0) {
+      earnedFreeQty = round2(earnedFreeQty + sets * tier.freeQty);
+      remaining = Math.max(0, remaining - sets * tier.buyQty);
+    }
+  }
+  const remainderQty = remaining <= EPS ? 0 : round2(remaining);
+  return { earnedFreeQty, remainderQty };
+}
+
 export function evaluateFreeProgress(rule: PromoFreeRule, qty: number): FreePromoProgress {
   const safeQty = Number.isFinite(qty) && qty > 0 ? qty : 0;
-  const buy = rule.buyQty;
-  const free = rule.freeQty;
+  const tiersAsc = getNormalizedFreeTiers(rule);
+  if (tiersAsc.length === 0) {
+    return {
+      rule,
+      earnedFreeQty: 0,
+      remainderQty: safeQty,
+      isQualified: false,
+      isNearNext: false,
+      shortQty: 0,
+      nextFreeQty: 0,
+      totalIfToppedUp: 0,
+    };
+  }
 
-  const fullSets = Math.floor((safeQty + EPS) / buy);
-  const earnedFreeQty = round2(fullSets * free);
-  const remainderRaw = safeQty - fullSets * buy;
-  const remainderQty = remainderRaw <= EPS ? 0 : round2(remainderRaw);
+  const tiersDesc = tiersAsc.slice().sort((a, b) => b.buyQty - a.buyQty);
+  const { earnedFreeQty, remainderQty } = computeTieredFreeQty(tiersDesc, safeQty);
 
-  const isNearNext = remainderQty > 0 && remainderQty + EPS >= buy * PROMO_NEAR_RATIO;
-  const shortQty = isNearNext ? round2(buy - remainderQty) : 0;
-  const nextFreeQty = isNearNext ? free : 0;
-  const totalIfToppedUp = isNearNext ? round2(earnedFreeQty + free) : earnedFreeQty;
+  // Determine if the user is close to the next step-up (either base step or a bigger bonus tier like 60->20, 120->40)
+  let bestNear: { shortQty: number; nextFreeQty: number; totalIfToppedUp: number } | null = null;
+  for (const tier of tiersAsc) {
+    const progressInTier = safeQty - Math.floor((safeQty + EPS) / tier.buyQty) * tier.buyQty;
+    const cleanedProgress = progressInTier <= EPS ? 0 : round2(progressInTier);
+    if (cleanedProgress > 0 && cleanedProgress + EPS >= tier.buyQty * PROMO_NEAR_RATIO) {
+      const candidateShort = round2(tier.buyQty - cleanedProgress);
+      const targetQty = round2(safeQty + candidateShort);
+      const atTarget = computeTieredFreeQty(tiersDesc, targetQty).earnedFreeQty;
+      const gain = round2(atTarget - earnedFreeQty);
+      if (gain > EPS) {
+        if (
+          !bestNear ||
+          gain > bestNear.nextFreeQty + EPS ||
+          (Math.abs(gain - bestNear.nextFreeQty) < EPS && candidateShort < bestNear.shortQty)
+        ) {
+          bestNear = {
+            shortQty: candidateShort,
+            nextFreeQty: gain,
+            totalIfToppedUp: atTarget,
+          };
+        }
+      }
+    }
+  }
 
   return {
     rule,
     earnedFreeQty,
     remainderQty,
     isQualified: earnedFreeQty > 0,
-    isNearNext,
-    shortQty,
-    nextFreeQty,
-    totalIfToppedUp,
+    isNearNext: Boolean(bestNear),
+    shortQty: bestNear?.shortQty ?? 0,
+    nextFreeQty: bestNear?.nextFreeQty ?? 0,
+    totalIfToppedUp: bestNear?.totalIfToppedUp ?? earnedFreeQty,
   };
 }
 
@@ -853,7 +989,7 @@ export interface EvaluateDiscountProgressOptions {
 
 /**
  * Compute minimum additional billed quantity required so that
- * `(billedQty + delta) + floor((billedQty + delta) / buyQty) * freeQty >= targetQty`.
+ * `(billedQty + delta) + earnedFree(billedQty + delta) >= targetQty`.
  * If freebies were explicitly dismissed by the user at the current qty, counts remaining qty only.
  */
 function computeAdditionalBilledQtyForTarget(
@@ -868,25 +1004,39 @@ function computeAdditionalBilledQtyForTarget(
     return round2(Math.max(0, targetQty - countedQty));
   }
 
-  const buy = freeRule.buyQty;
-  const free = freeRule.freeQty;
-  const startK = Math.max(0, Math.floor((billedQty + EPS) / buy));
-  const maxK = Math.ceil((targetQty + EPS) / buy) + 1;
+  const tiersAsc = getNormalizedFreeTiers(freeRule);
+  if (tiersAsc.length <= 1) {
+    const buy = freeRule.buyQty;
+    const free = freeRule.freeQty;
+    const startK = Math.max(0, Math.floor((billedQty + EPS) / buy));
+    const maxK = Math.ceil((targetQty + EPS) / buy) + 1;
 
-  let bestRequiredBilled: number | null = null;
-  for (let k = startK; k <= maxK; k++) {
-    const minBilledForK = Math.max(billedQty, k * buy, targetQty - k * free);
-    const earnedAtMin = Math.floor((minBilledForK + EPS) / buy) * free;
-    const totalAtMin = minBilledForK + earnedAtMin;
-    if (totalAtMin + EPS >= targetQty) {
-      if (bestRequiredBilled === null || minBilledForK < bestRequiredBilled) {
-        bestRequiredBilled = minBilledForK;
+    let bestRequiredBilled: number | null = null;
+    for (let k = startK; k <= maxK; k++) {
+      const minBilledForK = Math.max(billedQty, k * buy, targetQty - k * free);
+      const earnedAtMin = Math.floor((minBilledForK + EPS) / buy) * free;
+      const totalAtMin = minBilledForK + earnedAtMin;
+      if (totalAtMin + EPS >= targetQty) {
+        if (bestRequiredBilled === null || minBilledForK < bestRequiredBilled) {
+          bestRequiredBilled = minBilledForK;
+        }
       }
     }
+
+    if (bestRequiredBilled !== null) {
+      return round2(Math.max(0, bestRequiredBilled - billedQty));
+    }
+    return round2(Math.max(0, targetQty - countedQty));
   }
 
-  if (bestRequiredBilled !== null) {
-    return round2(Math.max(0, bestRequiredBilled - billedQty));
+  // Multi-tier freebie: find smallest billed qty >= billedQty reaching targetQty
+  const maxStep = Math.ceil(targetQty - countedQty);
+  for (let delta = 1; delta <= maxStep; delta++) {
+    const cand = billedQty + delta;
+    const earned = evaluateFreeProgress(freeRule, cand).earnedFreeQty;
+    if (cand + earned + EPS >= targetQty) {
+      return round2(delta);
+    }
   }
   return round2(Math.max(0, targetQty - countedQty));
 }
@@ -1726,17 +1876,21 @@ function makePackEnforced(
 /**
  * Parse mandatory pack selling rule from Thai `note` + `pkg` + `unit`.
  * Detects (with or without spaces): ขายยกลัง, ขายยกกล่อง, ขายยกมัด, ขายยกห่อ, ขายยกถุง, ไม่แบ่ง.
- * Notes like "ยกกล่องลด N%" WITHOUT "ขาย" are optional discount promos and return `null`.
+ * Notes like "ยกกล่องลด N%" WITHOUT "ขาย" are optional discount promos.
  */
 export function parseMandatoryPackRule(
   note: string | undefined | null,
   pkg: string | undefined | null,
-  unit: string | undefined | null
+  unit: string | undefined | null,
+  _options?: PromoParseOptions
 ): MandatoryPackRule | null {
   const rawNote = String(note ?? '')
     .replace(/\u00a0/g, ' ')
     .trim();
   if (!rawNote || rawNote === '-') return null;
+
+  const unitDisplay = String(unit ?? '').replace(/\u00a0/g, ' ').trim();
+  const normUnit = normalizeUnit(unitDisplay);
 
   const sellContainerMatch = rawNote.match(
     /ขาย\s*(?:(?:ยก|ยด)\s*(ลัง|กล่อง|มัด|ห่อ|ถุง)|ยกล่อง)/
@@ -1759,8 +1913,6 @@ export function parseMandatoryPackRule(
     }
   }
 
-  const normUnit = normalizeUnit(unit);
-  const unitDisplay = String(unit ?? '').replace(/\u00a0/g, ' ').trim();
   const pkgInfo = parsePkgInfo(pkg);
   const pkgDisplay = String(pkg ?? '').replace(/\u00a0/g, ' ').trim() || '-';
 
@@ -1872,9 +2024,10 @@ export function parseMandatoryPackRule(
 export function getInitialPromoPackQty(
   note: string | undefined | null,
   pkg: string | undefined | null,
-  unit: string | undefined | null
+  unit: string | undefined | null,
+  options?: PromoParseOptions
 ): number {
-  const rule = parseMandatoryPackRule(note, pkg, unit);
+  const rule = parseMandatoryPackRule(note, pkg, unit, options);
   if (rule?.status === 'enforced' && rule.packSize !== null && rule.packSize > 0) {
     return rule.packSize;
   }
@@ -1953,7 +2106,10 @@ export interface MandatoryPackMismatch {
  * Inspect quotation items for mandatory pack mismatches (skips free and "-" rows).
  */
 export function findMandatoryPackMismatches(
-  items: QuotationItem[]
+  items: QuotationItem[],
+  _options?: {
+    catalogProducts?: readonly Product[];
+  }
 ): MandatoryPackMismatch[] {
   const mismatches: MandatoryPackMismatch[] = [];
   for (const item of items) {
@@ -2021,7 +2177,8 @@ export function inspectNoteInterpretation(
   note: string | undefined | null,
   pkg: string | undefined | null,
   unit: string | undefined | null,
-  discount?: string | undefined | null
+  discount?: string | undefined | null,
+  options?: PromoParseOptions
 ): NoteInterpretationPreview {
   const rawNote = String(note ?? '')
     .replace(/\u00a0/g, ' ')
@@ -2042,8 +2199,8 @@ export function inspectNoteInterpretation(
     };
   }
 
-  const promo = parsePromoNote(rawNote, pkg, unit);
-  const pack = parseMandatoryPackRule(rawNote, pkg, unit);
+  const promo = parsePromoNote(rawNote, pkg, unit, options);
+  const pack = parseMandatoryPackRule(rawNote, pkg, unit, options);
   const baseInfo = discount !== undefined ? parseBaseDiscountInfo(discount) : null;
 
   const detailsTh: string[] = [];
@@ -2068,10 +2225,21 @@ export function inspectNoteInterpretation(
       detailsEn.push(TEXT_ONLY_REASON_EN[reasonKey] ?? TEXT_ONLY_REASON_EN.unparseable);
     } else {
       if (promo.freeRule) {
-        detailsTh.push(
-          `โปรของแถม: ${promo.freeRule.label} (แถมอัตโนมัติ = floor(จำนวนคิดเงิน / ${formatPromoNumCompact(promo.freeRule.buyQty)}) × ${formatPromoNumCompact(promo.freeRule.freeQty)})`
-        );
-        detailsEn.push(`Freebie promo: ${promo.freeRule.label}`);
+        if (promo.freeRule.tiers && promo.freeRule.tiers.length > 1) {
+          const stepsDesc = promo.freeRule.tiers
+            .map((tier) => `${formatPromoNumCompact(tier.buyQty)} แถม ${formatPromoNumCompact(tier.freeQty)}`)
+            .join(' / ');
+          const topTier = promo.freeRule.tiers[promo.freeRule.tiers.length - 1];
+          detailsTh.push(
+            `โปรของแถมหลายขั้น: ${stepsDesc} (คำนวณแบบขั้นบันไดอัตโนมัติ เช่น ${formatPromoNumCompact(topTier.buyQty)} → แถม ${formatPromoNumCompact(topTier.freeQty)}, ${formatPromoNumCompact(topTier.buyQty * 2)} → แถม ${formatPromoNumCompact(topTier.freeQty * 2)})`
+          );
+          detailsEn.push(`Tiered freebie promo: ${stepsDesc}`);
+        } else {
+          detailsTh.push(
+            `โปรของแถม: ${promo.freeRule.label} (แถมอัตโนมัติ = floor(จำนวนคิดเงิน / ${formatPromoNumCompact(promo.freeRule.buyQty)}) × ${formatPromoNumCompact(promo.freeRule.freeQty)})`
+          );
+          detailsEn.push(`Freebie promo: ${promo.freeRule.label}`);
+        }
       }
       if (promo.discountTiers.length > 0) {
         if (promo.discountTiers.length === 1) {

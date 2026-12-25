@@ -2,7 +2,6 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import { createPortal } from 'react-dom';
 import {
   Clock,
-  Copy,
   Eye,
   FileImage,
   Lock,
@@ -28,10 +27,11 @@ import { paginateItems } from '../shared/pagination';
 import type { SelectedCopyItem } from '../shared/quotationHistoryHelpers';
 import { formatPrice } from '../shared/quotationMath';
 import { sortQuotationsForHistory } from '../shared/quotationSort';
+import type { NotificationFocusTarget } from '../shared/notificationHelpers';
 import type { QuotationRecord, UserRole } from '../shared/types';
 import { PaginationBar } from './PaginationBar';
 import { QuotationA4Sheet } from './QuotationA4Sheet';
-import { QuoteCopySelectModal, type QuoteCopyMode } from './QuoteCopySelectModal';
+import { QuoteCopySelectModal } from './QuoteCopySelectModal';
 import { ResponsiveA4Preview } from './ResponsiveA4Preview';
 import { SaveImageModal } from './SaveImageModal';
 import { SwipeableRow } from './SwipeableRow';
@@ -41,11 +41,8 @@ interface HistoryPageProps {
   quotations: QuotationRecord[];
   userRole: UserRole;
   canConvertToBackorder?: boolean;
+  focusTarget?: NotificationFocusTarget | null;
   onEditQuotation: (record: QuotationRecord) => void;
-  onDuplicateQuotation?: (
-    record: QuotationRecord,
-    selectedItems: SelectedCopyItem[]
-  ) => void;
   onConvertToBackorder?: (
     record: QuotationRecord,
     selectedItems: SelectedCopyItem[],
@@ -63,8 +60,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   quotations,
   userRole,
   canConvertToBackorder = false,
+  focusTarget = null,
   onEditQuotation,
-  onDuplicateQuotation,
   onConvertToBackorder,
   onDeleteQuotation,
   onAlert,
@@ -74,14 +71,32 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   const [currentPage, setCurrentPage] = useState(1);
   const [previewRecord, setPreviewRecord] = useState<QuotationRecord | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [copyModalState, setCopyModalState] = useState<{
-    mode: QuoteCopyMode;
-    record: QuotationRecord;
-  } | null>(null);
+  const [copyModalRecord, setCopyModalRecord] = useState<QuotationRecord | null>(null);
+  const lastHandledFocusNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'history') return;
+    if (lastHandledFocusNonceRef.current === focusTarget.nonce) return;
+    lastHandledFocusNonceRef.current = focusTarget.nonce;
+    setCurrentPage(1);
+    const nextSearch = (focusTarget.searchQuery ?? '').trim();
+    if (nextSearch) {
+      setSearchQuery(nextSearch);
+    }
+    if (focusTarget.openDetail !== false && focusTarget.targetId) {
+      const targetIdLower = focusTarget.targetId.trim().toLowerCase();
+      const matched = quotations.find(
+        (q) => q.quoteNumber.trim().toLowerCase() === targetIdLower
+      );
+      if (matched) {
+        setPreviewRecord(matched);
+      }
+    }
+  }, [focusTarget, quotations]);
 
   useBackHandler(Boolean(previewRecord), () => setPreviewRecord(null));
   useBackHandler(exportModalOpen, () => setExportModalOpen(false));
-  useBackHandler(Boolean(copyModalState), () => setCopyModalState(null));
+  useBackHandler(Boolean(copyModalRecord), () => setCopyModalRecord(null));
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const desktopScrollRef = useRef<HTMLDivElement | null>(null);
@@ -128,7 +143,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     if (!previewRecord) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isImeComposingEvent(e)) return;
-      if (exportModalOpen || copyModalState) return;
+      if (exportModalOpen || copyModalRecord) return;
       if (previewDialogRef.current && !isTopmostDialog(previewDialogRef.current)) return;
       if (shouldHandleEscapeKey(e)) {
         e.preventDefault();
@@ -153,7 +168,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [previewRecord, filtered, exportModalOpen, copyModalState]);
+  }, [previewRecord, filtered, exportModalOpen, copyModalRecord]);
 
   const focusRow = (index: number) => {
     const target = rowRefs.current[index];
@@ -388,29 +403,12 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
-                          {onDuplicateQuotation && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setCopyModalState({ mode: 'duplicate', record: q });
-                              }}
-                              title={t('คัดลอกใบเดิม (เลือกรายการได้)', 'Duplicate (pick items)')}
-                              aria-label={t(
-                                `คัดลอกใบเสนอราคา ${q.quoteNumber}`,
-                                `Duplicate quotation ${q.quoteNumber}`
-                              )}
-                              className="p-2 rounded-full bg-[#007AFF]/10 dark:bg-[#0A84FF]/18 text-[#007AFF] dark:text-[#409CFF] hover:bg-[#007AFF]/16 dark:hover:bg-[#0A84FF]/28 transition-colors"
-                            >
-                              <Copy className="w-4 h-4" />
-                            </button>
-                          )}
                           {canConvertToBackorder && onConvertToBackorder && (
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setCopyModalState({ mode: 'backorder', record: q });
+                                setCopyModalRecord(q);
                               }}
                               title={t('แปลงเป็นรายการค้างส่ง (เลือกรายการได้)', 'Convert to backorder (pick items)')}
                               aria-label={t(
@@ -468,23 +466,13 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       tone: 'primary',
                       onClick: () => onEditQuotation(q),
                     },
-                    ...(onDuplicateQuotation
-                      ? [
-                          {
-                            label: t('คัดลอก', 'Copy'),
-                            icon: <Copy className="w-4 h-4" />,
-                            tone: 'neutral' as const,
-                            onClick: () => setCopyModalState({ mode: 'duplicate', record: q }),
-                          },
-                        ]
-                      : []),
                     ...(canConvertToBackorder && onConvertToBackorder
                       ? [
                           {
                             label: t('ค้างส่ง', 'Backorder'),
                             icon: <PackagePlus className="w-4 h-4" />,
                             tone: 'neutral' as const,
-                            onClick: () => setCopyModalState({ mode: 'backorder', record: q }),
+                            onClick: () => setCopyModalRecord(q),
                           },
                         ]
                       : []),
@@ -611,7 +599,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       <Lock className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706] dark:text-[#FF9F0A]" />
                       <div className="min-w-0 break-words leading-relaxed">
                         <div className="font-bold">
-                          {t('หมายเหตุภายใน (ไม่แสดงใน A4)', 'Internal Note (Not shown on A4)')}
+                          {t('หมายเหตุภายใน', 'Internal Note')}
                         </div>
                         <div className="mt-0.5 whitespace-pre-wrap">
                           {previewRecord.internalNote.trim()}
@@ -650,23 +638,11 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     {t('ปิด', 'Close')}
                   </button>
                   <div className="flex flex-wrap items-center justify-end gap-2 flex-1">
-                    {onDuplicateQuotation && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCopyModalState({ mode: 'duplicate', record: previewRecord })
-                        }
-                        className="macos-btn-secondary flex-1 sm:flex-none"
-                      >
-                        <Copy className="w-3.5 h-3.5 shrink-0" />
-                        <span>{t('คัดลอกใบเดิม', 'Duplicate')}</span>
-                      </button>
-                    )}
                     {canConvertToBackorder && onConvertToBackorder && (
                       <button
                         type="button"
                         onClick={() =>
-                          setCopyModalState({ mode: 'backorder', record: previewRecord })
+                          setCopyModalRecord(previewRecord)
                         }
                         className="macos-btn-secondary flex-1 sm:flex-none text-amber-700 dark:text-amber-300"
                       >
@@ -773,19 +749,13 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       )}
 
       <QuoteCopySelectModal
-        open={Boolean(copyModalState)}
-        mode={copyModalState?.mode || 'duplicate'}
-        record={copyModalState?.record || null}
-        onClose={() => setCopyModalState(null)}
+        open={Boolean(copyModalRecord)}
+        record={copyModalRecord}
+        onClose={() => setCopyModalRecord(null)}
         onConfirm={(rec, selectedItems, meta) => {
-          const mode = copyModalState?.mode || 'duplicate';
-          setCopyModalState(null);
+          setCopyModalRecord(null);
           setPreviewRecord(null);
-          if (mode === 'backorder') {
-            onConvertToBackorder?.(rec, selectedItems, meta);
-          } else {
-            onDuplicateQuotation?.(rec, selectedItems);
-          }
+          onConvertToBackorder?.(rec, selectedItems, meta);
         }}
       />
     </div>

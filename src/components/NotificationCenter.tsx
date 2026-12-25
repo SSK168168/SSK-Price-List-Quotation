@@ -130,6 +130,7 @@ interface SwipeableNotificationRowProps {
   byLabel: string;
   deleteLabel: string;
   onMarkOneRead: (id: string) => void;
+  onSelectOne?: (id: string) => void;
   onDeleteOne?: (id: string) => void;
 }
 
@@ -163,6 +164,7 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
   byLabel,
   deleteLabel,
   onMarkOneRead,
+  onSelectOne,
   onDeleteOne,
 }) => {
   const rowRef = useRef<HTMLDivElement | null>(null);
@@ -256,6 +258,7 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
       return;
     }
     onMarkOneRead(id);
+    onSelectOne?.(id);
   };
 
   return (
@@ -376,6 +379,7 @@ interface NotificationDrawerProps {
   supabaseLive?: boolean;
   pushSubscriptionState?: 'idle' | 'connecting' | 'subscribed' | 'unavailable' | 'unsupported';
   onMarkOneRead: (id: string) => void;
+  onSelectNotification?: (id: string) => void;
   onMarkAllRead: () => void;
   onDeleteOne?: (id: string) => void;
   onClearAll: () => void;
@@ -394,6 +398,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   supabaseLive = false,
   pushSubscriptionState,
   onMarkOneRead,
+  onSelectNotification,
   onMarkAllRead,
   onDeleteOne,
   onClearAll,
@@ -724,6 +729,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                         byLabel={t(`โดย ${actorDisplayName}`, `By ${actorDisplayName}`)}
                         deleteLabel={t('ลบรายการ', 'Delete')}
                         onMarkOneRead={onMarkOneRead}
+                        onSelectOne={onSelectNotification}
                         onDeleteOne={onDeleteOne}
                       />
                     );

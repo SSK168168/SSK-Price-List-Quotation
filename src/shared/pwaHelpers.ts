@@ -1,4 +1,4 @@
-import type { QuotationRecord } from './types';
+import type { QuotationRecord } from './types.ts';
 
 export type InstallMode =
   | 'installed'

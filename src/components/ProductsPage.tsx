@@ -32,6 +32,7 @@ import {
   normalizeDiscountColumn,
 } from '../shared/quotationMath';
 import { inspectNoteInterpretation } from '../shared/promoHint';
+import type { NotificationFocusTarget } from '../shared/notificationHelpers';
 import type { CategoryRuleItem, Product, UserRole } from '../shared/types';
 import { useBackHandler } from '../hooks/useBackHandler';
 
@@ -44,6 +45,7 @@ interface ProductsPageProps {
   userRole: UserRole;
   initialCategoryFilter?: string;
   categoryResetVersion?: number;
+  focusTarget?: NotificationFocusTarget | null;
   onToggleSelect: (product: Product, checked: boolean) => void;
   onCreateProduct: (data: Partial<Product>) => Promise<void>;
   onUpdateProduct: (id: string, data: Partial<Product>) => Promise<void>;
@@ -62,6 +64,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   userRole,
   initialCategoryFilter = '',
   categoryResetVersion = 0,
+  focusTarget = null,
   onToggleSelect,
   onCreateProduct,
   onUpdateProduct,
@@ -79,6 +82,30 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
   }, [initialCategoryFilter, categoryResetVersion]);
 
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
+  const lastHandledFocusNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'products') return;
+    if (lastHandledFocusNonceRef.current === focusTarget.nonce) return;
+    lastHandledFocusNonceRef.current = focusTarget.nonce;
+    setCategoryFilter('');
+    setCurrentPage(1);
+    const nextSearch = (focusTarget.searchQuery ?? '').trim();
+    if (nextSearch) {
+      setSearchQuery(nextSearch);
+    }
+    if (focusTarget.openDetail !== false && focusTarget.targetId) {
+      const targetIdLower = focusTarget.targetId.trim().toLowerCase();
+      const matched = products.find(
+        (p) =>
+          p.id.trim().toLowerCase() === targetIdLower ||
+          p.code.trim().toLowerCase() === targetIdLower
+      );
+      if (matched) {
+        setDetailProduct(matched);
+      }
+    }
+  }, [focusTarget, products]);
   const [formOpen, setFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
@@ -837,7 +864,6 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                         />
                       </div>
                     </div>
-
                     <div className="px-3.5 py-2.5 min-w-0">
                       <label
                         htmlFor="prod-form-note"

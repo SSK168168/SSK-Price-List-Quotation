@@ -1,0 +1,440 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Cloud,
+  ExternalLink,
+  ImagePlus,
+  Loader2,
+  Trash2,
+  X,
+  ZoomIn,
+} from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
+import { useBackHandler } from '../hooks/useBackHandler';
+import {
+  compressImageFileToDataUrl,
+  getGoogleDriveViewUrl,
+  isGoogleDriveImageUrl,
+  MAX_BACKORDER_IMAGES,
+  sanitizeBackorderImages,
+} from '../shared/imageUpload';
+
+interface BackorderImagesPanelProps {
+  images: string[];
+  readOnly?: boolean;
+  compact?: boolean;
+  busy?: boolean;
+  titleTh?: string;
+  titleEn?: string;
+  hintTh?: string;
+  hintEn?: string;
+  onChange: (nextImages: string[]) => Promise<void> | void;
+  onAlert?: (
+    title: string,
+    message: string,
+    variant?: 'info' | 'success' | 'warning' | 'error'
+  ) => void;
+}
+
+export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
+  images,
+  readOnly = false,
+  compact = false,
+  busy = false,
+  titleTh = '',
+  titleEn = '',
+  hintTh = '',
+  hintEn = '',
+  onChange,
+  onAlert,
+}) => {
+  const { t } = useLanguage();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [processing, setProcessing] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+
+  const safeImages = sanitizeBackorderImages(images);
+  const isDisabled = readOnly || busy || processing;
+  const remainingSlots = Math.max(0, MAX_BACKORDER_IMAGES - safeImages.length);
+
+  useBackHandler(lightboxIdx !== null, () => setLightboxIdx(null));
+
+  useEffect(() => {
+    if (lightboxIdx === null) return;
+    if (lightboxIdx >= safeImages.length) {
+      setLightboxIdx(safeImages.length > 0 ? safeImages.length - 1 : null);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setLightboxIdx(null);
+      } else if (e.key === 'ArrowLeft' && safeImages.length > 1) {
+        e.preventDefault();
+        setLightboxIdx((prev) =>
+          prev === null ? null : (prev - 1 + safeImages.length) % safeImages.length
+        );
+      } else if (e.key === 'ArrowRight' && safeImages.length > 1) {
+        e.preventDefault();
+        setLightboxIdx((prev) =>
+          prev === null ? null : (prev + 1) % safeImages.length
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [lightboxIdx, safeImages.length]);
+
+  const handleFiles = async (fileList: FileList | File[]) => {
+    if (isDisabled) return;
+    const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) {
+      onAlert?.(
+        t('ไฟล์ไม่ถูกต้อง', 'Invalid File'),
+        t('กรุณาเลือกไฟล์รูปภาพเท่านั้น (JPG, PNG, WebP, GIF)', 'Please select image files only (JPG, PNG, WebP, GIF).'),
+        'warning'
+      );
+      return;
+    }
+    if (remainingSlots <= 0) {
+      onAlert?.(
+        t('ครบจำนวนสูงสุดแล้ว', 'Limit Reached'),
+        t(
+          `แนบรูปภาพได้สูงสุด ${MAX_BACKORDER_IMAGES} รูปต่อรายการ`,
+          `Maximum ${MAX_BACKORDER_IMAGES} images per backorder.`
+        ),
+        'warning'
+      );
+      return;
+    }
+
+    const picked = files.slice(0, remainingSlots);
+    const skippedCount = files.length - picked.length;
+
+    setProcessing(true);
+    try {
+      const converted: string[] = [];
+      let failedCount = 0;
+      const results = await Promise.allSettled(
+        picked.map((file) => compressImageFileToDataUrl(file, { maxDimension: 1280, quality: 0.78 }))
+      );
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value) {
+          converted.push(r.value);
+        } else {
+          failedCount += 1;
+        }
+      }
+
+      if (converted.length > 0) {
+        const merged = sanitizeBackorderImages([...safeImages, ...converted]);
+        await onChange(merged);
+      }
+
+      if (skippedCount > 0) {
+        onAlert?.(
+          t('จำกัดจำนวนรูปภาพ', 'Image Limit'),
+          t(
+            `เพิ่มรูปภาพ ${converted.length} รูป (ข้าม ${skippedCount} รูปเพราะครบสูงสุด ${MAX_BACKORDER_IMAGES} รูป)`,
+            `Added ${converted.length} image(s) (${skippedCount} skipped due to ${MAX_BACKORDER_IMAGES}-image limit).`
+          ),
+          'warning'
+        );
+      } else if (failedCount > 0) {
+        onAlert?.(
+          t('อัปโหลดบางรูปไม่สำเร็จ', 'Partial Upload'),
+          t(
+            `อ่านไฟล์รูปภาพไม่ได้ ${failedCount} รูป`,
+            `Could not read ${failedCount} image file(s).`
+          ),
+          'warning'
+        );
+      }
+    } finally {
+      setProcessing(false);
+      if (inputRef.current) {
+        inputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleRemoveAt = async (idx: number) => {
+    if (isDisabled) return;
+    const next = safeImages.filter((_, i) => i !== idx);
+    setProcessing(true);
+    try {
+      await onChange(next);
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const syncedDriveCount = safeImages.filter((url) => isGoogleDriveImageUrl(url)).length;
+  const pendingUploadCount = safeImages.filter((url) => url.startsWith('data:image/')).length;
+
+  return (
+    <div
+      className={compact ? 'space-y-2' : 'macos-inset-group p-3.5 space-y-3'}
+      onDragOver={(e) => {
+        if (isDisabled) return;
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        if (isDisabled) return;
+        e.preventDefault();
+        setDragOver(false);
+        if (e.dataTransfer?.files?.length) {
+          void handleFiles(e.dataTransfer.files);
+        }
+      }}
+      data-testid="backorder-images-panel"
+    >
+      {/* Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          {(titleTh || titleEn || syncedDriveCount > 0 || pendingUploadCount > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(titleTh || titleEn) && (
+                <span className="text-[11px] sm:text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  {t(titleTh, titleEn)}
+                </span>
+              )}
+              {syncedDriveCount > 0 && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  <Cloud className="w-3 h-3 shrink-0" />
+                  <span>{t(`ซิงค์แล้ว ${syncedDriveCount}`, `Synced ${syncedDriveCount}`)}</span>
+                </span>
+              )}
+              {pendingUploadCount > 0 && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#D97706] dark:text-[#FF9F0A]">
+                  <Cloud className="w-3 h-3 shrink-0" />
+                  <span>{t(`รอซิงค์ ${pendingUploadCount}`, `Pending ${pendingUploadCount}`)}</span>
+                </span>
+              )}
+            </div>
+          )}
+          {!readOnly && (hintTh || hintEn) && (
+            <p className="text-[10.5px] text-[var(--macos-text-secondary)] mt-0.5 leading-snug">
+              {t(hintTh, hintEn)}
+            </p>
+          )}
+        </div>
+
+        {!readOnly && (
+          <div className="shrink-0">
+            <input
+              ref={inputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              disabled={isDisabled || remainingSlots <= 0}
+              onChange={(e) => {
+                if (e.target.files?.length) {
+                  void handleFiles(e.target.files);
+                }
+              }}
+              className="hidden"
+              data-testid="backorder-images-input"
+            />
+            <button
+              type="button"
+              disabled={isDisabled || remainingSlots <= 0}
+              onClick={() => inputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-full bg-[#007AFF]/10 dark:bg-[#0A84FF]/18 hover:bg-[#007AFF]/18 dark:hover:bg-[#0A84FF]/26 text-[#007AFF] dark:text-[#409CFF] text-xs font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+            >
+              {processing || busy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {processing || busy
+                  ? t('กำลังประมวลผล...', 'Processing...')
+                  : t('เพิ่มรูปภาพ', 'Add Images')}
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Thumbnails Grid or Empty Drop Zone */}
+      {safeImages.length > 0 ? (
+        <div
+          className={`grid gap-2 ${
+            compact
+              ? 'grid-cols-4 sm:grid-cols-5'
+              : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5'
+          } ${dragOver ? 'ring-2 ring-[#007AFF] rounded-xl p-1 bg-[#007AFF]/[0.05]' : ''}`}
+        >
+          {safeImages.map((src, idx) => {
+            const onDrive = isGoogleDriveImageUrl(src);
+            return (
+              <div
+                key={`${idx}-${src.slice(0, 32)}`}
+                className="group relative aspect-square rounded-xl overflow-hidden border border-[var(--macos-hairline)] bg-black/[0.04] dark:bg-white/[0.04]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setLightboxIdx(idx)}
+                  aria-label={t(`ดูรูปภาพที่ ${idx + 1}`, `Preview image ${idx + 1}`)}
+                  className="w-full h-full block cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#007AFF]"
+                >
+                  <img
+                    src={src}
+                    alt={t(`รูปภาพค้างส่ง ${idx + 1}`, `Backorder image ${idx + 1}`)}
+                    loading="lazy"
+                    className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-105"
+                  />
+                  <span className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+                    <ZoomIn className="w-5 h-5 text-white drop-shadow" />
+                  </span>
+                </button>
+                {onDrive && (
+                  <span
+                    title={t('ซิงค์เก็บไฟล์แล้ว', 'Synced to cloud storage')}
+                    className="absolute bottom-1 left-1 inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-600/90 text-white shadow-sm pointer-events-none"
+                  >
+                    <Cloud className="w-3 h-3" />
+                  </span>
+                )}
+                {!readOnly && (
+                  <button
+                    type="button"
+                    disabled={isDisabled}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleRemoveAt(idx);
+                    }}
+                    aria-label={t(`ลบรูปภาพที่ ${idx + 1}`, `Remove image ${idx + 1}`)}
+                    className="absolute top-1 right-1 inline-flex items-center justify-center w-6 h-6 rounded-full bg-black/65 hover:bg-[#FF3B30] text-white shadow-sm transition-colors disabled:opacity-40 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        !readOnly && (
+          <button
+            type="button"
+            disabled={isDisabled}
+            onClick={() => inputRef.current?.click()}
+            className={`w-full rounded-xl border border-dashed px-3 py-3 text-center transition-colors cursor-pointer flex flex-col items-center justify-center gap-1 ${
+              dragOver
+                ? 'border-[#007AFF] bg-[#007AFF]/[0.08] text-[#007AFF]'
+                : 'border-[var(--macos-hairline)] bg-black/[0.015] dark:bg-white/[0.02] hover:bg-black/[0.035] dark:hover:bg-white/[0.05] text-[var(--macos-text-secondary)]'
+            }`}
+          >
+            <ImagePlus className="w-4 h-4 opacity-80" />
+            <span className="text-[11px] font-medium">
+              {t(
+                'คลิกหรือลากรูปภาพมาวาง (เลือกได้หลายรูปพร้อมกัน)',
+                'Click or drag images here (select multiple at once)'
+              )}
+            </span>
+          </button>
+        )
+      )}
+
+      {/* Lightbox Preview */}
+      {lightboxIdx !== null &&
+        safeImages[lightboxIdx] &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('ดูรูปภาพขนาดใหญ่', 'Image Preview')}
+            onClick={() => setLightboxIdx(null)}
+            className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-black/85 backdrop-blur-md p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-4xl flex items-center justify-between gap-2 pb-3 text-white"
+            >
+              <span className="text-sm font-semibold tabular-nums">
+                {lightboxIdx + 1} / {safeImages.length}
+              </span>
+              <div className="flex items-center gap-2">
+                {isGoogleDriveImageUrl(safeImages[lightboxIdx]) && (
+                  <a
+                    href={getGoogleDriveViewUrl(safeImages[lightboxIdx])}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{t('เปิดรูปต้นฉบับ', 'Open original')}</span>
+                  </a>
+                )}
+                {!readOnly && (
+                  <button
+                    type="button"
+                    disabled={isDisabled}
+                    onClick={() => void handleRemoveAt(lightboxIdx)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FF3B30]/85 hover:bg-[#FF3B30] text-xs font-semibold text-white transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{t('ลบรูปนี้', 'Delete')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLightboxIdx(null)}
+                  aria-label={t('ปิด', 'Close')}
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative flex items-center justify-center max-w-4xl max-h-[80vh] w-full"
+            >
+              {safeImages.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxIdx(
+                      (lightboxIdx - 1 + safeImages.length) % safeImages.length
+                    )
+                  }
+                  aria-label={t('รูปก่อนหน้า', 'Previous image')}
+                  className="absolute left-2 z-10 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+              )}
+              <img
+                src={safeImages[lightboxIdx]}
+                alt={t(`รูปภาพ ${lightboxIdx + 1}`, `Image ${lightboxIdx + 1}`)}
+                className="max-w-full max-h-[80vh] rounded-xl object-contain shadow-2xl bg-black/40"
+              />
+              {safeImages.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxIdx((lightboxIdx + 1) % safeImages.length)
+                  }
+                  aria-label={t('รูปถัดไป', 'Next image')}
+                  className="absolute right-2 z-10 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+};

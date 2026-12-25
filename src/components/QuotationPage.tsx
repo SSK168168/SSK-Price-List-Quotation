@@ -277,6 +277,40 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   const [quickAddIdx, setQuickAddIdx] = useState(-1);
   const [customerHistoryModalOpen, setCustomerHistoryModalOpen] = useState(false);
 
+  const DEFAULT_PRESET_REMARKS = [
+    'ส่งสินค้าภายใน 3 วันทำการ',
+    'ราคารวมภาษีมูลค่าเพิ่ม 7% แล้ว',
+    'สินค้าสั่งพิเศษ ไม่รับเปลี่ยนหรือคืน',
+    'ยืนราคา 30 วัน นับจากวันที่ออกใบเสนอราคา',
+    'ชำระเงินตามเงื่อนไขตกลง',
+  ];
+
+  const [presetRemarks, setPresetRemarks] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return DEFAULT_PRESET_REMARKS;
+    try {
+      const raw = window.localStorage.getItem('ssk_preset_document_remarks');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map(String);
+        }
+      }
+    } catch {}
+    return DEFAULT_PRESET_REMARKS;
+  });
+
+  useEffect(() => {
+    const trimmed = draft.note?.trim();
+    if (!trimmed || trimmed === '-') return;
+    if (!presetRemarks.includes(trimmed)) {
+      const updated = [trimmed, ...presetRemarks].slice(0, 25);
+      setPresetRemarks(updated);
+      try {
+        window.localStorage.setItem('ssk_preset_document_remarks', JSON.stringify(updated));
+      } catch {}
+    }
+  }, [draft.note]);
+
   const canUseSmartSearch = canUseSmartPriceSearch(userRole);
 
   const pastQuotationsForCustomer = useMemo(() => {
@@ -1708,7 +1742,9 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       return;
     }
     // [PROMO_HINT_START]
-    const mismatches = findMandatoryPackMismatches(draft.items);
+    const mismatches = findMandatoryPackMismatches(draft.items, {
+      catalogProducts: products,
+    });
     if (mismatches.length > 0) {
       setSavePackConfirm({ open: true, mismatches });
       return;
@@ -2966,15 +3002,17 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                           {/* [PROMO_HINT_END] */}
                         </td>
                         <td className="p-2.5">
-                          <input
-                            type="text"
-                            data-qt-row={idx}
-                            data-qt-col={2}
-                            value={item.unit}
-                            onChange={(e) => updateItem(item.id, { unit: e.target.value })}
-                            onKeyDown={(e) => handleTableCellKeyDown(e, idx, 2)}
-                            className="w-full text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1 text-xs text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
-                          />
+                          <div className="space-y-1">
+                            <input
+                              type="text"
+                              data-qt-row={idx}
+                              data-qt-col={2}
+                              value={item.unit}
+                              onChange={(e) => updateItem(item.id, { unit: e.target.value })}
+                              onKeyDown={(e) => handleTableCellKeyDown(e, idx, 2)}
+                              className="w-full text-center bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-lg px-2 py-1 text-xs text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
+                            />
+                          </div>
                         </td>
                         <td className="p-2.5">
                           <NumericInputCell
@@ -3671,11 +3709,35 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
       {/* Bottom Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 print:hidden">
         <div className="lg:col-span-7 macos-panel overflow-hidden flex flex-col justify-between">
-          <div className="px-4 py-2.5 border-b border-[var(--macos-hairline)]">
+          <div className="px-4 py-2.5 border-b border-[var(--macos-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <label className="block text-[13px] font-bold tracking-[-0.01em] text-[#1D1D1F] dark:text-[#F5F5F7]">
               {t('หมายเหตุเอกสาร', 'Document Remarks')}
             </label>
+            <span className="text-[11px] text-[var(--macos-text-secondary)]">
+              {t('พิมพ์ใหม่ระบบจะจดจำและเพิ่มเป็นเงื่อนไขอัตโนมัติ', 'New remarks are auto-detected & added to conditions')}
+            </span>
           </div>
+          {presetRemarks.length > 0 && (
+            <div className="px-4 pt-2.5 flex flex-wrap items-center gap-1.5">
+              {presetRemarks.map((presetText) => {
+                const isSelected = draft.note?.trim() === presetText;
+                return (
+                  <button
+                    key={presetText}
+                    type="button"
+                    onClick={() => onUpdateDraft((p) => ({ ...p, note: presetText }))}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#007AFF] text-white dark:bg-[#0A84FF] shadow-xs'
+                        : 'bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F]/80 dark:text-[#F5F5F7]/85 hover:bg-[#E5E5EA] dark:hover:bg-[#48484A]'
+                    }`}
+                  >
+                    <span>{presetText}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="px-4 py-3 flex-1 flex items-center focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
             <input
               type="text"
@@ -3683,7 +3745,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
               onChange={(e) =>
                 onUpdateDraft((p) => ({ ...p, note: e.target.value }))
               }
-              placeholder={t('ระบุหมายเหตุเพิ่มเติม...', 'Add remarks or terms...')}
+              placeholder={t('ระบุหมายเหตุเพิ่มเติม หรือคลิกเงื่อนไขด้านบน...', 'Add remarks or click condition chips above...')}
               className="w-full min-h-[34px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] focus:outline-none"
             />
           </div>
@@ -3702,10 +3764,10 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                 className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7]"
               >
                 <Lock className="w-3.5 h-3.5 shrink-0 text-[#D97706] dark:text-[#FF9F0A]" />
-                <span>{t('หมายเหตุภายใน (ไม่แสดงใน A4)', 'Internal Note (Not shown on A4)')}</span>
+                <span>{t('หมายเหตุภายใน', 'Internal Note')}</span>
               </label>
               <span className="text-[11px] font-medium text-[#9A4E00] dark:text-[#FFD60A]">
-                {t('บันทึกสำหรับทีมขาย/แอดมินเท่านั้น', 'Internal team only — excluded from customer A4')}
+                {t('บันทึกสำหรับทีมขาย/แอดมิน', 'Internal team notes')}
               </span>
             </div>
             <textarea

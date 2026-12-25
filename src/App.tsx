@@ -13,7 +13,10 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PageLoadingSkeleton } from './components/PageLoadingSkeleton';
 import type { QuotationDraft } from './components/QuotationPage';
 import { UndoToastStack } from './components/UndoToastStack';
-import { sanitizeBackorderImages } from './shared/imageUpload';
+import {
+  mergeBackordersPreservingOmittedImages,
+  sanitizeBackorderImages,
+} from './shared/imageUpload';
 
 const ProductsPage = lazy(() =>
   import('./components/ProductsPage').then((m) => ({ default: m.ProductsPage }))
@@ -143,8 +146,10 @@ import {
   extractNewUnreadNotifications,
   formatDocumentTitleWithBadge,
   markNotificationsReadOptimistic,
+  resolveNotificationNavigationTarget,
   shouldSkipDuplicatePgAlert,
   syncAppBadgeSafe,
+  type NotificationFocusTarget,
 } from './shared/notificationHelpers';
 import {
   calculateQuotationTotals,
@@ -373,6 +378,9 @@ export default function App({
   const [syncing, setSyncing] = useState(false);
   const [initialDataLoaded, setInitialDataLoaded] = useState(() => Boolean(initialCache));
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
+  const [notificationFocusTarget, setNotificationFocusTarget] =
+    useState<NotificationFocusTarget | null>(null);
+  const notificationFocusNonceRef = useRef(0);
 
   // Google Sheets & Firebase Google Auth state (access token kept in memory only)
   const [googleUser, setGoogleUser] = useState<FirebaseUser | null>(null);
@@ -803,7 +811,12 @@ export default function App({
       if (!canViewBackorderRecords(effectiveRole)) {
         setBackorders([]);
       } else if (!snap.backordersUnchanged) {
-        setBackorders(mergeBackordersWithFallback(snap.backorders, effectiveUsername));
+        setBackorders((prev) =>
+          mergeBackordersPreservingOmittedImages(
+            prev,
+            mergeBackordersWithFallback(snap.backorders, effectiveUsername)
+          )
+        );
         if (Array.isArray(snap.backorders)) {
           const pendingLocal = loadFallbackBackorders(effectiveUsername);
           if (pendingLocal.length > 0 && effectiveUsername && !migratingFallbackBackordersRef.current) {
@@ -831,7 +844,12 @@ export default function App({
                   knownHashesRef.current = { ...knownHashesRef.current, backorders: undefined };
                   const refreshed = await fetchSyncSnapshot(effectiveUsername, true);
                   if (Array.isArray(refreshed.backorders)) {
-                    setBackorders(mergeBackordersWithFallback(refreshed.backorders, effectiveUsername));
+                    setBackorders((prev) =>
+                      mergeBackordersPreservingOmittedImages(
+                        prev,
+                        mergeBackordersWithFallback(refreshed.backorders, effectiveUsername)
+                      )
+                    );
                     if (refreshed.hashes) {
                       knownHashesRef.current = { ...knownHashesRef.current, ...refreshed.hashes };
                     }
@@ -1210,9 +1228,12 @@ export default function App({
             setQuotations((prev) =>
               mergeQuotationsPreservingOmittedInternalNote(prev, msg.payload.quotations)
             );
-            setBackorders(
+            setBackorders((prev) =>
               canViewBackorderRecords(user.role)
-                ? mergeBackordersWithFallback(msg.payload.backorders, user.username)
+                ? mergeBackordersPreservingOmittedImages(
+                    prev,
+                    mergeBackordersWithFallback(msg.payload.backorders, user.username)
+                  )
                 : []
             );
             if (Array.isArray(msg.payload.categoryRules)) {
@@ -1266,7 +1287,9 @@ export default function App({
             }
           } else if (msg.type === 'backorders:updated') {
             if (canViewBackorderRecords(user.role)) {
-              setBackorders(msg.payload);
+              setBackorders((prev) =>
+                mergeBackordersPreservingOmittedImages(prev, msg.payload)
+              );
               setLastSyncedAt(new Date().toISOString());
             }
           } else if (msg.type === 'categoryRules:updated') {
@@ -1541,7 +1564,7 @@ export default function App({
           const isSheets = enrichedNotif.actor.toLowerCase() === 'google sheets';
           enrichedNotif = {
             ...enrichedNotif,
-            title: isSheets ? 'แก้ไขราคาสินค้าใน Google Sheets' : 'แก้ไขราคาสินค้า',
+            title: isSheets ? 'แก้ไขราคาสินค้าในสเปรดชีต' : 'แก้ไขราคาสินค้า',
             message: `${displayName} · ราคาใหม่ ${fmt(incomingProduct.price)} บาท (เดิม ${fmt(existingProduct.price)} บาท)`,
           };
         }
@@ -1752,12 +1775,12 @@ export default function App({
         setSheetsConfig(res.sheetsConfig);
         const snap = await fetchSyncSnapshot(user.username, true);
         applyLatestSnapshot(snap);
-        showAlert(t('เชื่อมต่อสำเร็จ', 'Connected'), t('เชื่อมต่อ Google Sheets เรียบร้อยแล้ว', 'Google Sheets connected successfully'), 'success');
+        showAlert(t('เชื่อมต่อสำเร็จ', 'Connected'), t('เชื่อมต่อสเปรดชีตเรียบร้อยแล้ว', 'Spreadsheet connected successfully'), 'success');
       } catch (err) {
         handleGoogleError(err);
         showAlert(
           t('เชื่อมต่อไม่สำเร็จ', 'Connection Failed'),
-          err instanceof Error ? err.message : t('ไม่สามารถเชื่อมต่อ Google Sheets ได้', 'Unable to connect Google Sheets'),
+          err instanceof Error ? err.message : t('ไม่สามารถเชื่อมต่อสเปรดชีตได้', 'Unable to connect spreadsheet'),
           'error'
         );
       } finally {
@@ -1767,10 +1790,10 @@ export default function App({
 
     if (params.initialDirection === 'push') {
       showConfirm(
-        t('ยืนยันเขียนข้อมูลลง Google Sheets', 'Confirm Push to Google Sheets'),
+        t('ยืนยันเขียนข้อมูลลงสเปรดชีต', 'Confirm Push to Spreadsheet'),
         t(
-          `ระบบจะอัปเดตข้อมูลใน Google Sheets (สินค้า ${products.length.toLocaleString('en-US')} รายการ, ลูกค้า ${customers.length} รายการ, ใบเสนอราคา ${quotations.length} ใบ) และเปิดซิงค์อัตโนมัติสองทาง ยืนยันหรือไม่?`,
-          `This will push app data (${products.length.toLocaleString('en-US')} products, ${customers.length} customers, ${quotations.length} quotes) to Google Sheets and enable two-way auto-sync. Continue?`
+          `ระบบจะอัปเดตข้อมูลในสเปรดชีต (สินค้า ${products.length.toLocaleString('en-US')} รายการ, ลูกค้า ${customers.length} รายการ, ใบเสนอราคา ${quotations.length} ใบ) และเปิดซิงค์อัตโนมัติสองทาง ยืนยันหรือไม่?`,
+          `This will push app data (${products.length.toLocaleString('en-US')} products, ${customers.length} customers, ${quotations.length} quotes) to the spreadsheet and enable two-way auto-sync. Continue?`
         ),
         executeConnect
       );
@@ -1778,8 +1801,8 @@ export default function App({
       showConfirm(
         t('ยืนยันเชื่อมต่อและเปิดซิงค์อัตโนมัติ', 'Confirm Connect & Auto-Sync'),
         t(
-          'ระบบจะดึงข้อมูลล่าสุดจาก Google Sheets เข้าสู่แอพ และเปิดซิงค์ข้อมูลสองทางอัตโนมัติ (แอพ ↔ Google Sheets) ยืนยันหรือไม่?',
-          'This will pull the latest data from Google Sheets and enable two-way auto-sync. Continue?'
+          'ระบบจะดึงข้อมูลล่าสุดจากสเปรดชีตเข้าสู่แอพ และเปิดซิงค์ข้อมูลสองทางอัตโนมัติ (แอพ ↔ สเปรดชีต) ยืนยันหรือไม่?',
+          'This will pull the latest data from the spreadsheet and enable two-way auto-sync. Continue?'
         ),
         executeConnect
       );
@@ -1800,10 +1823,10 @@ export default function App({
     }
 
     showConfirm(
-      t('สร้าง Google Sheet ใหม่', 'Create New Google Sheet'),
+      t('สร้างสเปรดชีตใหม่', 'Create New Spreadsheet'),
       t(
-        `ต้องการสร้างไฟล์ "${title}" ในบัญชี Google Sheets ของคุณ พร้อมนำเข้าข้อมูลสินค้า ${products.length.toLocaleString('en-US')} รายการ, ลูกค้า ${customers.length} รายการ และใบเสนอราคา ${quotations.length} ใบ ใช่หรือไม่?`,
-        `Create "${title}" in your Google Sheets account and populate ${products.length.toLocaleString('en-US')} products, ${customers.length} customers, and ${quotations.length} quotes?`
+        `ต้องการสร้างไฟล์ "${title}" ในบัญชีของคุณ พร้อมนำเข้าข้อมูลสินค้า ${products.length.toLocaleString('en-US')} รายการ, ลูกค้า ${customers.length} รายการ และใบเสนอราคา ${quotations.length} ใบ ใช่หรือไม่?`,
+        `Create "${title}" in your account and populate ${products.length.toLocaleString('en-US')} products, ${customers.length} customers, and ${quotations.length} quotes?`
       ),
       async () => {
         setSheetsSyncing(true);
@@ -1821,7 +1844,7 @@ export default function App({
         } catch (err) {
           handleGoogleError(err);
           showAlert(
-            t('สร้าง Google Sheet ไม่สำเร็จ', 'Creation Failed'),
+            t('สร้างสเปรดชีตไม่สำเร็จ', 'Creation Failed'),
             err instanceof Error ? err.message : t('ไม่สามารถสร้างสเปรดชีตได้', 'Unable to create spreadsheet'),
             'error'
           );
@@ -1838,8 +1861,8 @@ export default function App({
       showConfirm(
         t('เปิดใช้งานซิงค์อัตโนมัติสองทาง', 'Enable Two-Way Auto-Sync'),
         t(
-          'เมื่อเปิดใช้งาน การเพิ่ม/แก้ไข/ลบข้อมูลในแอพจะอัปเดตไปยัง Google Sheets อัตโนมัติ และข้อมูลที่แก้ไขใน Google Sheets จะดึงกลับมาหน้าแอพทุก 12 วินาที ยืนยันเปิดใช้งานหรือไม่?',
-          'When enabled, changes in the app sync automatically to Google Sheets, and spreadsheet edits sync back every 12 seconds. Enable now?'
+          'เมื่อเปิดใช้งาน การเพิ่ม/แก้ไข/ลบข้อมูลในแอพจะอัปเดตไปยังสเปรดชีตอัตโนมัติ และข้อมูลที่แก้ไขในสเปรดชีตจะดึงกลับมาหน้าแอพทุก 12 วินาที ยืนยันเปิดใช้งานหรือไม่?',
+          'When enabled, changes in the app sync automatically to the spreadsheet, and spreadsheet edits sync back every 12 seconds. Enable now?'
         ),
         async () => {
           try {
@@ -1884,7 +1907,7 @@ export default function App({
       handleGoogleError(err);
       showAlert(
         t('ดึงข้อมูลไม่สำเร็จ', 'Pull Failed'),
-        err instanceof Error ? err.message : t('ไม่สามารถดึงข้อมูลจาก Google Sheets ได้', 'Unable to pull from Google Sheets'),
+        err instanceof Error ? err.message : t('ไม่สามารถดึงข้อมูลจากสเปรดชีตได้', 'Unable to pull from spreadsheet'),
         'error'
       );
     } finally {
@@ -1905,10 +1928,10 @@ export default function App({
       return;
     }
     showConfirm(
-      t('ส่งข้อมูลไปอัปเดต Google Sheets', 'Push Data to Google Sheets'),
+      t('ส่งข้อมูลไปอัปเดตสเปรดชีต', 'Push Data to Spreadsheet'),
       t(
-        `ต้องการอัปเดตข้อมูลใน Google Sheets ด้วยข้อมูลล่าสุดจากแอพ (สินค้า ${products.length.toLocaleString('en-US')} รายการ, ลูกค้า ${customers.length} รายการ, ใบเสนอราคา ${quotations.length} ใบ${canAccessBackorders(user.role) ? `, ค้างส่ง ${backorders.length} รายการ` : ''}${user.role === 'Super Admin' ? `, ผู้ใช้งาน ${users.length} บัญชี` : ''}) ใช่หรือไม่?`,
-        `Push current app records (${products.length.toLocaleString('en-US')} products, ${customers.length} customers, ${quotations.length} quotes${canAccessBackorders(user.role) ? `, ${backorders.length} backorders` : ''}${user.role === 'Super Admin' ? `, ${users.length} users` : ''}) to Google Sheets?`
+        `ต้องการอัปเดตข้อมูลในสเปรดชีตด้วยข้อมูลล่าสุดจากแอพ (สินค้า ${products.length.toLocaleString('en-US')} รายการ, ลูกค้า ${customers.length} รายการ, ใบเสนอราคา ${quotations.length} ใบ${canAccessBackorders(user.role) ? `, ค้างส่ง ${backorders.length} รายการ` : ''}${user.role === 'Super Admin' ? `, ผู้ใช้งาน ${users.length} บัญชี` : ''}) ใช่หรือไม่?`,
+        `Push current app records (${products.length.toLocaleString('en-US')} products, ${customers.length} customers, ${quotations.length} quotes${canAccessBackorders(user.role) ? `, ${backorders.length} backorders` : ''}${user.role === 'Super Admin' ? `, ${users.length} users` : ''}) to the spreadsheet?`
       ),
       async () => {
         setSheetsSyncing(true);
@@ -1923,12 +1946,12 @@ export default function App({
                 : ['products', 'customers', 'quotations'];
           const res = await pushToGoogleSheetsRequest(targets, user.username, token, true);
           setSheetsConfig(res.sheetsConfig);
-          showAlert(t('อัปเดต Google Sheets สำเร็จ', 'Updated Google Sheets'), res.summary, 'success');
+          showAlert(t('อัปเดตสเปรดชีตสำเร็จ', 'Updated Spreadsheet'), res.summary, 'success');
         } catch (err) {
           handleGoogleError(err);
           showAlert(
             t('ส่งข้อมูลไม่สำเร็จ', 'Push Failed'),
-            err instanceof Error ? err.message : t('ไม่สามารถอัปเดต Google Sheets ได้', 'Unable to push to Google Sheets'),
+            err instanceof Error ? err.message : t('ไม่สามารถอัปเดตสเปรดชีตได้', 'Unable to push to spreadsheet'),
             'error'
           );
         } finally {
@@ -1941,16 +1964,16 @@ export default function App({
   const handleDisconnectSheetAction = () => {
     if (!user) return;
     showConfirm(
-      t('ตัดการเชื่อมต่อ Google Sheets', 'Disconnect Google Sheets'),
+      t('ตัดการเชื่อมต่อสเปรดชีต', 'Disconnect Spreadsheet'),
       t(
-        'ต้องการยกเลิกการเชื่อมต่อกับ Google Sheet นี้ใช่หรือไม่? (ไฟล์ใน Google Drive ของคุณจะไม่ถูกลบ)',
-        'Disconnect from this Google Sheet? (Your spreadsheet file in Google Drive will not be deleted.)'
+        'ต้องการยกเลิกการเชื่อมต่อกับสเปรดชีตนี้ใช่หรือไม่? (ไฟล์ใน Google Drive ของคุณจะไม่ถูกลบ)',
+        'Disconnect from this spreadsheet? (Your spreadsheet file in Google Drive will not be deleted.)'
       ),
       async () => {
         try {
           await disconnectGoogleSheetRequest(user.username);
           setSheetsConfig(null);
-          showAlert(t('สำเร็จ', 'Done'), t('ตัดการเชื่อมต่อ Google Sheets แล้ว', 'Google Sheets disconnected'), 'info');
+          showAlert(t('สำเร็จ', 'Done'), t('ตัดการเชื่อมต่อสเปรดชีตแล้ว', 'Spreadsheet disconnected'), 'info');
         } catch (err) {
           showAlert(t('ข้อผิดพลาด', 'Error'), err instanceof Error ? err.message : t('ไม่สามารถตัดการเชื่อมต่อได้', 'Failed to disconnect'), 'error');
         }
@@ -1963,8 +1986,8 @@ export default function App({
     showConfirm(
       t('นำเข้า Price List 11,777 รายการ', 'Import Bundled 11,777-Item Price List'),
       t(
-        'ต้องการนำเข้าข้อมูลสินค้าทั้งหมดจากไฟล์ Price List ที่แนบไว้ใช่หรือไม่? (หากเปิด Auto-Sync อยู่ ระบบจะอัปเดตไปยัง Google Sheets ด้วย)',
-        'Import all products from the bundled Price List? (If Auto-Sync is enabled, Google Sheets will also update.)'
+        'ต้องการนำเข้าข้อมูลสินค้าทั้งหมดจากไฟล์ Price List ที่แนบไว้ใช่หรือไม่? (หากเปิด Auto-Sync อยู่ ระบบจะอัปเดตไปยังสเปรดชีตด้วย)',
+        'Import all products from the bundled Price List? (If Auto-Sync is enabled, the spreadsheet will also update.)'
       ),
       async () => {
         setSheetsSyncing(true);
@@ -2979,35 +3002,7 @@ export default function App({
     navigateToPage('quotation');
   };
 
-  const handleDuplicateQuotationFromHistory = (
-    record: QuotationRecord,
-    selectedItems: SelectedCopyItem[]
-  ) => {
-    const nextNum = getNextQuoteNumber(quotations.map((q) => q.quoteNumber));
-    const today = new Date().toLocaleDateString(getLocale(lang), {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-    setIsEditingQuotation(false);
-    setDraft(
-      buildQuotationDraftFieldsFromSelection(record, selectedItems, {
-        quoteNumber: nextNum,
-        date: today,
-        salesContact: resolveSalesContactForUser(user),
-        salesPhone: resolveSalesPhoneForUser(user),
-      })
-    );
-    navigateToPage('quotation');
-    showAlert(
-      t('คัดลอกใบเสนอราคาแล้ว', 'Quotation Duplicated'),
-      t(
-        `คัดลอก ${selectedItems.length} รายการจากใบ ${record.quoteNumber} เป็นใบใหม่เลขที่ ${nextNum} แล้ว (ยังไม่ได้บันทึกจนกว่าจะกดบันทึก)`,
-        `Copied ${selectedItems.length} items from ${record.quoteNumber} into new draft ${nextNum}.`
-      ),
-      'info'
-    );
-  };
+
 
   const handleConvertQuotationToBackorder = (
     record: QuotationRecord,
@@ -3582,7 +3577,9 @@ export default function App({
           ),
         onSuccess: (res) => {
           if (Array.isArray(res.backorders)) {
-            setBackorders(res.backorders);
+            setBackorders((prev) =>
+              mergeBackordersPreservingOmittedImages(prev, res.backorders!)
+            );
           } else if (res.backorder) {
             setBackorders((prev) =>
               prev.map((b) =>
@@ -3629,7 +3626,9 @@ export default function App({
         user.username
       );
       if (Array.isArray(res.backorders)) {
-        setBackorders(res.backorders);
+        setBackorders((prev) =>
+          mergeBackordersPreservingOmittedImages(prev, res.backorders!)
+        );
       } else if (res.backorder) {
         setBackorders((prev) => {
           const exists = prev.some((b) => b.id === res.backorder.id);
@@ -3689,8 +3688,14 @@ export default function App({
     showConfirm(
       t('ลบรายการค้างส่ง', 'Delete Backorder'),
       t(
-        `ต้องการลบรายการค้างส่งของ "${record.customerName}" (${record.id}) ใช่หรือไม่?`,
-        `Delete backorder "${record.customerName}" (${record.id})?`
+        `ต้องการลบรายการค้างส่งของ "${record.customerName}" (${record.id}) ใช่หรือไม่?` +
+          ((record.images?.length || 0) > 0
+            ? `\nรูปภาพแนบจำนวน ${record.images!.length} รูปจะถูกลบออกจาก Google Drive อัตโนมัติด้วย`
+            : ''),
+        `Delete backorder "${record.customerName}" (${record.id})?` +
+          ((record.images?.length || 0) > 0
+            ? `\n${record.images!.length} attached image(s) will also be removed from Google Drive automatically.`
+            : '')
       ),
       async () => {
         if (shouldUseOptimisticBackgroundSave()) {
@@ -3869,7 +3874,9 @@ export default function App({
         execute: () => saveBackorderRequest(updatedRecord, user.username),
         onSuccess: (res) => {
           if (Array.isArray(res.backorders)) {
-            setBackorders(res.backorders);
+            setBackorders((prev) =>
+              mergeBackordersPreservingOmittedImages(prev, res.backorders!)
+            );
           } else if (res.backorder) {
             setBackorders((prev) =>
               prev.map((b) => (b.id === record.id ? res.backorder : b))
@@ -3899,7 +3906,9 @@ export default function App({
     try {
       const res = await saveBackorderRequest(updatedRecord, user.username);
       if (Array.isArray(res.backorders)) {
-        setBackorders(res.backorders);
+        setBackorders((prev) =>
+          mergeBackordersPreservingOmittedImages(prev, res.backorders!)
+        );
       } else if (res.backorder) {
         setBackorders((prev) =>
           prev.map((b) => (b.id === record.id ? res.backorder : b))
@@ -4576,6 +4585,54 @@ export default function App({
   );
   openNotificationsRef.current = handleOpenNotifications;
 
+  const handleSelectNotificationTarget = useCallback(
+    (notificationId: string) => {
+      const notification = notificationsRef.current.find((n) => n.id === notificationId);
+      setNotifDrawerOpen(false);
+      setToasts((prev) => prev.filter((item) => item.id !== notificationId));
+      if (!notification) {
+        handleOpenNotifications(notificationId);
+        return;
+      }
+      if (user) {
+        const uKey = user.username.trim().toLowerCase();
+        const isRead = notification.readBy.some((r) => r.trim().toLowerCase() === uKey);
+        if (!isRead) {
+          void handleMarkOneRead(notificationId);
+        }
+      }
+      const target = resolveNotificationNavigationTarget({
+        notification,
+        products,
+        quotations,
+        backorders,
+        customers,
+        users,
+        userRole: user?.role,
+      });
+      notificationFocusNonceRef.current += 1;
+      setNotificationFocusTarget({
+        page: target.page,
+        targetId: target.targetId,
+        searchQuery: target.searchQuery,
+        openDetail: target.openDetail,
+        nonce: notificationFocusNonceRef.current,
+      });
+      navigateToPage(target.page);
+    },
+    [
+      backorders,
+      customers,
+      handleMarkOneRead,
+      handleOpenNotifications,
+      navigateToPage,
+      products,
+      quotations,
+      user,
+      users,
+    ]
+  );
+
   const handleDeleteOneNotification = useCallback(
     async (notificationId: string) => {
       if (!user) return;
@@ -4684,6 +4741,7 @@ export default function App({
                     navigateToPage('products', { categoryFilter: code });
                   }}
                   onOpenNotifications={(notificationId) => handleOpenNotifications(notificationId)}
+                  onSelectActivity={handleSelectNotificationTarget}
                 />
               )}
 
@@ -4697,6 +4755,9 @@ export default function App({
                   userRole={user.role}
                   initialCategoryFilter={productCategoryFilter}
                   categoryResetVersion={productsNavVersion}
+                  focusTarget={
+                    notificationFocusTarget?.page === 'products' ? notificationFocusTarget : null
+                  }
                   onToggleSelect={handleToggleProductSelection}
                   onCreateProduct={handleCreateProduct}
                   onUpdateProduct={handleUpdateProduct}
@@ -4731,8 +4792,10 @@ export default function App({
                   quotations={quotations}
                   userRole={user.role}
                   canConvertToBackorder={canAccessBackorders(user.role)}
+                  focusTarget={
+                    notificationFocusTarget?.page === 'history' ? notificationFocusTarget : null
+                  }
                   onEditQuotation={handleEditQuotationFromHistory}
-                  onDuplicateQuotation={handleDuplicateQuotationFromHistory}
                   onConvertToBackorder={handleConvertQuotationToBackorder}
                   onDeleteQuotation={handleDeleteQuotation}
                   onAlert={showAlert}
@@ -4743,6 +4806,9 @@ export default function App({
                 <CustomersPage
                   customers={customers}
                   userRole={user.role}
+                  focusTarget={
+                    notificationFocusTarget?.page === 'customers' ? notificationFocusTarget : null
+                  }
                   onSaveCustomer={handleSaveCustomer}
                   onDeleteCustomer={handleDeleteCustomer}
                   onStartQuoteForCustomer={handleStartQuoteForCustomer}
@@ -4772,10 +4838,16 @@ export default function App({
                 <BackorderRecordsPage
                   backorders={backorders}
                   readOnly={!canAccessBackorders(user.role)}
+                  focusTarget={
+                    notificationFocusTarget?.page === 'backorder-records'
+                      ? notificationFocusTarget
+                      : null
+                  }
                   onOpenEntryPage={() => navigateToPage('backorders')}
                   onEditBackorder={handleEditBackorderFromRecords}
                   onDeleteBackorder={handleDeleteBackorder}
                   onUpdateBackorderImages={handleUpdateBackorderImages}
+                  onAlert={showAlert}
                   onStartBackorderForCustomer={handleStartBackorderForCustomer}
                 />
               )}
@@ -4784,6 +4856,9 @@ export default function App({
                 <UsersPage
                   users={users}
                   currentUsername={user.username}
+                  focusTarget={
+                    notificationFocusTarget?.page === 'users' ? notificationFocusTarget : null
+                  }
                   onSaveUser={handleSaveUser}
                   onToggleUserStatus={handleToggleUserStatus}
                   onDeleteUser={handleDeleteUser}
@@ -4793,6 +4868,9 @@ export default function App({
               {activePage === 'audit-log' && canViewAuditLogs(user.role) && (
                 <AuditLogPage
                   auditLogs={auditLogs}
+                  focusTarget={
+                    notificationFocusTarget?.page === 'audit-log' ? notificationFocusTarget : null
+                  }
                   onRefresh={async () => {
                     if (!user) return;
                     const res = await fetchAuditLogsRequest(user.username);
@@ -4861,7 +4939,7 @@ export default function App({
           onDismiss={(id) =>
             setToasts((prev) => prev.filter((t) => t.id !== id))
           }
-          onSelectNotification={(id) => handleOpenNotifications(id)}
+          onSelectNotification={handleSelectNotificationTarget}
         />
       )}
 
@@ -4878,6 +4956,7 @@ export default function App({
         supabaseLive={supabaseStatus === 'connected'}
         pushSubscriptionState={pushSubscriptionState}
         onMarkOneRead={handleMarkOneRead}
+        onSelectNotification={handleSelectNotificationTarget}
         onMarkAllRead={handleMarkAllRead}
         onDeleteOne={handleDeleteOneNotification}
         onClearAll={handleClearNotifications}

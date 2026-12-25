@@ -305,22 +305,50 @@ function createMockGasEnvironment(
       const driveFiles: Array<{
         id: string;
         name: string;
+        folderId?: string;
         access: string;
         permission: string;
         trashed: boolean;
       }> = [];
+      const driveFolders: Array<{
+        id: string;
+        name: string;
+        trashed: boolean;
+      }> = [];
       let nextFileId = 1;
+      let nextFolderId = 1;
       const wrapFile = (f: (typeof driveFiles)[number]) => ({
         getId: () => f.id,
         getName: () => f.name,
         isTrashed: () => f.trashed,
+        setTrashed: (flag: boolean) => {
+          f.trashed = Boolean(flag);
+        },
         setSharing: (access: string, permission: string) => {
           f.access = access;
           f.permission = permission;
         },
       });
+      const wrapFolder = (folder: (typeof driveFolders)[number]) => ({
+        getId: () => folder.id,
+        getName: () => folder.name,
+        isTrashed: () => folder.trashed,
+        createFile: (blob: { name?: string }) => {
+          const created = {
+            id: `mock-drive-file-${String(nextFileId++).padStart(4, '0')}`,
+            name: blob.name || 'unnamed.png',
+            folderId: folder.id,
+            access: 'PRIVATE',
+            permission: 'NONE',
+            trashed: false,
+          };
+          driveFiles.push(created);
+          return wrapFile(created);
+        },
+      });
       return {
         _files: driveFiles,
+        _folders: driveFolders,
         Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' },
         Permission: { VIEW: 'VIEW' },
         getFileById: (id: string) => {
@@ -336,9 +364,31 @@ function createMockGasEnvironment(
             next: () => wrapFile(matches[idx++]),
           };
         },
+        getFolderById: (id: string) => {
+          const folder = driveFolders.find((item) => item.id === id);
+          if (!folder) throw new Error('Folder not found');
+          return wrapFolder(folder);
+        },
+        getFoldersByName: (name: string) => {
+          const matches = driveFolders.filter((f) => f.name === name);
+          let idx = 0;
+          return {
+            hasNext: () => idx < matches.length,
+            next: () => wrapFolder(matches[idx++]),
+          };
+        },
+        createFolder: (name: string) => {
+          const created = {
+            id: `mock-drive-folder-${nextFolderId++}`,
+            name: name || 'Folder',
+            trashed: false,
+          };
+          driveFolders.push(created);
+          return wrapFolder(created);
+        },
         createFile: (blob: { name?: string }) => {
           const created = {
-            id: `mock-drive-file-${nextFileId++}`,
+            id: `mock-drive-file-${String(nextFileId++).padStart(4, '0')}`,
             name: blob.name || 'unnamed.png',
             access: 'PRIVATE',
             permission: 'NONE',
@@ -399,6 +449,7 @@ function createMockGasEnvironment(
       installSyncTriggers: () => { success: boolean; triggers: string[] };
       removeSyncTriggers: () => { success: boolean; removed: number };
       installAppLogoOnDrive: () => { success: boolean; fileId: string; faviconUrl: string };
+      setupBackorderDriveFolder: () => { success: boolean; folderId: string; folderName: string; folderUrl: string };
       connectSpreadsheetByUrl: (urlOrId: string) => { success: boolean; spreadsheetId: string };
       gasApiDispatch: (req: unknown) => Record<string, unknown>;
     },
@@ -410,7 +461,8 @@ function createMockGasEnvironment(
       _calls: Array<{ url: string; options?: Record<string, unknown> }>;
     },
     driveApp: context.DriveApp as {
-      _files: Array<{ id: string; name: string; access: string; permission: string }>;
+      _files: Array<{ id: string; name: string; folderId?: string; access: string; permission: string; trashed: boolean }>;
+      _folders: Array<{ id: string; name: string; trashed: boolean }>;
     },
     scriptApp: context.ScriptApp as { _triggers: Array<{ handler: string; kind: string }> },
   };
@@ -1910,6 +1962,146 @@ test('GAS Code.gs persists, updates, clears, hashes internalNote and omits it fo
   assert.equal(Object.prototype.hasOwnProperty.call(clearedQuote, 'internalNote'), true);
   assert.equal(clearedQuote.internalNote, '');
 });
+
+test('GAS backorder Drive image sync uploads multiple images, omits images on legacy sheet, trashes removed image on update, and trashes all on delete', () => {
+  const { gas, sheets, cacheMap, driveApp } = createMockGasEnvironment({
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status', 'เบอร์โทร'],
+      ['admin', '1234', 'Super Admin', 'Admin', 'Active', ''],
+    ],
+    'รายการค้างส่ง': [
+      [
+        'รหัสอ้างอิง',
+        'วันที่',
+        'เลขที่ PO',
+        'รหัสลูกค้า',
+        'ชื่อลูกค้า',
+        'ที่อยู่',
+        'การขนส่ง',
+        'ยอดรวม',
+        'ข้อมูลสินค้า(JSON)',
+        'หมายเหตุ',
+        'สถานะ',
+        'ผู้บันทึก',
+        'อัปเดตล่าสุด',
+        'สาขา',
+      ],
+      [
+        'BO-LEGACY-1',
+        '2026-12-20',
+        'PO-OLD',
+        'C1',
+        'ร้านเก่า',
+        '',
+        '',
+        100,
+        '[]',
+        'เก่า',
+        'ค้างส่ง',
+        'admin',
+        '2026-12-20T00:00:00Z',
+        'สำนักงานใหญ่',
+      ],
+    ],
+  });
+
+  // 1) Legacy sheet without 'รูปภาพ' column omits `images` key so client images are never wiped
+  const initialSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync?fresh=1',
+    username: 'admin',
+    clientId: 'c1',
+  });
+  const legacyBo = (initialSync.backorders as Array<Record<string, unknown>>).find(
+    (b) => b.id === 'BO-LEGACY-1'
+  );
+  assert.ok(legacyBo);
+  assert.equal(Object.prototype.hasOwnProperty.call(legacyBo, 'images'), false);
+
+  // 2) setupBackorderDriveFolder creates SSK_Backorder_Images folder once
+  const folderRes = gas.setupBackorderDriveFolder();
+  assert.equal(folderRes.success, true);
+  assert.equal(folderRes.folderName, 'SSK_Backorder_Images');
+  assert.equal(driveApp._folders.length, 1);
+
+  // 3) Saving a backorder with 2 data URL images auto-adds 'รูปภาพ' header & uploads both to Drive folder
+  const img1 = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const img2 = 'data:image/png;base64,iVBORw0KGgo=';
+  const saveRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/backorders',
+    username: 'admin',
+    clientId: 'c1',
+    body: {
+      id: 'BO-DRIVE-1',
+      date: '2026-12-24',
+      poNumber: 'PO-IMG-99',
+      customerName: 'ร้านทดสอบรูป Drive',
+      grandTotal: 500,
+      images: [img1, img2],
+      items: [{ id: '1', code: 'P-1', name: 'สินค้าทดสอบ', qty: 1, customPrice: 500 }],
+    },
+  });
+  assert.equal(saveRes.success, true);
+  const headers = sheets.get('รายการค้างส่ง')!.rows[0];
+  assert.ok(headers.includes('รูปภาพ'));
+  assert.equal(driveApp._files.length, 2);
+  assert.equal(driveApp._files[0].folderId, folderRes.folderId);
+  assert.equal(driveApp._files[1].folderId, folderRes.folderId);
+  assert.equal(driveApp._files[0].access, 'ANYONE_WITH_LINK');
+  const savedBo = saveRes.backorder as { id: string; images: string[] };
+  assert.equal(savedBo.images.length, 2);
+  assert.ok(savedBo.images[0].startsWith('https://drive.google.com/thumbnail?id='));
+  assert.equal((saveRes.driveSync as { uploaded: number; trashed: number }).uploaded, 2);
+
+  // 4) Reload after cache clear returns Drive URLs cleanly
+  cacheMap.clear();
+  const afterSaveSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync?fresh=1',
+    username: 'admin',
+    clientId: 'c2',
+  });
+  const syncedBo = (afterSaveSync.backorders as Array<{ id: string; images: string[] }>).find(
+    (b) => b.id === 'BO-DRIVE-1'
+  );
+  assert.ok(syncedBo);
+  assert.deepEqual(syncedBo.images, savedBo.images);
+
+  // 5) Removing 1 image on update automatically trashes ONLY the removed Drive file
+  const updateRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/backorders',
+    username: 'admin',
+    clientId: 'c1',
+    body: {
+      id: 'BO-DRIVE-1',
+      date: '2026-12-24',
+      poNumber: 'PO-IMG-99',
+      customerName: 'ร้านทดสอบรูป Drive',
+      grandTotal: 500,
+      images: [savedBo.images[0]],
+      items: [{ id: '1', code: 'P-1', name: 'สินค้าทดสอบ', qty: 1, customPrice: 500 }],
+    },
+  });
+  assert.equal(updateRes.success, true);
+  assert.equal((updateRes.driveSync as { uploaded: number; trashed: number }).trashed, 1);
+  assert.equal(driveApp._files[0].trashed, false);
+  assert.equal(driveApp._files[1].trashed, true);
+
+  // 6) Deleting the backorder automatically trashes all remaining Drive images
+  const delRes = gas.gasApiDispatch({
+    method: 'DELETE',
+    path: '/api/backorders/BO-DRIVE-1',
+    username: 'admin',
+    clientId: 'c1',
+  });
+  assert.equal(delRes.success, true);
+  assert.equal(delRes.trashedDriveFiles, 1);
+  assert.equal(driveApp._files[0].trashed, true);
+  assert.equal(driveApp._files[1].trashed, true);
+});
+
 
 
 

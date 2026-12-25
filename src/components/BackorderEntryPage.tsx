@@ -15,6 +15,7 @@ import {
 import { useLanguage } from '../contexts/LanguageContext';
 import { LocalizedDatePicker } from './LocalizedDatePicker';
 import { SwipeableRow } from './SwipeableRow';
+import { BackorderImagesPanel } from './BackorderImagesPanel';
 import { useBackHandler } from '../hooks/useBackHandler';
 import {
   insertItemAtIndex,
@@ -1025,7 +1026,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                 </div>
               </div>
 
-              <div className="px-4 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors flex-1">
+              <div className="px-4 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
                 <label
                   htmlFor="bo-note"
                   className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5"
@@ -1034,13 +1035,28 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                 </label>
                 <textarea
                   id="bo-note"
-                  rows={3}
+                  rows={2}
                   value={draft.note}
                   onChange={(e) =>
                     onUpdateDraft((p) => ({ ...p, note: e.target.value }))
                   }
                   placeholder={t('ระบุหมายเหตุเพิ่มเติม...', 'Add delivery or item remarks...')}
                   className="w-full bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] resize-none focus:outline-none"
+                />
+              </div>
+
+              <div className="px-4 py-3 flex-1">
+                <BackorderImagesPanel
+                  compact
+                  images={draft.images || []}
+                  titleTh=""
+                  titleEn=""
+                  hintTh=""
+                  hintEn=""
+                  onChange={(nextImages) =>
+                    onUpdateDraft((p) => ({ ...p, images: nextImages }))
+                  }
+                  onAlert={onAlert}
                 />
               </div>
 

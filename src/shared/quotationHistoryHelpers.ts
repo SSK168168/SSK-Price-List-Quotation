@@ -1,6 +1,6 @@
-import { normalizePaymentTermValue, normalizeValidDaysValue, parseQtyValue } from './quotationMath';
-import { sortQuotationsForHistory } from './quotationSort';
-import type { BackorderItem, QuotationItem, QuotationRecord } from './types';
+import { normalizePaymentTermValue, normalizeValidDaysValue, parseQtyValue } from './quotationMath.ts';
+import { sortQuotationsForHistory } from './quotationSort.ts';
+import type { BackorderItem, QuotationItem, QuotationRecord } from './types.ts';
 
 export interface CustomerItemPriceHistoryEntry {
   quoteNumber: string;

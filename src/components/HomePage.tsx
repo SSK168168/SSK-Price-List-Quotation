@@ -4,7 +4,7 @@ import {
   ArrowRight,
   Bell,
   ChevronRight,
-  ClipboardList,
+  Clock,
   FileText,
   Info,
   Package,
@@ -53,6 +53,7 @@ interface HomePageProps {
   onNavigate: (page: PageId) => void;
   onSelectCategory: (categoryKey: string) => void;
   onOpenNotifications?: (notificationId?: string) => void;
+  onSelectActivity?: (notificationId: string) => void;
 }
 
 function renderActivityIcon(category: NotificationCategory) {
@@ -94,6 +95,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   backorders,
   categoryRules,
   customersCount,
+  quotationsCount,
   notifications = [],
   users = [],
   onlineUsers = [],
@@ -102,6 +104,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onNavigate,
   onSelectCategory,
   onOpenNotifications,
+  onSelectActivity,
 }) => {
   const { lang, t } = useLanguage();
 
@@ -256,7 +259,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => onOpenNotifications?.(item.id)}
+                    onClick={() =>
+                      onSelectActivity
+                        ? onSelectActivity(item.id)
+                        : onOpenNotifications?.(item.id)
+                    }
                     className="w-full text-left py-2.5 px-2 flex items-start gap-2.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.05] rounded-xl transition-colors cursor-pointer group"
                   >
                     <div
@@ -371,15 +378,15 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => onNavigate('backorder-records')}
+                  onClick={() => onNavigate('history')}
                   className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2 min-w-0">
-                    <ClipboardList className="w-4 h-4 text-[#FF9500] dark:text-[#FF9F0A] shrink-0" />
-                    <span className="truncate">{t('ข้อมูลค้างส่ง', 'Backorder Records')}</span>
+                    <Clock className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0" />
+                    <span className="truncate">{t('ประวัติใบเสนอราคา', 'Quotation History')}</span>
                   </span>
-                  <span className="text-[11.5px] font-bold text-amber-700 dark:text-[#FF9F0A] tabular-nums shrink-0">
-                    {totalBackorders} {t('รายการ', 'items')}
+                  <span className="text-[11.5px] text-[var(--macos-text-secondary)] tabular-nums shrink-0">
+                    {quotationsCount} {t('ใบ', 'quotes')}
                   </span>
                 </button>
 

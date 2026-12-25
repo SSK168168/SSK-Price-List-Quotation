@@ -138,7 +138,7 @@ export async function googleSignIn(): Promise<{
     const result = await runtime.signInWithPopup(runtime.auth, provider);
     const credential = runtime.GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error('ไม่ได้รับสิทธิ์เข้าถึง Google Sheets จากหน้าต่างเข้าสู่ระบบ');
+      throw new Error('ไม่ได้รับสิทธิ์เข้าถึงสเปรดชีตจากหน้าต่างเข้าสู่ระบบ');
     }
     cachedAccessToken = credential.accessToken;
     setGoogleAuthLinkedFlag(true);

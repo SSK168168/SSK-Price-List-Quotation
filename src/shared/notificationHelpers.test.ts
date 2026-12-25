@@ -12,6 +12,7 @@ import {
   markNotificationsReadOptimistic,
   resolveDevicePopupState,
   resolveNotificationActorName,
+  resolveNotificationNavigationTarget,
   resolveNotificationSwipeAxis,
   shouldSkipDuplicatePgAlert,
   shouldTriggerNotificationSwipeDelete,
@@ -214,7 +215,7 @@ test('formatGasSheetChangeSummary formats new products, price diffs, single-cell
     existingById: {},
   });
   assert.equal(created.action, 'created');
-  assert.equal(created.title, 'เพิ่มสินค้าใหม่จาก Google Sheets');
+  assert.equal(created.title, 'เพิ่มสินค้าใหม่จากสเปรดชีต');
   assert.equal(created.message, 'ท่อ PVC (ราคา 120.00 บาท)');
   assert.equal(created.targetId, 'P1');
 
@@ -223,7 +224,7 @@ test('formatGasSheetChangeSummary formats new products, price diffs, single-cell
     existingById: { P1: { price: 120 } },
   });
   assert.equal(priceDiff.action, 'updated');
-  assert.equal(priceDiff.title, 'แก้ไขราคาสินค้าใน Google Sheets');
+  assert.equal(priceDiff.title, 'แก้ไขราคาสินค้าในสเปรดชีต');
   assert.equal(priceDiff.message, 'ท่อ PVC · ราคาใหม่ 150.00 บาท (เดิม 120.00 บาท)');
 
   const singleCell = formatGasSheetChangeSummary({
@@ -232,7 +233,7 @@ test('formatGasSheetChangeSummary formats new products, price diffs, single-cell
     singleCellPriceEdit: { column: 5, oldValue: '80', newValue: '95' },
   });
   assert.equal(singleCell.action, 'updated');
-  assert.equal(singleCell.title, 'แก้ไขราคาสินค้าใน Google Sheets');
+  assert.equal(singleCell.title, 'แก้ไขราคาสินค้าในสเปรดชีต');
   assert.equal(singleCell.message, 'วาล์วน้ำ · ราคาใหม่ 95.00 บาท (เดิม 80.00 บาท)');
 
   const multiRow = formatGasSheetChangeSummary({
@@ -244,7 +245,7 @@ test('formatGasSheetChangeSummary formats new products, price diffs, single-cell
     existingById: { P1: { price: 120 }, P2: { price: 10 }, P3: { price: 45 } },
   });
   assert.equal(multiRow.action, 'updated');
-  assert.equal(multiRow.title, 'แก้ไขราคาสินค้าใน Google Sheets');
+  assert.equal(multiRow.title, 'แก้ไขราคาสินค้าในสเปรดชีต');
   assert.equal(multiRow.message, 'ข้อต่อ · ราคาใหม่ 15.00 บาท (เดิม 10.00 บาท) (และอีก 2 รายการ)');
 });
 
@@ -332,6 +333,132 @@ test('groupNotificationsByDate groups items into today, yesterday, and earlier u
   const onlyToday = groupNotificationsByDate([items[0]], now);
   assert.deepEqual(onlyToday.map((g) => g.key), ['today']);
   assert.deepEqual(groupNotificationsByDate([], now), []);
+});
+
+test('resolveNotificationNavigationTarget links directly to products, quotations, backorders, customers, users, and deleted audit logs', () => {
+  const baseData = {
+    products: [{ id: 'prod-1', code: '27-02-0122', name: 'ระดับน้ำ มีแม่เหล็ก 24"' }],
+    quotations: [{ id: 'qt-id-1', quoteNumber: 'QT2026-0042', customerName: 'ร้านสมชาย' }],
+    backorders: [{ id: 'bo-1', poNumber: 'PO-998', customerName: 'หจก. เจริญการช่าง' }],
+    customers: [{ id: 'cust-1', code: 'C001', name: 'ร้านสมชาย' }],
+    users: [{ id: 'u-1', username: 'somchai', name: 'สมชาย ใจดี' }],
+  };
+
+  // Product by targetId, [CODE], and name fallback
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Admin',
+      notification: { category: 'product', action: 'updated', targetId: 'prod-1', title: 'แก้ไขสินค้า', message: 'อัปเดตราคา' },
+    }),
+    { page: 'products', targetId: 'prod-1', searchQuery: '27-02-0122', openDetail: true }
+  );
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Sale',
+      notification: { category: 'product', action: 'updated', title: 'แก้ไขสินค้า', message: 'ปรับราคา [27-02-0122] สำเร็จ' },
+    }),
+    { page: 'products', targetId: 'prod-1', searchQuery: '27-02-0122', openDetail: true }
+  );
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Sale',
+      notification: { category: 'product', action: 'updated', title: 'แก้ไขสินค้า', message: 'เปลี่ยนหมายเหตุ ระดับน้ำ มีแม่เหล็ก 24"' },
+    }),
+    { page: 'products', targetId: 'prod-1', searchQuery: '27-02-0122', openDetail: true }
+  );
+
+  // Quotation by quoteNumber or message extraction
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Sale',
+      notification: { category: 'quotation', action: 'created', targetId: 'QT2026-0042', title: 'สร้างใบเสนอราคา', message: 'บันทึกใหม่' },
+    }),
+    { page: 'history', targetId: 'qt-id-1', searchQuery: 'QT2026-0042', openDetail: true }
+  );
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Admin',
+      notification: { category: 'quotation', action: 'updated', title: 'แก้ไขใบเสนอราคา', message: 'แก้ไขเลขที่ QT2026-0042 เรียบร้อย' },
+    }),
+    { page: 'history', targetId: 'qt-id-1', searchQuery: 'QT2026-0042', openDetail: true }
+  );
+
+  // Deleted quotation routes Admin to audit-log with search query, non-Admin to history
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Admin',
+      notification: { category: 'quotation', action: 'deleted', title: 'ลบใบเสนอราคา', message: 'ลบ QT2026-9999 ออกจากระบบ' },
+    }),
+    { page: 'audit-log', searchQuery: 'QT2026-9999', openDetail: false, notFound: true }
+  );
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Sale',
+      notification: { category: 'quotation', action: 'deleted', title: 'ลบใบเสนอราคา', message: 'ลบ QT2026-9999 ออกจากระบบ' },
+    }),
+    { page: 'history', searchQuery: 'QT2026-9999', openDetail: false, notFound: true }
+  );
+
+  // Backorder live vs deleted vs unauthorized role
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Admin',
+      notification: { category: 'backorder', action: 'created', targetId: 'bo-1', title: 'เพิ่มค้างส่ง', message: 'PO-998' },
+    }),
+    { page: 'backorder-records', targetId: 'bo-1', searchQuery: 'PO-998', openDetail: true }
+  );
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Super Admin',
+      notification: { category: 'backorder', action: 'deleted', title: 'ลบรายการค้างส่ง', message: 'ลบ PO-777' },
+    }),
+    { page: 'audit-log', searchQuery: 'PO-777', openDetail: false, notFound: true }
+  );
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Guest',
+      notification: { category: 'backorder', action: 'created', targetId: 'bo-1', title: 'เพิ่มค้างส่ง', message: 'PO-998' },
+    }),
+    { page: 'history', searchQuery: 'PO-998', openDetail: false, notFound: true }
+  );
+
+  // Customer by code or name
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Sale',
+      notification: { category: 'customer', action: 'updated', title: 'แก้ไขลูกค้า', message: 'อัปเดตข้อมูล ร้านสมชาย' },
+    }),
+    { page: 'customers', targetId: 'cust-1', searchQuery: 'C001', openDetail: true }
+  );
+
+  // User only opens Users page for Super Admin
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Super Admin',
+      notification: { category: 'user', action: 'updated', targetId: 'somchai', title: 'อัปเดตผู้ใช้', message: 'แก้ไขสิทธิ์ somchai' },
+    }),
+    { page: 'users', targetId: 'u-1', searchQuery: 'somchai', openDetail: true }
+  );
+  assert.deepEqual(
+    resolveNotificationNavigationTarget({
+      ...baseData,
+      userRole: 'Admin',
+      notification: { category: 'user', action: 'updated', targetId: 'somchai', title: 'อัปเดตผู้ใช้', message: 'แก้ไขสิทธิ์ somchai' },
+    }),
+    { page: 'audit-log', searchQuery: 'somchai', openDetail: false, notFound: true }
+  );
 });
 
 

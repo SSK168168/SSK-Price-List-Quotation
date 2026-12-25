@@ -22,12 +22,14 @@ import {
 import { paginateItems } from '../shared/pagination';
 import { normalizePaymentTermValue } from '../shared/quotationMath';
 import { sortCustomers, type CustomerSortMode } from '../shared/customerUtils';
+import type { NotificationFocusTarget } from '../shared/notificationHelpers';
 import type { Customer, UserRole } from '../shared/types';
 import { useBackHandler } from '../hooks/useBackHandler';
 
 interface CustomersPageProps {
   customers: Customer[];
   userRole: UserRole;
+  focusTarget?: NotificationFocusTarget | null;
   onSaveCustomer: (customer: Partial<Customer>) => Promise<void>;
   onDeleteCustomer: (customer: Customer) => void;
   onStartQuoteForCustomer: (customer: Customer) => void;
@@ -36,6 +38,7 @@ interface CustomersPageProps {
 export const CustomersPage: React.FC<CustomersPageProps> = ({
   customers,
   userRole,
+  focusTarget = null,
   onSaveCustomer,
   onDeleteCustomer,
   onStartQuoteForCustomer,
@@ -54,6 +57,29 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   const [editing, setEditing] = useState<Customer | null>(null);
   const [detailCustomer, setDetailCustomer] = useState<Customer | null>(null);
   const [saving, setSaving] = useState(false);
+  const lastHandledFocusNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!focusTarget || focusTarget.page !== 'customers') return;
+    if (lastHandledFocusNonceRef.current === focusTarget.nonce) return;
+    lastHandledFocusNonceRef.current = focusTarget.nonce;
+    setCurrentPage(1);
+    const nextSearch = (focusTarget.searchQuery ?? '').trim();
+    if (nextSearch) {
+      setSearchQuery(nextSearch);
+    }
+    if (focusTarget.openDetail !== false && focusTarget.targetId) {
+      const targetIdLower = focusTarget.targetId.trim().toLowerCase();
+      const matched = customers.find(
+        (c) =>
+          c.id.trim().toLowerCase() === targetIdLower ||
+          c.code.trim().toLowerCase() === targetIdLower
+      );
+      if (matched) {
+        setDetailCustomer(matched);
+      }
+    }
+  }, [focusTarget, customers]);
 
   useBackHandler(Boolean(detailCustomer), () => setDetailCustomer(null));
   useBackHandler(formOpen, () => setFormOpen(false));

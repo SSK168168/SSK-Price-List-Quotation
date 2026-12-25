@@ -64,7 +64,8 @@ var BACKORDER_HEADERS = [
   'สถานะ',
   'ผู้บันทึก',
   'อัปเดตล่าสุด',
-  'สาขา'
+  'สาขา',
+  'รูปภาพ'
 ];
 
 var CATEGORY_RULES_HEADERS = [
@@ -111,6 +112,9 @@ var AUDIT_LOG_HEADERS = [
 ];
 var PROP_FAVICON_URL = 'SSK_FAVICON_URL';
 var PROP_FAVICON_FILE_ID = 'SSK_FAVICON_FILE_ID';
+var PROP_BACKORDER_IMAGES_FOLDER_ID = 'SSK_BACKORDER_IMAGES_FOLDER_ID';
+var BACKORDER_IMAGES_FOLDER_NAME = 'SSK_Backorder_Images';
+var MAX_BACKORDER_IMAGES_ = 10;
 var DEFAULT_SUPABASE_URL = 'https://trbocucwmaxlrgqzcslf.supabase.co';
 var PROP_SUPABASE_URL = 'SUPABASE_URL';
 var PROP_SUPABASE_SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY';
@@ -513,6 +517,7 @@ function onOpen() {
       .addSeparator()
       .addItem('ติดตั้งโลโก้แอป (Google Drive)', 'installAppLogoOnDrive')
       .addItem('ตั้งค่าลิงก์โลโก้แอปเอง (HTTPS)', 'setCustomAppLogoUrl')
+      .addItem('ตั้งค่าโฟลเดอร์รูปค้างส่ง (Google Drive)', 'setupBackorderDriveFolder')
       .addSeparator()
       .addItem('ถอนการติดตั้ง Trigger', 'removeSyncTriggers')
       .addToUi();
@@ -1703,12 +1708,13 @@ var BACKORDER_ALIASES_ = {
   status: ['status', 'สถานะ'],
   updatedBy: ['updatedby', 'ผู้บันทึก'],
   updatedAt: ['updatedat', 'อัปเดตล่าสุด'],
-  customerBranch: ['สาขา', 'ชื่อสาขา', 'สาขาลูกค้า', 'branch', 'customerbranch', 'branchname']
+  customerBranch: ['สาขา', 'ชื่อสาขา', 'สาขาลูกค้า', 'branch', 'customerbranch', 'branchname'],
+  images: ['รูปภาพ', 'รูปภาพค้างส่ง', 'รูปประกอบ', 'images', 'photos', 'attachments', 'imageurls']
 };
 
 var BACKORDER_ORDER_ = [
   'id', 'date', 'poNumber', 'customerId', 'customerName', 'customerAddress',
-  'customerShipping', 'grandTotal', 'items', 'note', 'status', 'updatedBy', 'updatedAt', 'customerBranch'
+  'customerShipping', 'grandTotal', 'items', 'note', 'status', 'updatedBy', 'updatedAt', 'customerBranch', 'images'
 ];
 
 var CATEGORY_RULE_ALIASES_ = {
@@ -1989,7 +1995,7 @@ function computeBackordersHash_(backorders) {
     parts.push(
       b.id + '|' + b.date + '|' + (b.poNumber || '') + '|' + (b.customerId || '') + '|' +
       b.customerName + '|' + (b.customerBranch || '') + '|' + (b.customerAddress || '') + '|' + (b.customerShipping || '') + '|' +
-      b.grandTotal + '|' + (b.note || '') + '|' + (b.status || '') + '|' + JSON.stringify(b.items || [])
+      b.grandTotal + '|' + (b.note || '') + '|' + (b.status || '') + '|' + JSON.stringify(b.items || []) + '|' + JSON.stringify(b.images || [])
     );
   }
   return backorders.length + ':' + fnv1aHash_(parts.join('\n'));
@@ -2565,7 +2571,13 @@ function readBackordersWithMeta_(ss, tabName) {
       ? Math.round(parsedTotal * 100) / 100
       : (items.length > 0 ? computeQuotationGrandTotalFallback_(items, false) : 0);
 
-    out.push({
+    var headerRow = rows[0] || [];
+    var hasImagesCol = resolved.isHeader
+      ? (indices.images >= 0 &&
+          indices.images < headerRow.length &&
+          String(headerRow[indices.images] || '').trim() !== '')
+      : (indices.images >= 0 && r.length > indices.images);
+    var boRec = {
       _rowNum: i + 1,
       id: rawId || ('BO-ROW-' + (i + 1)),
       date: dateVal,
@@ -2581,7 +2593,11 @@ function readBackordersWithMeta_(ss, tabName) {
       status: getVal('status') || 'ค้างส่ง',
       updatedBy: getVal('updatedBy') || undefined,
       updatedAt: getVal('updatedAt') || nowIso
-    });
+    };
+    if (hasImagesCol) {
+      boRec.images = parseBackorderImagesCell_(r[indices.images]);
+    }
+    out.push(boRec);
   }
   out.reverse();
   var hash = computeBackordersHash_(out);
@@ -4889,6 +4905,229 @@ function handleDeleteQuotation_(ss, mapping, actor, clientId, quoteNumber) {
   }
 }
 
+function extractDriveFileIdFromUrl_(url) {
+  var raw = String(url || '').trim();
+  if (!raw) return '';
+  var pathMatch = raw.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]{10,120})/i);
+  if (pathMatch && pathMatch[1]) return pathMatch[1];
+  var queryMatch = raw.match(/[?&]id=([a-zA-Z0-9_-]{10,120})/i);
+  if (queryMatch && queryMatch[1] && /drive\.google\.com|googleusercontent\.com/i.test(raw)) {
+    return queryMatch[1];
+  }
+  return '';
+}
+
+function parseBackorderImagesCell_(raw) {
+  if (Array.isArray(raw)) {
+    return sanitizeBackorderImagesList_(raw);
+  }
+  var text = String(raw || '').trim();
+  if (!text) return [];
+  if (text.charAt(0) === '[') {
+    try {
+      var parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) return sanitizeBackorderImagesList_(parsed);
+    } catch (e) {
+      // fall through to line/comma split
+    }
+  }
+  return sanitizeBackorderImagesList_(text.split(/[\r\n,]+/));
+}
+
+function sanitizeBackorderImagesList_(list) {
+  if (!Array.isArray(list)) return [];
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    var item = typeof list[i] === 'string' ? list[i].trim() : '';
+    if (!item) continue;
+    var isData = /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(item);
+    var isHttp = /^https?:\/\//i.test(item);
+    if (!isData && !isHttp) continue;
+    if (out.indexOf(item) === -1) {
+      out.push(item);
+    }
+    if (out.length >= MAX_BACKORDER_IMAGES_) break;
+  }
+  return out;
+}
+
+function getOrCreateBackorderImagesFolder_() {
+  var savedId = '';
+  try {
+    savedId = String(PropertiesService.getScriptProperties().getProperty(PROP_BACKORDER_IMAGES_FOLDER_ID) || '').trim();
+  } catch (e) {
+    savedId = '';
+  }
+
+  var folder = null;
+  if (savedId && typeof DriveApp.getFolderById === 'function') {
+    try {
+      var candidate = DriveApp.getFolderById(savedId);
+      if (candidate && (!candidate.isTrashed || !candidate.isTrashed())) {
+        folder = candidate;
+      }
+    } catch (e) {
+      folder = null;
+    }
+  }
+
+  if (!folder && typeof DriveApp.getFoldersByName === 'function') {
+    try {
+      var iter = DriveApp.getFoldersByName(BACKORDER_IMAGES_FOLDER_NAME);
+      while (iter.hasNext()) {
+        var nextFolder = iter.next();
+        if (!nextFolder.isTrashed || !nextFolder.isTrashed()) {
+          folder = nextFolder;
+          break;
+        }
+      }
+    } catch (e) {
+      folder = null;
+    }
+  }
+
+  if (!folder && typeof DriveApp.createFolder === 'function') {
+    folder = DriveApp.createFolder(BACKORDER_IMAGES_FOLDER_NAME);
+  }
+
+  if (folder) {
+    try {
+      PropertiesService.getScriptProperties().setProperty(PROP_BACKORDER_IMAGES_FOLDER_ID, folder.getId());
+    } catch (e) {
+      // ignore property persistence failure
+    }
+  }
+  return folder;
+}
+
+function setupBackorderDriveFolder() {
+  var folder = getOrCreateBackorderImagesFolder_();
+  var folderId = folder ? folder.getId() : '';
+  var folderUrl = folderId ? ('https://drive.google.com/drive/folders/' + folderId) : '';
+  try {
+    SpreadsheetApp.getUi().alert(
+      'ตั้งค่าโฟลเดอร์รูปภาพค้างส่งบน Google Drive สำเร็จแล้ว\n\n' +
+        'ชื่อโฟลเดอร์: ' + BACKORDER_IMAGES_FOLDER_NAME + '\n' +
+        'Folder ID: ' + folderId + '\n' +
+        'ลิงก์: ' + folderUrl + '\n\n' +
+        'ขั้นต่อไป: กด Deploy → Manage deployments → Edit → New version → Deploy เพื่อเปิดใช้งานในแอปทันที'
+    );
+  } catch (err) {
+    // ignore when invoked outside Spreadsheet UI
+  }
+  return {
+    success: Boolean(folderId),
+    folderId: folderId,
+    folderName: BACKORDER_IMAGES_FOLDER_NAME,
+    folderUrl: folderUrl
+  };
+}
+
+function uploadBackorderImageDataUrlToDrive_(folder, backorderId, index, dataUrl) {
+  var match = String(dataUrl || '').match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,(.+)$/i);
+  if (!match) return '';
+  var mime = match[1].toLowerCase();
+  if (mime === 'image/jpg') mime = 'image/jpeg';
+  var ext = 'jpg';
+  if (mime === 'image/png') ext = 'png';
+  else if (mime === 'image/webp') ext = 'webp';
+  else if (mime === 'image/gif') ext = 'gif';
+
+  var base64Data = match[2];
+  var safeId = String(backorderId || 'BO').replace(/[^a-zA-Z0-9_-]/g, '_');
+  var fileName = safeId + '_' + (index + 1) + '_' + Date.now() + '.' + ext;
+  var bytes = Utilities.base64Decode(base64Data);
+  var blob = Utilities.newBlob(bytes, mime, fileName);
+
+  var file = null;
+  if (folder && typeof folder.createFile === 'function') {
+    file = folder.createFile(blob);
+  } else {
+    file = DriveApp.createFile(blob);
+  }
+  if (typeof file.setSharing === 'function') {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  }
+  var fileId = file.getId();
+  return 'https://drive.google.com/thumbnail?id=' + fileId + '&sz=w1600';
+}
+
+function trashDriveFileByUrl_(url) {
+  var fileId = extractDriveFileIdFromUrl_(url);
+  if (!fileId) return false;
+  try {
+    var file = DriveApp.getFileById(fileId);
+    if (!file) return false;
+    if (typeof file.isTrashed === 'function' && file.isTrashed()) return false;
+    if (typeof file.setTrashed === 'function') {
+      file.setTrashed(true);
+      return true;
+    }
+  } catch (e) {
+    return false;
+  }
+  return false;
+}
+
+function syncBackorderImagesWithDrive_(backorderId, incomingImages, previousImages) {
+  var prevList = sanitizeBackorderImagesList_(Array.isArray(previousImages) ? previousImages : []);
+  var nextList = sanitizeBackorderImagesList_(Array.isArray(incomingImages) ? incomingImages : []);
+  var finalUrls = [];
+  var uploadedCount = 0;
+  var trashedCount = 0;
+  var folder = null;
+
+  for (var i = 0; i < nextList.length; i++) {
+    var entry = nextList[i];
+    if (/^data:image\//i.test(entry)) {
+      if (!folder) {
+        try {
+          folder = getOrCreateBackorderImagesFolder_();
+        } catch (e) {
+          folder = null;
+        }
+      }
+      try {
+        var driveUrl = uploadBackorderImageDataUrlToDrive_(folder, backorderId, i, entry);
+        if (driveUrl) {
+          finalUrls.push(driveUrl);
+          uploadedCount += 1;
+        }
+      } catch (uploadErr) {
+        // Fallback: preserve data URL only if it fits within Google Sheets 50,000-char cell limit
+        if (JSON.stringify(finalUrls).length + entry.length < 48000) {
+          finalUrls.push(entry);
+        }
+      }
+    } else if (/^https?:\/\//i.test(entry)) {
+      if (finalUrls.indexOf(entry) === -1) {
+        finalUrls.push(entry);
+      }
+    }
+  }
+
+  var keptFileIds = {};
+  for (var k = 0; k < finalUrls.length; k++) {
+    var keptId = extractDriveFileIdFromUrl_(finalUrls[k]);
+    if (keptId) keptFileIds[keptId] = true;
+  }
+  for (var p = 0; p < prevList.length; p++) {
+    var oldUrl = prevList[p];
+    var oldId = extractDriveFileIdFromUrl_(oldUrl);
+    if (oldId && !keptFileIds[oldId]) {
+      if (trashDriveFileByUrl_(oldUrl)) {
+        trashedCount += 1;
+      }
+    }
+  }
+
+  return {
+    images: finalUrls,
+    uploaded: uploadedCount,
+    trashed: trashedCount
+  };
+}
+
 function backorderToDefaultRow_(b) {
   return [
     b.id,
@@ -4904,7 +5143,8 @@ function backorderToDefaultRow_(b) {
     b.status || 'ค้างส่ง',
     b.updatedBy || '',
     b.updatedAt || '',
-    b.customerBranch || ''
+    b.customerBranch || '',
+    JSON.stringify(Array.isArray(b.images) ? b.images : [])
   ];
 }
 
@@ -4928,7 +5168,8 @@ function buildAlignedBackorderRow_(sheet, b, existingRowCells) {
       status: b.status || 'ค้างส่ง',
       updatedBy: b.updatedBy || '',
       updatedAt: b.updatedAt || '',
-      customerBranch: b.customerBranch || ''
+      customerBranch: b.customerBranch || '',
+      images: JSON.stringify(Array.isArray(b.images) ? b.images : [])
     },
     backorderToDefaultRow_(b),
     existingRowCells
@@ -4970,6 +5211,14 @@ function handleSaveBackorder_(ss, mapping, actor, clientId, body) {
       ? backorders[existingIdx].id
       : (requestedId || ('BO' + String(now.getFullYear() + 543).slice(-2) + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase()));
 
+    var previousImages = existingIdx !== -1 && Array.isArray(backorders[existingIdx].images)
+      ? backorders[existingIdx].images
+      : [];
+    var hasImagesInBody = Object.prototype.hasOwnProperty.call(body, 'images');
+    var imageSync = hasImagesInBody
+      ? syncBackorderImagesWithDrive_(recordId, body.images, previousImages)
+      : { images: previousImages, uploaded: 0, trashed: 0 };
+
     var dateVal = String(body.date || '').trim() || todayIso;
     var record = {
       id: recordId,
@@ -4983,13 +5232,14 @@ function handleSaveBackorder_(ss, mapping, actor, clientId, body) {
       grandTotal: Math.round(parseNumericAmount_(body.grandTotal, 0) * 100) / 100,
       items: items,
       note: String(body.note || '').trim(),
+      images: imageSync.images,
       status: String(body.status || '').trim() || 'ค้างส่ง',
       updatedBy: actor.username,
       updatedAt: now.toISOString()
     };
 
     var sheet = ensureSheetWithHeaders_(ss, tabName, BACKORDER_HEADERS);
-    ensureMissingHeaderColumns_(sheet, BACKORDER_ORDER_, BACKORDER_ALIASES_, BACKORDER_HEADERS, ['customerBranch']);
+    ensureMissingHeaderColumns_(sheet, BACKORDER_ORDER_, BACKORDER_ALIASES_, BACKORDER_HEADERS, ['customerBranch', 'images']);
     if (existingIdx !== -1) {
       var existingRowNum = Number(backorders[existingIdx]._rowNum);
       if (!isNaN(existingRowNum) && existingRowNum >= 2 && existingRowNum <= sheet.getLastRow()) {
@@ -5040,6 +5290,10 @@ function handleSaveBackorder_(ss, mapping, actor, clientId, body) {
       success: true,
       status: 200,
       backorder: record,
+      driveSync: {
+        uploaded: imageSync.uploaded,
+        trashed: imageSync.trashed
+      },
       notifications: meta.notifications,
       sheetsConfig: meta.sheetsConfig,
       onlineUsers: touchPresence_(actor, clientId),
@@ -5073,6 +5327,16 @@ function handleDeleteBackorder_(ss, mapping, actor, clientId, backorderId) {
       }
     }
     if (!removed) return errRes_(404, 'ไม่พบรายการค้างส่ง');
+
+    // Automatically move all attached Google Drive images for this backorder to Trash
+    var trashedDriveFiles = 0;
+    var removedImages = Array.isArray(removed.images) ? removed.images : [];
+    for (var imgIdx = 0; imgIdx < removedImages.length; imgIdx++) {
+      if (trashDriveFileByUrl_(removedImages[imgIdx])) {
+        trashedDriveFiles += 1;
+      }
+    }
+
     var sheet = ensureSheetWithHeaders_(ss, tabName, BACKORDER_HEADERS);
     var rowNum = Number(removed._rowNum);
     if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
@@ -5112,6 +5376,7 @@ function handleDeleteBackorder_(ss, mapping, actor, clientId, backorderId) {
       success: true,
       status: 200,
       backorders: remaining,
+      trashedDriveFiles: trashedDriveFiles,
       notifications: meta.notifications,
       auditLogs: latestAuditLogs,
       sheetsConfig: meta.sheetsConfig,

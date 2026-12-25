@@ -104,7 +104,7 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
         superAdmin: { th: 'คำนวณอัตโนมัติ & แจ้งเตือนครบ', en: 'Automatic rules & alerts' },
       },
       {
-        feature: { th: 'หมายเหตุภายใน (ไม่แสดงใน A4)', en: 'Internal Notes (Excluded from A4)' },
+        feature: { th: 'หมายเหตุภายใน', en: 'Internal Notes' },
         users: { th: 'บันทึก / ค้นหา / ดูในหน้าประวัติ', en: 'Write / Search / View in History' },
         admin: { th: 'บันทึก / ค้นหา / ดูในหน้าประวัติ', en: 'Write / Search / View in History' },
         superAdmin: { th: 'บันทึก / ค้นหา / ดูในหน้าประวัติ', en: 'Write / Search / View in History' },
@@ -142,7 +142,7 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
         superAdmin: { th: 'ดู / เพิ่ม-ลบรูป (สูงสุด 6 รูป) / แก้ไข / ลบ', en: 'View / Photos (max 6) / Edit / Delete' },
       },
       {
-        feature: { th: 'ซิงค์ Google Sheets', en: 'Google Sheets Sync' },
+        feature: { th: 'ซิงค์สเปรดชีต', en: 'Spreadsheet Sync' },
         users: { th: 'ดูสถานะและเวลาอัปเดตล่าสุด', en: 'View status & last updated time' },
         admin: { th: 'เชื่อมต่อ / ดึง-ส่งข้อมูล (ยกเว้นแท็บผู้ใช้)', en: 'Connect / Pull-Push (no Users tab)' },
         superAdmin: { th: 'เชื่อมต่อ / ดึง-ส่งข้อมูลครบทุกแท็บรวม Users', en: 'Full sync including Users tab' },
@@ -462,12 +462,12 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
       {
         id: 'quote-draft-internal',
         title: {
-          th: 'บันทึกร่างอัตโนมัติ (Auto-save Draft) และหมายเหตุภายใน (ไม่แสดงใน A4)',
-          en: 'Auto-save Drafts & Internal Notes (Not Printed on A4)',
+          th: 'บันทึกร่างอัตโนมัติ (Auto-save Draft) และหมายเหตุภายใน',
+          en: 'Auto-save Drafts & Internal Notes',
         },
         description: {
           th: 'ป้องกันข้อมูลสูญหายกรณีรีเฟรชหรือปิดแท็บ และแยกโน้ตสำหรับทีมขายออกจากเอกสารที่ส่งให้ลูกค้าอย่างชัดเจน',
-          en: 'Protect long quotes against accidental reloads and separate internal team notes from customer-facing A4 documents.',
+          en: 'Protect long quotes against accidental reloads and separate internal team notes from customer documents.',
         },
         details: [
           {
@@ -479,11 +479,11 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
             en: 'If you reload or reopen the tab, a restore banner lets you recover or discard the draft; saving the quote clears the draft automatically.',
           },
           {
-            th: 'หมายเหตุภายใน (ไม่แสดงใน A4): กรอบสีส้มด้านล่างใช้จดบันทึกสำหรับทีมขาย/แอดมิน เช่น เหตุผลที่ลดราคาพิเศษ วันนัดส่ง หรือเงื่อนไขเช็กสต็อก',
-            en: 'Internal Note (Not shown on A4): use the amber box below for team notes such as special discount reasons or delivery promises.',
+            th: 'หมายเหตุภายใน: กรอบสีส้มด้านล่างใช้จดบันทึกสำหรับทีมขาย/แอดมิน เช่น เหตุผลที่ลดราคาพิเศษ วันนัดส่ง หรือเงื่อนไขเช็กสต็อก',
+            en: 'Internal Note: use the amber box below for team notes such as special discount reasons or delivery promises.',
           },
           {
-            th: 'หมายเหตุภายในจะถูกบันทึกลงฐานข้อมูลและ Google Sheets ค้นหาเจอได้ในหน้า "ประวัติใบเสนอราคา" แต่จะไม่ถูกพิมพ์หรือส่งออกลงใบ A4/PDF/รูปภาพของลูกค้าเด็ดขาด',
+            th: 'หมายเหตุภายในจะถูกบันทึกลงฐานข้อมูลและสเปรดชีต ค้นหาเจอได้ในหน้า "ประวัติใบเสนอราคา" แต่จะไม่ถูกพิมพ์หรือส่งออกลงใบ A4/PDF/รูปภาพของลูกค้าเด็ดขาด',
             en: 'Internal notes are saved to the database/Sheets and searchable in History, but are strictly excluded from customer A4, PDF, and image exports.',
           },
         ],
@@ -782,8 +782,8 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
             en: 'Search by quote number (QT...), customer code, store name, branch, items, or Internal Notes.',
           },
           {
-            th: 'เมื่อเปิดดูใบเสนอราคาที่มีหมายเหตุภายใน ระบบจะแสดงกล่องสีส้ม "หมายเหตุภายใน (ไม่แสดงใน A4)" อยู่เหนือตัวอย่างกระดาษ A4 เพื่อให้ทีมงานเห็นชัดเจนโดยไม่ปะปนกับเอกสารลูกค้า',
-            en: 'Saved internal notes appear in an amber banner above the A4 preview so your team sees them without polluting the customer document.',
+            th: 'เมื่อเปิดดูใบเสนอราคาที่มีหมายเหตุภายใน ระบบจะแสดงกล่องสีส้ม "หมายเหตุภายใน" อยู่เหนือตัวอย่างกระดาษ เพื่อให้ทีมงานเห็นชัดเจนโดยไม่ปะปนกับเอกสารลูกค้า',
+            en: 'Saved internal notes appear in an amber banner above the preview so your team sees them without polluting the customer document.',
           },
           {
             th: 'กดปุ่มกากบาท (X) ในช่องค้นหาเพื่อล้างคำค้นได้ทันที และสามารถกดดู/พิมพ์/บันทึกรูปภาพย้อนหลังได้ตลอดเวลา',
@@ -968,8 +968,8 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
             en: 'Focusing/blurring numeric cells without editing will not trigger redundant commits.',
           },
           {
-            th: 'กดบันทึกเมื่อครบถ้วน รายการจะส่งเรียลไทม์ไปทุกเครื่องและซิงค์ขึ้นแท็บ "รายการค้างส่ง" ใน Google Sheets ทันที',
-            en: 'Saving broadcasts live to all devices and pushes immediately to the Backorders tab in Google Sheets.',
+            th: 'กดบันทึกเมื่อครบถ้วน รายการจะส่งเรียลไทม์ไปทุกเครื่องและซิงค์ขึ้นแท็บ "รายการค้างส่ง" ในสเปรดชีตทันที',
+            en: 'Saving broadcasts live to all devices and pushes immediately to the Backorders tab in the spreadsheet.',
           },
         ],
         tip: {
@@ -992,8 +992,8 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
       en: 'Backorder Info',
     },
     summary: {
-      th: 'ค้นหา ดูรายละเอียดพร้อมรูปภาพอัตโนมัติ ขยายรูปเต็มจอ และการเพิ่ม/ลบรูปภาพที่บีบอัดเก็บลง Google Sheets',
-      en: 'Browse records by store or table, zoom attached photos fullscreen, and manage compressed images synced to Google Sheets',
+      th: 'ค้นหา ดูรายละเอียดพร้อมรูปภาพอัตโนมัติ ขยายรูปเต็มจอ และการเพิ่ม/ลบรูปภาพที่บีบอัดเก็บลงสเปรดชีต',
+      en: 'Browse records by store or table, zoom attached photos fullscreen, and manage compressed images synced to the spreadsheet',
     },
     allowedRoles: ALL_ROLES,
     kind: 'steps',
@@ -1030,8 +1030,8 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
           en: 'Add & Delete Backorder Photos (Admin / Super Admin)',
         },
         description: {
-          th: 'แนบรูปภาพได้สูงสุด 6 รูปต่อรายการ ระบบจะบีบอัดและแบ่งเก็บใน Google Sheets ให้อัตโนมัติ',
-          en: 'Attach up to 6 photos per backorder; images are automatically compressed and chunked safely into Google Sheets.',
+          th: 'แนบรูปภาพได้สูงสุด 6 รูปต่อรายการ ระบบจะบีบอัดและแบ่งเก็บในสเปรดชีตให้อัตโนมัติ',
+          en: 'Attach up to 6 photos per backorder; images are automatically compressed and chunked safely into the spreadsheet.',
         },
         details: [
           {
@@ -1039,8 +1039,8 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
             en: 'Open a record’s detail window and click Add Image to upload from your device or camera.',
           },
           {
-            th: 'ระบบจะบีบอัดรูปให้โหลดเร็วและจัดเก็บในแท็บ "รูปภาพค้างส่ง" แบบแบ่งส่วนเพื่อไม่ให้เกินขีดจำกัดความยาวเซลล์ของ Google Sheets',
-            en: 'Photos are optimized for fast loading and chunked across the Google Sheets image tab to stay under cell-size limits.',
+            th: 'ระบบจะบีบอัดรูปให้โหลดเร็วและจัดเก็บในแท็บ "รูปภาพค้างส่ง" แบบแบ่งส่วนเพื่อไม่ให้เกินขีดจำกัดความยาวเซลล์ของสเปรดชีต',
+            en: 'Photos are optimized for fast loading and chunked across the spreadsheet image tab to stay under cell-size limits.',
           },
           {
             th: 'บนมือถือและแท็บเล็ตสามารถปัดการ์ดไปทางซ้ายเพื่อเลือก "แก้ไข" หรือ "ลบ" รายการได้ทันที',
@@ -1092,8 +1092,8 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
         },
         details: [
           {
-            th: 'แก้ไขราคาสินค้า: บันทึกทั้งการแก้ไขผ่านหน้าเว็บและการดึงข้อมูลจาก Google Sheets แสดงราคา ส่วนลดหลัก และ % เงินสด ค่าเดิมเทียบค่าใหม่',
-            en: 'Product price edits: tracks changes made in-app and via Google Sheets pulls, comparing unit price, main discount, and cash %.',
+            th: 'แก้ไขราคาสินค้า: บันทึกทั้งการแก้ไขผ่านหน้าเว็บและการดึงข้อมูลจากสเปรดชีต แสดงราคา ส่วนลดหลัก และ % เงินสด ค่าเดิมเทียบค่าใหม่',
+            en: 'Product price edits: tracks changes made in-app and via spreadsheet pulls, comparing unit price, main discount, and cash %.',
           },
           {
             th: 'เปลี่ยนเงื่อนไขชำระ: บันทึกทั้งในใบเสนอราคาและฐานข้อมูลลูกค้า (เงินสด / 30 / 60 / 90 วัน)',
@@ -1200,16 +1200,16 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
   {
     id: 'sync-notifications',
     title: {
-      th: 'การซิงค์ข้อมูล Google Sheets และแจ้งเตือนเรียลไทม์',
-      en: 'Google Sheets Sync & Real-Time Alerts',
+      th: 'การซิงค์ข้อมูลสเปรดชีตและแจ้งเตือนเรียลไทม์',
+      en: 'Spreadsheet Sync & Real-Time Alerts',
     },
     shortTitle: {
       th: 'ซิงค์ & แจ้งเตือน',
       en: 'Sync & Alerts',
     },
     summary: {
-      th: 'การทำงานของการอัปเดตสดข้ามเครื่อง การเปิดรับแจ้งเตือนพื้นหลัง (Push) และการเชื่อมต่อ Google Sheets',
-      en: 'How real-time cross-device updates, background push notifications, and Google Sheets synchronization work',
+      th: 'การทำงานของการอัปเดตสดข้ามเครื่อง การเปิดรับแจ้งเตือนพื้นหลัง (Push) และการเชื่อมต่อสเปรดชีต',
+      en: 'How real-time cross-device updates, background push notifications, and spreadsheet synchronization work',
     },
     allowedRoles: ALL_ROLES,
     kind: 'steps',
@@ -1238,12 +1238,12 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
       {
         id: 'sync-google-sheets',
         title: {
-          th: 'การเชื่อมต่อและดึง–ส่งข้อมูล Google Sheets (Admin / Super Admin)',
-          en: 'Google Sheets Connection & Sync (Admin / Super Admin)',
+          th: 'การเชื่อมต่อและดึง–ส่งข้อมูลสเปรดชีต (Admin / Super Admin)',
+          en: 'Spreadsheet Connection & Sync (Admin / Super Admin)',
         },
         description: {
-          th: 'คลิกที่สถานะการซิงค์เพื่อตรวจสอบการเชื่อมต่อ ดึงข้อมูลล่าสุด หรือส่งข้อมูลขึ้น Google Sheets',
-          en: 'Click the sync status indicator to check connection health, pull latest updates, or push changes to Google Sheets.',
+          th: 'คลิกที่สถานะการซิงค์เพื่อตรวจสอบการเชื่อมต่อ ดึงข้อมูลล่าสุด หรือส่งข้อมูลขึ้นสเปรดชีต',
+          en: 'Click the sync status indicator to check connection health, pull latest updates, or push changes to the spreadsheet.',
         },
         details: [
           {
@@ -1251,8 +1251,8 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
             en: 'Standard tabs include Price list, QuotationHistory, Customers, Backorders, Backorder Images, and Users (Super Admin only).',
           },
           {
-            th: 'เมื่อบันทึกหรือแก้ไขข้อมูลในระบบ ระบบจะอัปเดตขึ้น Google Sheets ให้อัตโนมัติพร้อมแสดงเวลาอัปเดตล่าสุด',
-            en: 'Changes saved inside the app automatically sync back to Google Sheets and update the last-synced timestamp.',
+            th: 'เมื่อบันทึกหรือแก้ไขข้อมูลในระบบ ระบบจะอัปเดตขึ้นสเปรดชีตให้อัตโนมัติพร้อมแสดงเวลาอัปเดตล่าสุด',
+            en: 'Changes saved inside the app automatically sync back to the spreadsheet and update the last-synced timestamp.',
           },
           {
             th: 'เมื่อดึงข้อมูลราคาใหม่จากแท็บ Price list ระบบจะตรวจจับความเปลี่ยนแปลงและบันทึกลงหน้า "ประวัติแก้ไข (Audit Log)" ให้โดยอัตโนมัติ',

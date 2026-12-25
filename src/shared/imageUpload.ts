@@ -1,4 +1,4 @@
-export const MAX_BACKORDER_IMAGES = 6;
+export const MAX_BACKORDER_IMAGES = 10;
 export const MAX_IMAGE_DATA_URL_LENGTH = 900_000;
 
 export function sanitizeBackorderImages(raw: unknown): string[] {
@@ -18,6 +18,58 @@ export function sanitizeBackorderImages(raw: unknown): string[] {
     if (out.length >= MAX_BACKORDER_IMAGES) break;
   }
   return out;
+}
+
+/**
+ * Extracts a Google Drive file ID from common Drive sharing/image URL formats.
+ */
+export function extractGoogleDriveFileId(url: string | undefined | null): string | null {
+  const raw = String(url || '').trim();
+  if (!raw) return null;
+  const pathMatch = raw.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]{10,120})/i);
+  if (pathMatch?.[1]) return pathMatch[1];
+  const queryMatch = raw.match(/[?&]id=([a-zA-Z0-9_-]{10,120})/i);
+  if (queryMatch?.[1] && /drive\.google\.com|googleusercontent\.com/i.test(raw)) {
+    return queryMatch[1];
+  }
+  return null;
+}
+
+export function isGoogleDriveImageUrl(url: string | undefined | null): boolean {
+  return Boolean(extractGoogleDriveFileId(url));
+}
+
+export function getGoogleDriveViewUrl(url: string): string {
+  const fileId = extractGoogleDriveFileId(url);
+  return fileId ? `https://drive.google.com/file/d/${fileId}/view` : url;
+}
+
+/**
+ * Merges incoming backorder records while preserving existing local `images`
+ * ONLY when an incoming record omits the `images` property altogether
+ * (e.g., coming from an older deployed Apps Script or a Sheet missing the 'รูปภาพ' column).
+ * When an incoming record explicitly includes `images: []`, clearing propagates cleanly.
+ */
+export function mergeBackordersPreservingOmittedImages<
+  T extends { id: string; images?: string[] }
+>(existing: readonly T[], incoming: readonly T[]): T[] {
+  if (existing.length === 0 || incoming.length === 0) return [...incoming];
+  const existingById = new Map<string, string[]>();
+  for (const b of existing) {
+    const key = String(b.id || '').trim();
+    if (key && Array.isArray(b.images) && b.images.length > 0) {
+      existingById.set(key, b.images);
+    }
+  }
+  if (existingById.size === 0) return [...incoming];
+  return incoming.map((b) => {
+    if (Object.prototype.hasOwnProperty.call(b, 'images')) {
+      return b;
+    }
+    const key = String(b.id || '').trim();
+    const preserved = existingById.get(key);
+    return preserved !== undefined ? { ...b, images: preserved } : b;
+  });
 }
 
 export function compressImageFileToDataUrl(

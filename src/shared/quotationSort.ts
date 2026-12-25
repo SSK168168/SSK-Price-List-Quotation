@@ -1,5 +1,5 @@
-import { parseThaiOrIsoDate } from './quotationMath';
-import type { QuotationRecord } from './types';
+import { parseThaiOrIsoDate } from './quotationMath.ts';
+import type { QuotationRecord } from './types.ts';
 
 export type QuotationSortOrder = 'newest' | 'oldest';
 

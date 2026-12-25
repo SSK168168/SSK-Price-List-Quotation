@@ -159,6 +159,68 @@ test('DataStore addProduct and updateProduct reject invalid or negative prices w
   }
 });
 
+test('DataStore applyRemoteMirrorSnapshot preserves local backorder images when omitted and clears when remote sends empty array', async () => {
+  const { dir, dbPath } = makeTempDbPath();
+  try {
+    const testStore = new DataStore(dbPath);
+    const imgUrl = 'https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQr&sz=w1600';
+    const saved = testStore.saveBackorder(
+      {
+        customerName: 'ร้านทดสอบรูปค้างส่ง',
+        poNumber: 'PO-IMG-1',
+        images: [imgUrl],
+        items: [
+          {
+            id: 'i1',
+            productId: 'p1',
+            code: 'P-1',
+            name: 'สว่าน',
+            pkg: '-',
+            unit: 'ตัว',
+            basePrice: 500,
+            customPrice: 500,
+            qty: 2,
+            customDiscount: 'net',
+            itemDiscVal: 0,
+            statusMode: 'normal',
+            includeCash: false,
+            cashPercent: '0%',
+            note: '-',
+            deliveryDate: '2026-12-25',
+          },
+        ],
+      },
+      'admin'
+    );
+    assert.equal(saved.success, true);
+
+    const baseBo = testStore.getSnapshot().backorders[0];
+    const withoutImagesKey = { ...baseBo };
+    delete withoutImagesKey.images;
+    testStore.applyRemoteMirrorSnapshot({ backorders: [withoutImagesKey] });
+    assert.deepEqual(testStore.getSnapshot().backorders[0].images, [imgUrl]);
+
+    // Explicit clear via saveBackorder emits images: []
+    const clearedSave = testStore.saveBackorder({ ...baseBo, images: [] }, 'admin');
+    assert.equal(clearedSave.success, true);
+    if (clearedSave.success) {
+      assert.equal(Object.prototype.hasOwnProperty.call(clearedSave.backorder, 'images'), true);
+      assert.deepEqual(clearedSave.backorder.images, []);
+    }
+
+    // Re-seed and clear via remote mirror explicit images: []
+    testStore.applyRemoteMirrorSnapshot({ backorders: [{ ...withoutImagesKey, images: [imgUrl] }] });
+    assert.deepEqual(testStore.getSnapshot().backorders[0].images, [imgUrl]);
+    testStore.applyRemoteMirrorSnapshot({ backorders: [{ ...withoutImagesKey, images: [] }] });
+    assert.deepEqual(testStore.getSnapshot().backorders[0].images, []);
+
+    testStore.flushPersistSync();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
 test('DataStore saveQuotation recomputes grandTotal server-side, normalizes validDays, and preserves existing customer fields when quotation leaves them blank', async () => {
   const { dir, dbPath } = makeTempDbPath();
   try {
@@ -319,5 +381,3 @@ test('DataStore applyRemoteMirrorSnapshot preserves local internalNote when remo
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-
-

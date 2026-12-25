@@ -155,7 +155,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
       setLocalError(
         err instanceof Error
           ? err.message
-          : t('ไม่สามารถตรวจสอบ Google Sheet ได้', 'Unable to inspect Google Sheet')
+          : t('ไม่สามารถตรวจสอบสเปรดชีตได้', 'Unable to inspect spreadsheet')
       );
     } finally {
       setInspecting(false);
@@ -178,7 +178,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
       setLocalError(
         err instanceof Error
           ? err.message
-          : t('เชื่อมต่อ Google Sheet ไม่สำเร็จ', 'Failed to connect Google Sheet')
+          : t('เชื่อมต่อสเปรดชีตไม่สำเร็จ', 'Failed to connect spreadsheet')
       );
     }
   };
@@ -212,8 +212,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
               </h3>
               <p className="text-[11px] sm:text-xs text-[var(--macos-text-secondary)] truncate tabular-nums">
                 {t(
-                  `ซิงค์ข้อมูลสองทางอัตโนมัติ (ระบบองค์กร ↔ Google Sheets) · สินค้า ${counts.products.toLocaleString('en-US')} รายการ`,
-                  `Two-way automatic sync (Enterprise ↔ Google Sheets) · ${counts.products.toLocaleString('en-US')} Products`
+                  `ซิงค์ข้อมูลสองทางอัตโนมัติ (ระบบองค์กร ↔ สเปรดชีต) · สินค้า ${counts.products.toLocaleString('en-US')} รายการ`,
+                  `Two-way automatic sync (Enterprise ↔ Spreadsheet) · ${counts.products.toLocaleString('en-US')} Products`
                 )}
               </p>
             </div>
@@ -221,7 +221,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label={t('ปิดหน้าต่าง Google Sheets', 'Close Google Sheets settings')}
+            aria-label={t('ปิดหน้าต่างตั้งค่าสเปรดชีต', 'Close spreadsheet settings')}
             className="macos-modal-close"
           >
             <X className="w-5 h-5" />
@@ -252,7 +252,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                       <span className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
                         {serviceAccount.mode === 'gas'
                           ? t(
-                              'เชื่อมต่อ Google Sheets โดยตรงผ่าน Apps Script แล้ว (พนักงาน Login ด้วย Username/Password ได้เลย)',
+                              'เชื่อมต่อสเปรดชีตโดยตรงผ่าน Apps Script แล้ว (พนักงาน Login ด้วย Username/Password ได้เลย)',
                               'Connected directly via Apps Script (Staff sign in with Username/Password only)'
                             )
                           : t(
@@ -284,8 +284,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                               'Script Owner Account (Execute as: Me):'
                             )
                           : t(
-                              'กรุณาแชร์ Google Sheet ให้สิทธิ์ Editor แก่ Service Account อีเมลนี้:',
-                              'Share your Google Sheet as Editor with this Service Account email:'
+                              'กรุณาแชร์สเปรดชีตให้สิทธิ์ Editor แก่ Service Account อีเมลนี้:',
+                              'Share your spreadsheet as Editor with this Service Account email:'
                             )}
                       </div>
                       <div className="text-xs font-mono-nums font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate mt-0.5">
@@ -318,8 +318,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                   <div>
                     <div className="text-xs font-bold text-[#86868B] dark:text-[#98989D]">
                       {t(
-                        'ขั้นตอนที่ 1 · บัญชี Google สำหรับเข้าถึง Google Sheets',
-                        'Step 1 · Google Account for Google Sheets Access'
+                        'ขั้นตอนที่ 1 · บัญชี Google สำหรับเข้าถึงสเปรดชีต',
+                        'Step 1 · Google Account for Spreadsheet Access'
                       )}
                     </div>
                     {isGoogleConnected && googleUser ? (
@@ -438,8 +438,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                 <div className="font-semibold text-amber-600 dark:text-amber-400">Sale</div>
                 <div className="text-[var(--macos-text-secondary)] mt-0.5 leading-snug">
                   {t(
-                    'รับอัปเดต Price list และซิงค์ QuotationHistory / ลูกค้า อัตโนมัติเมื่อบันทึก (ล็อกอินแอพอย่างเดียว)',
-                    'Reads Price list and auto-syncs QuotationHistory & ลูกค้า on save (app login only)'
+                    'รับอัปเดต Price list และซิงค์ QuotationHistory / ลูกค้า อัตโนมัติเมื่อบันทึก',
+                    'Reads Price list and auto-syncs QuotationHistory & ลูกค้า on save'
                   )}
                 </div>
               </div>
@@ -475,7 +475,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                   className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#34C759]/10 dark:bg-[#30D158]/15 border border-[#34C759]/25 dark:border-[#30D158]/30 text-[#1D7F3C] dark:text-[#30D158] hover:bg-[#34C759]/18 transition-colors"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>{t('เปิด Google Sheet', 'Open Google Sheet')}</span>
+                  <span>{t('เปิดสเปรดชีต', 'Open Spreadsheet')}</span>
                 </a>
               </div>
 
@@ -522,9 +522,9 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                       {new Date(sheetsConfig.lastSyncedAt).toLocaleString(getLocale(lang))}
                     </strong>{' '}
                     {sheetsConfig.lastSyncDirection === 'sheets-to-app'
-                      ? t('(Google Sheets → แอพ)', '(Google Sheets → App)')
+                      ? t('(สเปรดชีต → แอพ)', '(Spreadsheet → App)')
                       : sheetsConfig.lastSyncDirection === 'app-to-sheets'
-                        ? t('(แอพ → Google Sheets)', '(App → Google Sheets)')
+                        ? t('(แอพ → สเปรดชีต)', '(App → Spreadsheet)')
                         : t('(สร้างและนำเข้าเริ่มต้น)', '(Initial Setup & Import)')}
                   </div>
                   {sheetsConfig.lastSyncSummary && (
@@ -571,7 +571,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                     <span>
                       {sheetsSyncing
                         ? t('กำลังซิงค์...', 'Syncing...')
-                        : t('ดึงจาก Google Sheets', 'Pull from Google Sheets')}
+                        : t('ดึงจากสเปรดชีต', 'Pull from Spreadsheet')}
                     </span>
                   </button>
 
@@ -584,7 +584,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                         className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-[#34C759] hover:bg-[#2DB84F] dark:bg-[#30D158] dark:hover:bg-[#3AE065] disabled:opacity-45 text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)]"
                       >
                         <ArrowUpFromLine className="w-3.5 h-3.5" />
-                        <span>{t('ส่งข้อมูลไป Google Sheets', 'Push to Google Sheets')}</span>
+                        <span>{t('ส่งข้อมูลไปสเปรดชีต', 'Push to Spreadsheet')}</span>
                       </button>
 
                       <button
@@ -609,7 +609,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
               <div className="p-4 macos-inset-group space-y-3">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                   <Link2 className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF]" />
-                  <span>{t('เชื่อมต่อกับ Google Sheet ที่มีอยู่แล้ว', 'Connect Existing Google Sheet')}</span>
+                  <span>{t('เชื่อมต่อกับสเปรดชีตที่มีอยู่แล้ว', 'Connect Existing Spreadsheet')}</span>
                 </div>
 
                 <form onSubmit={handleInspect} className="flex flex-col sm:flex-row gap-2">
@@ -618,8 +618,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                     value={sheetInput}
                     onChange={(e) => setSheetInput(e.target.value)}
                     placeholder={t(
-                      'วางลิงก์ Google Sheets หรือ Spreadsheet ID...',
-                      'Paste Google Sheets URL or Spreadsheet ID...'
+                      'วางลิงก์สเปรดชีต หรือ Spreadsheet ID...',
+                      'Paste Spreadsheet URL or Spreadsheet ID...'
                     )}
                     className="flex-1 min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] px-3.5 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                   />
@@ -709,8 +709,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                           />
                           <span>
                             {t(
-                              'ดึงข้อมูลจาก Google Sheets เข้าแอพ',
-                              'Pull data from Google Sheets into App'
+                              'ดึงข้อมูลจากสเปรดชีตเข้าแอพ',
+                              'Pull data from Spreadsheet into App'
                             )}
                           </span>
                         </label>
@@ -724,8 +724,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                           />
                           <span>
                             {t(
-                              'ส่งข้อมูลจากแอพไปเขียนลง Google Sheets',
-                              'Push App data to Google Sheets'
+                              'ส่งข้อมูลจากแอพไปเขียนลงสเปรดชีต',
+                              'Push App data to Spreadsheet'
                             )}
                           </span>
                         </label>
@@ -764,8 +764,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                   <PlusCircle className="w-4 h-4 text-[#34C759] dark:text-[#30D158]" />
                   <span>
                     {t(
-                      `สร้าง Google Sheet ใหม่อัตโนมัติพร้อมข้อมูล Price List (${counts.products.toLocaleString('en-US')} รายการ)`,
-                      `Create New Google Sheet with Price List (${counts.products.toLocaleString('en-US')} products)`
+                      `สร้างสเปรดชีตใหม่อัตโนมัติพร้อมข้อมูล Price List (${counts.products.toLocaleString('en-US')} รายการ)`,
+                      `Create New Spreadsheet with Price List (${counts.products.toLocaleString('en-US')} products)`
                     )}
                   </span>
                 </div>
@@ -774,7 +774,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                     type="text"
                     value={newSheetTitle}
                     onChange={(e) => setNewSheetTitle(e.target.value)}
-                    placeholder={t('ตั้งชื่อไฟล์ Google Sheet...', 'Google Sheet title...')}
+                    placeholder={t('ตั้งชื่อไฟล์สเปรดชีต...', 'Spreadsheet title...')}
                     className="flex-1 min-h-[42px] bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] rounded-[10px] px-3.5 py-2 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
                   />
                   <button
@@ -787,7 +787,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                     <span>
                       {sheetsSyncing
                         ? t('กำลังสร้าง...', 'Creating...')
-                        : t('สร้าง Google Sheet ใหม่', 'Create New Google Sheet')}
+                        : t('สร้างสเปรดชีตใหม่', 'Create New Spreadsheet')}
                     </span>
                   </button>
                 </div>
