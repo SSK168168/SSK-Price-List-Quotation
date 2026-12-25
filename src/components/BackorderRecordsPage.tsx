@@ -2,11 +2,7 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import { createPortal } from 'react-dom';
 import {
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   Edit3,
-  ExternalLink,
-  Image as ImageIcon,
   Layers,
   LayoutGrid,
   MapPin,
@@ -16,7 +12,6 @@ import {
   Trash2,
   Truck,
   X,
-  ZoomIn,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -30,10 +25,6 @@ import {
   groupBackordersByCustomer,
   type GroupedBackorderEntry,
 } from '../shared/backorderUtils';
-import {
-  getGoogleDriveViewUrl,
-  isGoogleDriveImageUrl,
-} from '../shared/imageUpload';
 import {
   isImeComposingEvent,
   isTopmostDialog,
@@ -85,11 +76,6 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [detailAnchorRecordId, setDetailAnchorRecordId] = useState<string | null>(null);
-  const [quickPreviewImage, setQuickPreviewImage] = useState<{
-    images: string[];
-    index: number;
-    label: string;
-  } | null>(null);
 
   const referenceDate = useMemo(() => new Date(), [backorders]);
   const deferredSearch = useDeferredValue(search);
@@ -146,38 +132,11 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
   const cardsScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
   const detailDialogRef = useRef<HTMLDivElement | null>(null);
-  const quickSwipeStartXRef = useRef<number | null>(null);
 
-  useBackHandler(Boolean(quickPreviewImage), () => setQuickPreviewImage(null));
-  useBackHandler(Boolean(detailGroup) && !quickPreviewImage, closeDetailModal);
+  useBackHandler(Boolean(detailGroup), closeDetailModal);
 
   useEffect(() => {
-    if (!quickPreviewImage) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setQuickPreviewImage(null);
-      } else if (e.key === 'ArrowLeft' && quickPreviewImage.images.length > 1) {
-        e.preventDefault();
-        setQuickPreviewImage((prev) =>
-          prev
-            ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length }
-            : null
-        );
-      } else if (e.key === 'ArrowRight' && quickPreviewImage.images.length > 1) {
-        e.preventDefault();
-        setQuickPreviewImage((prev) =>
-          prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null
-        );
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [quickPreviewImage]);
-
-  useEffect(() => {
-    if (!detailGroup || quickPreviewImage) return;
+    if (!detailGroup) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (detailDialogRef.current && !isTopmostDialog(detailDialogRef.current)) return;
       if (shouldHandleEscapeKey(e)) {
@@ -192,7 +151,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [detailGroup, quickPreviewImage]);
+  }, [detailGroup]);
 
   const focusRow = (index: number) => {
     const target = rowRefs.current[index];
@@ -317,63 +276,6 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
         <Layers className="w-3 h-3 shrink-0" />
         <span>{t(`รวม ${group.totalItems} รายการ · ${reasonLabel}`, `${group.totalItems} items · ${reasonLabel}`)}</span>
       </span>
-    );
-  };
-
-  const renderSingleThumbnail = (
-    group: GroupedBackorderEntry,
-    sizeClass = 'w-12 h-12'
-  ) => {
-    if (!group.primaryImage) {
-      return (
-        <div
-          className={`${sizeClass} rounded-xl border border-dashed border-[var(--macos-hairline)] bg-black/[0.02] dark:bg-white/[0.03] flex items-center justify-center text-[#AEAEB2] dark:text-[#636366] shrink-0`}
-          aria-label={t('ไม่มีรูปภาพ', 'No image')}
-        >
-          <ImageIcon className="w-4 h-4 opacity-60" />
-        </div>
-      );
-    }
-
-    const previewLabel = [
-      group.customerName,
-      group.poNumbers.length > 0 ? `PO: ${group.poNumbers.join(', ')}` : '',
-      group.closestDate ? formatBackorderDateDisplay(group.closestDate, lang) : '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
-
-    const extraCount = Math.max(0, group.allImages.length - 1);
-
-    return (
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          setQuickPreviewImage({
-            images: group.allImages,
-            index: 0,
-            label: previewLabel,
-          });
-        }}
-        aria-label={t(`ดูรูปภาพ ${group.customerName}`, `View image for ${group.customerName}`)}
-        className={`group relative ${sizeClass} rounded-xl overflow-hidden border border-[var(--macos-hairline)] bg-black/[0.04] dark:bg-white/[0.05] shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF]`}
-      >
-        <img
-          src={group.primaryImage}
-          alt={previewLabel || t('รูปภาพรายการค้างส่ง', 'Backorder image')}
-          loading="lazy"
-          className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-105"
-        />
-        {extraCount > 0 && (
-          <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-full bg-black/70 text-white text-[10px] font-bold leading-none tabular-nums shadow-sm pointer-events-none">
-            +{extraCount}
-          </span>
-        )}
-        <span className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-          <ZoomIn className="w-4 h-4 text-white drop-shadow" />
-        </span>
-      </button>
     );
   };
 
@@ -519,17 +421,16 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
             )}
           </div>
         ) : viewMode === 'table' ? (
-          /* FORMAT 1: Table View (1 entry/combined same-date or same-PO group -> 1 single image) */
+          /* FORMAT 1: Table View (clean list; images appear inside detail view) */
           <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
             {/* Desktop Table */}
             <div
               ref={tableScrollRef}
               className="hidden lg:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
             >
-              <table className="w-full min-w-[880px] text-left border-collapse text-xs">
+              <table className="w-full min-w-[820px] text-left border-collapse text-xs">
                 <thead className="macos-table-sticky-head">
                   <tr className="font-semibold text-center">
-                    <th className="p-3 text-center whitespace-nowrap w-[72px]">{t('รูปภาพ', 'Image')}</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('วันที่', 'Date')}</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('เลขที่ PO', 'PO No.')}</th>
                     <th className="p-3 text-center min-w-[160px]">{t('ชื่อลูกค้า', 'Customer')}</th>
@@ -590,11 +491,6 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                           isRowSelected ? 'macos-row-selected' : ''
                         }`}
                       >
-                        <td className="p-2.5 text-center">
-                          <div className="flex items-center justify-center">
-                            {renderSingleThumbnail(group, 'w-12 h-12')}
-                          </div>
-                        </td>
                         <td className="p-3 whitespace-nowrap space-y-1">
                           {group.dates.length <= 1 ? (
                             <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
@@ -765,7 +661,6 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                       onClick={() => openDetailModal(group)}
                       className="p-3.5 flex items-start gap-3 bg-[var(--macos-surface)] cursor-pointer hover:bg-[#F2F2F7]/75 dark:hover:bg-[#323236]/75 transition-colors"
                     >
-                      {group.primaryImage && renderSingleThumbnail(group, 'w-14 h-14 sm:w-16 sm:h-16')}
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="space-y-1 min-w-0">
@@ -865,7 +760,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
             />
           </div>
         ) : (
-          /* FORMAT 2: Store Cards View (grouped by store, each date/PO group shows 1 image) */
+          /* FORMAT 2: Store Cards View (grouped by store; images appear inside detail view) */
           <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
             <div
               ref={cardsScrollRef}
@@ -954,7 +849,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                       </div>
                     </div>
 
-                    {/* Store Grouped Entries (same date or same PO merged with 1 single image) */}
+                    {/* Store Grouped Entries (same date or same PO merged) */}
                     <div className="divide-y divide-[var(--macos-hairline-subtle)] flex-1">
                       {store.entries.map((group) => {
                         const singleRecord = group.records.length === 1 ? group.records[0] : null;
@@ -984,7 +879,6 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                               onClick={() => openDetailModal(group)}
                               className="p-3.5 flex items-start gap-3 hover:bg-[#F2F2F7]/70 dark:hover:bg-white/[0.05] bg-[var(--macos-surface)] cursor-pointer transition-colors"
                             >
-                              {group.primaryImage && renderSingleThumbnail(group, 'w-14 h-14 sm:w-16 sm:h-16')}
                               <div className="min-w-0 flex-1 space-y-1.5">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
@@ -1092,127 +986,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
         )}
       </div>
 
-      {/* Quick Lightbox Preview (from table/card thumbnail click) */}
-      {quickPreviewImage &&
-        quickPreviewImage.images[quickPreviewImage.index] &&
-        createPortal(
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('ดูรูปภาพขนาดใหญ่', 'Image Preview')}
-            onClick={() => setQuickPreviewImage(null)}
-            className="fixed inset-0 z-[80] flex flex-col items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-4xl flex items-center justify-between gap-2 pb-3 text-white"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                {quickPreviewImage.images.length > 1 && (
-                  <span className="text-sm font-semibold tabular-nums shrink-0">
-                    {quickPreviewImage.index + 1} / {quickPreviewImage.images.length}
-                  </span>
-                )}
-                <span className="text-sm font-semibold truncate">{quickPreviewImage.label}</span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {isGoogleDriveImageUrl(quickPreviewImage.images[quickPreviewImage.index]) && (
-                  <a
-                    href={getGoogleDriveViewUrl(quickPreviewImage.images[quickPreviewImage.index])}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white transition-colors"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">{t('เปิดรูปต้นฉบับ', 'Open original')}</span>
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setQuickPreviewImage(null)}
-                  aria-label={t('ปิด', 'Close')}
-                  className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-            <div
-              onClick={(e) => e.stopPropagation()}
-              onTouchStart={(e) => {
-                quickSwipeStartXRef.current = e.touches[0]?.clientX ?? null;
-              }}
-              onTouchEnd={(e) => {
-                if (quickSwipeStartXRef.current === null || quickPreviewImage.images.length <= 1) {
-                  return;
-                }
-                const endX = e.changedTouches[0]?.clientX;
-                if (typeof endX !== 'number') return;
-                const delta = endX - quickSwipeStartXRef.current;
-                quickSwipeStartXRef.current = null;
-                if (Math.abs(delta) < 40) return;
-                if (delta > 0) {
-                  setQuickPreviewImage((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          index: (prev.index - 1 + prev.images.length) % prev.images.length,
-                        }
-                      : null
-                  );
-                } else {
-                  setQuickPreviewImage((prev) =>
-                    prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null
-                  );
-                }
-              }}
-              className="relative flex items-center justify-center max-w-4xl max-h-[75dvh] sm:max-h-[80vh] w-full select-none"
-            >
-              {quickPreviewImage.images.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setQuickPreviewImage((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            index:
-                              (prev.index - 1 + prev.images.length) % prev.images.length,
-                          }
-                        : null
-                    )
-                  }
-                  aria-label={t('รูปก่อนหน้า', 'Previous image')}
-                  className="absolute left-2 z-10 w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-              )}
-              <img
-                src={quickPreviewImage.images[quickPreviewImage.index]}
-                alt={quickPreviewImage.label || t('รูปภาพรายการค้างส่ง', 'Backorder image')}
-                className="max-w-full max-h-[75dvh] sm:max-h-[80vh] rounded-xl object-contain shadow-2xl bg-black/40"
-              />
-              {quickPreviewImage.images.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setQuickPreviewImage((prev) =>
-                      prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null
-                    )
-                  }
-                  aria-label={t('รูปถัดไป', 'Next image')}
-                  className="absolute right-2 z-10 w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
-                >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              )}
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Backorder Detail & Single Image Viewer Modal */}
+      {/* Backorder Detail & Image Viewer Modal */}
       {detailGroup &&
         createPortal(
           <div
@@ -1379,8 +1153,8 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                 <BackorderImagesPanel
                   images={detailGroup.allImages}
                   readOnly={readOnly}
-                  titleTh=""
-                  titleEn=""
+                  titleTh="รูปภาพแนบ"
+                  titleEn="Attached Images"
                   hintTh=""
                   hintEn=""
                   onChange={(nextImages) =>
