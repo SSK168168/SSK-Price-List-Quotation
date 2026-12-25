@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
   Clock,
   Eye,
   FileImage,
@@ -276,6 +277,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   const [productSearchOpen, setProductSearchOpen] = useState(false);
   const [quickAddIdx, setQuickAddIdx] = useState(-1);
   const [customerHistoryModalOpen, setCustomerHistoryModalOpen] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
 
   const DEFAULT_PRESET_REMARKS = [
     'ส่งสินค้าภายใน 3 วันทำการ',
@@ -1979,44 +1981,91 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             </span>
           </button>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setA4PreviewOpen(true)}
-              className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Eye className="w-4 h-4 shrink-0" />
-              <span>{t('ดูตัวอย่าง', 'Preview')}</span>
-            </button>
+          <button
+            type="button"
+            onClick={() => setMobileActionsOpen((prev) => !prev)}
+            aria-expanded={mobileActionsOpen}
+            aria-controls="qt-mobile-actions-panel"
+            data-testid="qt-mobile-actions-toggle"
+            className={`sm:hidden w-full min-h-[38px] inline-flex items-center justify-between gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all whitespace-nowrap cursor-pointer active:scale-[0.99] ${
+              mobileActionsOpen
+                ? 'bg-[#007AFF]/[0.08] dark:bg-[#0A84FF]/[0.14] border-[#007AFF]/30 dark:border-[#0A84FF]/35 text-[#007AFF] dark:text-[#409CFF]'
+                : 'bg-[var(--macos-surface)] border-[var(--macos-hairline)] text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 opacity-75 shrink-0" aria-hidden="true">
+                <Eye className="w-3.5 h-3.5" />
+                <Printer className="w-3.5 h-3.5" />
+                <FileImage className="w-3.5 h-3.5" />
+                <Share2 className="w-3.5 h-3.5" />
+              </span>
+              <span>
+                {mobileActionsOpen
+                  ? t('ซ่อนเครื่องมือ', 'Hide actions')
+                  : t('เครื่องมือเพิ่มเติม', 'More actions')}
+              </span>
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                mobileActionsOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
 
-            <button
-              type="button"
-              onClick={handlePrintPdf}
-              className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Printer className="w-4 h-4 shrink-0" />
-              <span>{t('พิมพ์ / PDF', 'Print / PDF')}</span>
-            </button>
+          <div
+            id="qt-mobile-actions-panel"
+            className={`grid transition-[grid-template-rows,opacity,margin] duration-200 ease-out sm:block sm:opacity-100 sm:mt-0 sm:pointer-events-auto ${
+              mobileActionsOpen
+                ? 'grid-rows-[1fr] opacity-100 mt-0'
+                : 'grid-rows-[0fr] opacity-0 -mt-2 pointer-events-none sm:pointer-events-auto'
+            }`}
+          >
+            <div className="min-h-0 overflow-hidden sm:overflow-visible">
+              <div
+                className={`grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 py-0.5 sm:py-0 ${
+                  mobileActionsOpen ? 'visible' : 'invisible sm:visible'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setA4PreviewOpen(true)}
+                  className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Eye className="w-4 h-4 shrink-0" />
+                  <span>{t('ดูตัวอย่าง', 'Preview')}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={handleOpenExportModal}
-              className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <FileImage className="w-4 h-4 shrink-0" />
-              <span className="sm:hidden">{t('บันทึกรูป', 'Save Image')}</span>
-              <span className="hidden sm:inline">{t('บันทึกรูปภาพ', 'Export Image')}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handlePrintPdf}
+                  className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Printer className="w-4 h-4 shrink-0" />
+                  <span>{t('พิมพ์ / PDF', 'Print / PDF')}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => void handleShareImage()}
-              disabled={sharing}
-              className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Share2 className="w-4 h-4 shrink-0" />
-              <span>{sharing ? t('กำลังเตรียม...', 'Sharing...') : t('แชร์', 'Share')}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handleOpenExportModal}
+                  className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <FileImage className="w-4 h-4 shrink-0" />
+                  <span className="sm:hidden">{t('บันทึกรูป', 'Save Image')}</span>
+                  <span className="hidden sm:inline">{t('บันทึกรูปภาพ', 'Export Image')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleShareImage()}
+                  disabled={sharing}
+                  className="min-w-fit min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-full text-xs font-semibold bg-[var(--macos-surface)] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-[#F2F2F7] dark:hover:bg-[#323236] shadow-[0_1px_2px_rgba(0,0,0,0.04)] disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4 shrink-0" />
+                  <span>{sharing ? t('กำลังเตรียม...', 'Sharing...') : t('แชร์', 'Share')}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
