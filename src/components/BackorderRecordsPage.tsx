@@ -2,8 +2,12 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import { createPortal } from 'react-dom';
 import {
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Edit3,
+  ExternalLink,
   Image as ImageIcon,
+  Layers,
   LayoutGrid,
   MapPin,
   Plus,
@@ -12,6 +16,7 @@ import {
   Trash2,
   Truck,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -19,12 +24,16 @@ import { PaginationBar } from './PaginationBar';
 import { SwipeableRow } from './SwipeableRow';
 import { BackorderImagesPanel } from './BackorderImagesPanel';
 import {
-  flattenAndSortBackorderRows,
   formatBackorderDateDisplay,
   getDayDifferenceFromToday,
+  groupBackorderEntriesForDisplay,
   groupBackordersByCustomer,
-  type FlattenedBackorderRow,
+  type GroupedBackorderEntry,
 } from '../shared/backorderUtils';
+import {
+  getGoogleDriveViewUrl,
+  isGoogleDriveImageUrl,
+} from '../shared/imageUpload';
 import {
   isImeComposingEvent,
   isTopmostDialog,
@@ -75,12 +84,30 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const [detailRecordId, setDetailRecordId] = useState<string | null>(null);
+  const [detailAnchorRecordId, setDetailAnchorRecordId] = useState<string | null>(null);
+  const [quickPreviewImage, setQuickPreviewImage] = useState<{
+    images: string[];
+    index: number;
+    label: string;
+  } | null>(null);
 
-  const detailRecord = useMemo(
-    () => (detailRecordId ? backorders.find((b) => b.id === detailRecordId) || null : null),
-    [backorders, detailRecordId]
+  const referenceDate = useMemo(() => new Date(), [backorders]);
+  const deferredSearch = useDeferredValue(search);
+
+  const allGroupedEntries = useMemo(
+    () => groupBackorderEntriesForDisplay(backorders, referenceDate),
+    [backorders, referenceDate]
   );
+
+  const detailGroup = useMemo(() => {
+    if (!detailAnchorRecordId) return null;
+    return (
+      allGroupedEntries.find((g) =>
+        g.records.some((r) => r.id === detailAnchorRecordId)
+      ) || null
+    );
+  }, [allGroupedEntries, detailAnchorRecordId]);
+
   const lastHandledFocusNonceRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -100,17 +127,17 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
           (b.poNumber || '').trim().toLowerCase() === targetIdLower
       );
       if (matched) {
-        setDetailRecordId(matched.id);
+        setDetailAnchorRecordId(matched.id);
       }
     }
   }, [focusTarget, backorders]);
 
-  const openDetailModal = (record: BackorderRecord) => {
-    setDetailRecordId(record.id);
+  const openDetailModal = (group: GroupedBackorderEntry) => {
+    setDetailAnchorRecordId(group.primaryRecord.id);
   };
 
   const closeDetailModal = () => {
-    setDetailRecordId(null);
+    setDetailAnchorRecordId(null);
   };
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -119,11 +146,38 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
   const cardsScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
   const detailDialogRef = useRef<HTMLDivElement | null>(null);
+  const quickSwipeStartXRef = useRef<number | null>(null);
 
-  useBackHandler(Boolean(detailRecord), closeDetailModal);
+  useBackHandler(Boolean(quickPreviewImage), () => setQuickPreviewImage(null));
+  useBackHandler(Boolean(detailGroup) && !quickPreviewImage, closeDetailModal);
 
   useEffect(() => {
-    if (!detailRecord) return;
+    if (!quickPreviewImage) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setQuickPreviewImage(null);
+      } else if (e.key === 'ArrowLeft' && quickPreviewImage.images.length > 1) {
+        e.preventDefault();
+        setQuickPreviewImage((prev) =>
+          prev
+            ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length }
+            : null
+        );
+      } else if (e.key === 'ArrowRight' && quickPreviewImage.images.length > 1) {
+        e.preventDefault();
+        setQuickPreviewImage((prev) =>
+          prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [quickPreviewImage]);
+
+  useEffect(() => {
+    if (!detailGroup || quickPreviewImage) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (detailDialogRef.current && !isTopmostDialog(detailDialogRef.current)) return;
       if (shouldHandleEscapeKey(e)) {
@@ -138,7 +192,7 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [detailRecord]);
+  }, [detailGroup, quickPreviewImage]);
 
   const focusRow = (index: number) => {
     const target = rowRefs.current[index];
@@ -147,10 +201,6 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
       target.scrollIntoView({ block: 'nearest' });
     }
   };
-
-  const referenceDate = useMemo(() => new Date(), [backorders]);
-
-  const deferredSearch = useDeferredValue(search);
 
   const filteredRecords = useMemo(() => {
     const kw = deferredSearch.toLowerCase().trim();
@@ -178,41 +228,27 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
     });
   }, [backorders, deferredSearch]);
 
-  // If user searches by item code/name or date, also refine rows in table/cards so matching items shine,
-  // while keeping full store matches when store/PO matches.
-  const sortedRows = useMemo(() => {
-    const kw = deferredSearch.toLowerCase().trim();
-    const rows = flattenAndSortBackorderRows(filteredRecords, referenceDate);
-    if (!kw) return rows;
-    const itemFiltered = rows.filter((r) => {
-      const recordLevelMatch =
-        r.recordId.toLowerCase().includes(kw) ||
-        r.customerId.toLowerCase().includes(kw) ||
-        r.customerName.toLowerCase().includes(kw) ||
-        (r.customerBranch || '').toLowerCase().includes(kw) ||
-        r.customerAddress.toLowerCase().includes(kw) ||
-        r.customerShipping.toLowerCase().includes(kw) ||
-        r.poNumber.toLowerCase().includes(kw) ||
-        r.note.toLowerCase().includes(kw) ||
-        r.recordDate.toLowerCase().includes(kw);
-      if (recordLevelMatch) return true;
-      return (
-        r.item.code.toLowerCase().includes(kw) ||
-        r.item.name.toLowerCase().includes(kw) ||
-        r.date.toLowerCase().includes(kw)
-      );
-    });
-    return itemFiltered;
-  }, [filteredRecords, deferredSearch, referenceDate]);
-
-  const storeGroups = useMemo(
-    () => groupBackordersByCustomer(filteredRecords, referenceDate),
+  const groupedEntries = useMemo(
+    () => groupBackorderEntriesForDisplay(filteredRecords, referenceDate),
     [filteredRecords, referenceDate]
   );
 
+  const totalLineItems = useMemo(
+    () => groupedEntries.reduce((sum, g) => sum + g.totalItems, 0),
+    [groupedEntries]
+  );
+
+  const storeGroups = useMemo(() => {
+    const rawGroups = groupBackordersByCustomer(filteredRecords, referenceDate);
+    return rawGroups.map((group) => ({
+      ...group,
+      entries: groupBackorderEntriesForDisplay(group.records, referenceDate),
+    }));
+  }, [filteredRecords, referenceDate]);
+
   const rowPagination = useMemo(
-    () => paginateItems(sortedRows, currentPage),
-    [sortedRows, currentPage]
+    () => paginateItems(groupedEntries, currentPage),
+    [groupedEntries, currentPage]
   );
 
   const cardPagination = useMemo(
@@ -225,6 +261,20 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
     if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0;
     if (mobileTableScrollRef.current) mobileTableScrollRef.current.scrollTop = 0;
     if (cardsScrollRef.current) cardsScrollRef.current.scrollTop = 0;
+  };
+
+  const handleUpdateGroupImages = async (
+    group: GroupedBackorderEntry,
+    nextImages: string[]
+  ) => {
+    if (!onUpdateBackorderImages) return;
+    await onUpdateBackorderImages(group.primaryRecord, nextImages);
+    // Keep consolidated images on primaryRecord so merged groups never duplicate or resurrect removed images
+    for (const rec of group.records) {
+      if (rec.id !== group.primaryRecord.id && (rec.images?.length || 0) > 0) {
+        await onUpdateBackorderImages(rec, []);
+      }
+    }
   };
 
   const renderRelativeDayLabel = (dateStr: string) => {
@@ -251,6 +301,82 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
     );
   };
 
+  const renderMergedBadge = (group: GroupedBackorderEntry) => {
+    if (!group.isCombined) return null;
+    const reasonLabel =
+      group.mergedReason === 'both'
+        ? t('วัน/PO เดียวกัน', 'Same date/PO')
+        : group.mergedReason === 'po'
+          ? t('PO เดียวกัน', 'Same PO')
+          : t('วันเดียวกัน', 'Same date');
+    return (
+      <span
+        className="inline-flex items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-[#007AFF]/10 dark:bg-[#0A84FF]/18 text-[#007AFF] dark:text-[#409CFF] border border-[#007AFF]/20 dark:border-[#0A84FF]/30 whitespace-nowrap"
+        title={reasonLabel}
+      >
+        <Layers className="w-3 h-3 shrink-0" />
+        <span>{t(`รวม ${group.totalItems} รายการ · ${reasonLabel}`, `${group.totalItems} items · ${reasonLabel}`)}</span>
+      </span>
+    );
+  };
+
+  const renderSingleThumbnail = (
+    group: GroupedBackorderEntry,
+    sizeClass = 'w-12 h-12'
+  ) => {
+    if (!group.primaryImage) {
+      return (
+        <div
+          className={`${sizeClass} rounded-xl border border-dashed border-[var(--macos-hairline)] bg-black/[0.02] dark:bg-white/[0.03] flex items-center justify-center text-[#AEAEB2] dark:text-[#636366] shrink-0`}
+          aria-label={t('ไม่มีรูปภาพ', 'No image')}
+        >
+          <ImageIcon className="w-4 h-4 opacity-60" />
+        </div>
+      );
+    }
+
+    const previewLabel = [
+      group.customerName,
+      group.poNumbers.length > 0 ? `PO: ${group.poNumbers.join(', ')}` : '',
+      group.closestDate ? formatBackorderDateDisplay(group.closestDate, lang) : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    const extraCount = Math.max(0, group.allImages.length - 1);
+
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setQuickPreviewImage({
+            images: group.allImages,
+            index: 0,
+            label: previewLabel,
+          });
+        }}
+        aria-label={t(`ดูรูปภาพ ${group.customerName}`, `View image for ${group.customerName}`)}
+        className={`group relative ${sizeClass} rounded-xl overflow-hidden border border-[var(--macos-hairline)] bg-black/[0.04] dark:bg-white/[0.05] shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#007AFF]`}
+      >
+        <img
+          src={group.primaryImage}
+          alt={previewLabel || t('รูปภาพรายการค้างส่ง', 'Backorder image')}
+          loading="lazy"
+          className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-105"
+        />
+        {extraCount > 0 && (
+          <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-full bg-black/70 text-white text-[10px] font-bold leading-none tabular-nums shadow-sm pointer-events-none">
+            +{extraCount}
+          </span>
+        )}
+        <span className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+          <ZoomIn className="w-4 h-4 text-white drop-shadow" />
+        </span>
+      </button>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden">
       {/* Header & Controls */}
@@ -260,15 +386,22 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
             {t('ข้อมูลค้างส่ง', 'Saved Backorders')}
           </h2>
           <p className="text-xs sm:text-sm text-[var(--macos-text-secondary)] tabular-nums">
-            {sortedRows.length.toLocaleString('en-US')} {t('รายการสินค้า', 'items')}
+            {groupedEntries.length.toLocaleString('en-US')}{' '}
+            {t('รายการ', 'entries')}
+            {totalLineItems !== groupedEntries.length && (
+              <>
+                {' · '}
+                {totalLineItems.toLocaleString('en-US')} {t('สินค้า', 'items')}
+              </>
+            )}
             {readOnly && ` · ${t('ดูอย่างเดียว', 'View Only')}`}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
           {/* 2-Format View Switcher: Table vs Store Cards */}
           <div
-            className="inline-flex rounded-full border border-[var(--macos-hairline-subtle)] bg-black/[0.055] dark:bg-white/[0.08] backdrop-blur-xl p-[3px]"
+            className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex rounded-full border border-[var(--macos-hairline-subtle)] bg-black/[0.055] dark:bg-white/[0.08] backdrop-blur-xl p-[3px]"
             role="group"
             aria-label={t('เลือกรูปแบบการแสดงผล', 'Select display mode')}
           >
@@ -279,13 +412,13 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                 setCurrentPage(1);
               }}
               aria-pressed={viewMode === 'table'}
-              className={`min-h-[32px] inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`min-h-[34px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                 viewMode === 'table'
                   ? 'macos-nav-active'
                   : 'text-[#48484A] dark:text-[#D1D1D6] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
               }`}
             >
-              <Table2 className="w-3.5 h-3.5" />
+              <Table2 className="w-3.5 h-3.5 shrink-0" />
               <span>{t('รูปแบบตาราง', 'Table View')}</span>
             </button>
             <button
@@ -295,13 +428,13 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                 setCurrentPage(1);
               }}
               aria-pressed={viewMode === 'cards'}
-              className={`min-h-[32px] inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`min-h-[34px] sm:min-h-[32px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                 viewMode === 'cards'
                   ? 'macos-nav-active'
                   : 'text-[#48484A] dark:text-[#D1D1D6] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
               }`}
             >
-              <LayoutGrid className="w-3.5 h-3.5" />
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
               <span>{t('จัดกลุ่มตามร้านค้า', 'Store Cards')}</span>
             </button>
           </div>
@@ -361,12 +494,12 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
       {/* Content Area */}
       <div
         className={
-          sortedRows.length > 0
+          groupedEntries.length > 0
             ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
             : 'flex-1 min-h-0 overflow-y-auto scroll-touch pr-0.5 sm:pr-1 pb-4'
         }
       >
-        {sortedRows.length === 0 ? (
+        {groupedEntries.length === 0 ? (
           <div className="macos-panel py-16 text-center px-6 space-y-3">
             <Calendar className="w-10 h-10 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
             <p className="text-sm font-medium text-[var(--macos-text-secondary)]">
@@ -386,167 +519,213 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
             )}
           </div>
         ) : viewMode === 'table' ? (
-          /* FORMAT 1: Table View (sorted closest to real today on top) */
+          /* FORMAT 1: Table View (1 entry/combined same-date or same-PO group -> 1 single image) */
           <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
             {/* Desktop Table */}
             <div
               ref={tableScrollRef}
               className="hidden lg:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
             >
-              <table className="w-full min-w-[960px] text-left border-collapse text-xs">
+              <table className="w-full min-w-[880px] text-left border-collapse text-xs">
                 <thead className="macos-table-sticky-head">
                   <tr className="font-semibold text-center">
+                    <th className="p-3 text-center whitespace-nowrap w-[72px]">{t('รูปภาพ', 'Image')}</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('วันที่', 'Date')}</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('เลขที่ PO', 'PO No.')}</th>
-                    <th className="p-3 text-center whitespace-nowrap">{t('รหัสลูกค้า', 'Cust ID')}</th>
-                    <th className="p-3 text-center min-w-[160px]">{t('ชื่อลูกค้า', 'Customer Name')}</th>
-                    <th className="p-3 text-center min-w-[130px]">{t('การขนส่ง', 'Shipping')}</th>
-                    <th className="p-3 text-center min-w-[200px]">{t('สินค้า', 'Product')}</th>
-                    <th className="p-3 text-center whitespace-nowrap">{t('จำนวน', 'Qty')}</th>
+                    <th className="p-3 text-center min-w-[160px]">{t('ชื่อลูกค้า', 'Customer')}</th>
+                    <th className="p-3 text-center min-w-[120px]">{t('การขนส่ง', 'Shipping')}</th>
+                    <th className="p-3 text-center min-w-[260px]">{t('รายการสินค้า', 'Products')}</th>
                     <th className="p-3 text-center whitespace-nowrap">{t('ยอดสุทธิ', 'Amount')}</th>
-                    <th className="p-3 text-center min-w-[120px]">{t('หมายเหตุ', 'Note')}</th>
+                    <th className="p-3 text-center min-w-[110px]">{t('หมายเหตุ', 'Note')}</th>
                     {!readOnly && (
                       <th className="p-3 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                     )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
-                  {rowPagination.pageItems.map((row: FlattenedBackorderRow, rowIdx) => {
-                    const imgCount = row.record.images?.length || 0;
-                    const isRowSelected = detailRecord?.id === row.record.id;
+                  {rowPagination.pageItems.map((group: GroupedBackorderEntry, rowIdx) => {
+                    const isRowSelected = detailGroup?.groupKey === group.groupKey;
+                    const singleRecord = group.records.length === 1 ? group.records[0] : null;
                     return (
-                    <tr
-                      key={row.rowKey}
-                      ref={(el) => {
-                        rowRefs.current[rowIdx] = el;
-                      }}
-                      tabIndex={0}
-                      aria-selected={isRowSelected}
-                      data-selected={isRowSelected ? 'true' : 'false'}
-                      onKeyDown={(e) => {
-                        if (isImeComposingEvent(e)) return;
-                        if (e.target !== e.currentTarget) return;
-                        if (e.key === 'ArrowDown') {
-                          e.preventDefault();
-                          if (rowIdx < rowPagination.pageItems.length - 1) focusRow(rowIdx + 1);
-                        } else if (e.key === 'ArrowUp') {
-                          e.preventDefault();
-                          if (rowIdx === 0) searchInputRef.current?.focus();
-                          else focusRow(rowIdx - 1);
-                        } else if (e.key === 'ArrowLeft') {
-                          if (rowPagination.safePage > 1) {
+                      <tr
+                        key={group.groupKey}
+                        ref={(el) => {
+                          rowRefs.current[rowIdx] = el;
+                        }}
+                        tabIndex={0}
+                        aria-selected={isRowSelected}
+                        data-selected={isRowSelected ? 'true' : 'false'}
+                        onKeyDown={(e) => {
+                          if (isImeComposingEvent(e)) return;
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === 'ArrowDown') {
                             e.preventDefault();
-                            handlePageChange(rowPagination.safePage - 1);
-                            requestAnimationFrame(() => focusRow(0));
-                          }
-                        } else if (e.key === 'ArrowRight') {
-                          if (rowPagination.safePage < rowPagination.totalPages) {
+                            if (rowIdx < rowPagination.pageItems.length - 1) focusRow(rowIdx + 1);
+                          } else if (e.key === 'ArrowUp') {
                             e.preventDefault();
-                            handlePageChange(rowPagination.safePage + 1);
-                            requestAnimationFrame(() => focusRow(0));
+                            if (rowIdx === 0) searchInputRef.current?.focus();
+                            else focusRow(rowIdx - 1);
+                          } else if (e.key === 'ArrowLeft') {
+                            if (rowPagination.safePage > 1) {
+                              e.preventDefault();
+                              handlePageChange(rowPagination.safePage - 1);
+                              requestAnimationFrame(() => focusRow(0));
+                            }
+                          } else if (e.key === 'ArrowRight') {
+                            if (rowPagination.safePage < rowPagination.totalPages) {
+                              e.preventDefault();
+                              handlePageChange(rowPagination.safePage + 1);
+                              requestAnimationFrame(() => focusRow(0));
+                            }
+                          } else if (e.key === 'Enter') {
+                            e.preventDefault();
+                            openDetailModal(group);
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            searchInputRef.current?.focus();
                           }
-                        } else if (e.key === 'Enter') {
-                          e.preventDefault();
-                          openDetailModal(row.record);
-                        } else if (e.key === 'Escape') {
-                          e.preventDefault();
-                          searchInputRef.current?.focus();
-                        }
-                      }}
-                      onClick={() => openDetailModal(row.record)}
-                      className={`hover:bg-black/[0.025] dark:hover:bg-white/[0.06] align-top cursor-pointer transition-colors focus:outline-none focus-visible:bg-[var(--macos-row-selected-bg)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--macos-accent)] ${
-                        isRowSelected ? 'macos-row-selected' : ''
-                      }`}
-                    >
-                      <td className="p-3 whitespace-nowrap space-y-1">
-                        <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
-                          {formatBackorderDateDisplay(row.date, lang)}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {renderRelativeDayLabel(row.date)}
-                          {imgCount > 0 && (
-                            <span
-                              className="inline-flex items-center gap-0.5 text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-[#F2F2F7] dark:bg-[#323236] text-[#007AFF] dark:text-[#409CFF] border border-[var(--macos-hairline)]"
-                              title={t(`มีรูปภาพ ${imgCount} รูป`, `${imgCount} image(s)`)}
-                            >
-                              <ImageIcon className="w-3 h-3" />
-                              {imgCount}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="p-3 font-mono-nums font-semibold text-[#007AFF] dark:text-[#0A84FF] whitespace-nowrap">
-                        {row.poNumber || '-'}
-                      </td>
-                      <td className="p-3 font-mono-nums text-[#1D1D1F]/85 dark:text-[#D1D1D6] whitespace-nowrap">
-                        {row.customerId || '-'}
-                      </td>
-                      <td className="p-3">
-                        <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                          {row.customerName}
-                        </div>
-                        {row.customerBranch && (
-                          <div className="text-[11px] font-medium text-[#007AFF] dark:text-[#0A84FF] mt-0.5">
-                            {t('สาขา:', 'Branch:')} {row.customerBranch}
-                          </div>
-                        )}
-                        {row.customerAddress && (
-                          <div className="text-[11px] text-[var(--macos-text-secondary)] line-clamp-2 mt-0.5">
-                            {row.customerAddress}
-                          </div>
-                        )}
-                      </td>
-                      <td className="p-3 text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
-                        {row.customerShipping || '-'}
-                      </td>
-                      <td className="p-3">
-                        <div className="font-mono-nums text-[11px] font-bold text-[#007AFF] dark:text-[#0A84FF]">
-                          {row.item.code}
-                        </div>
-                        <div className="font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
-                          {row.item.name}
-                        </div>
-                      </td>
-                      <td className="p-3 text-center whitespace-nowrap tabular-nums font-semibold">
-                        {row.item.qty} {row.item.unit}
-                      </td>
-                      <td className="p-3 text-right whitespace-nowrap tabular-nums font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                        {formatPrice(row.lineNet)} ฿
-                      </td>
-                      <td className="p-3 text-[var(--macos-text-secondary)] break-words">
-                        {row.note || row.item.note || '-'}
-                      </td>
-                      {!readOnly && (
-                        <td className="p-3 whitespace-nowrap text-center">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onEditBackorder(row.record);
-                              }}
-                              aria-label={t(`แก้ไข ${row.customerName}`, `Edit ${row.customerName}`)}
-                              title={t('แก้ไขรายการ', 'Edit')}
-                              className="p-1.5 rounded-full text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#007AFF]/10 dark:hover:bg-[#0A84FF]/18 transition-colors"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDeleteBackorder(row.record);
-                              }}
-                              aria-label={t(`ลบ ${row.customerName}`, `Delete ${row.customerName}`)}
-                              title={t('ลบรายการ', 'Delete')}
-                              className="p-1.5 rounded-full text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.10] dark:hover:bg-[#FF453A]/20 transition-colors"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                        }}
+                        onClick={() => openDetailModal(group)}
+                        className={`hover:bg-black/[0.025] dark:hover:bg-white/[0.06] align-top cursor-pointer transition-colors focus:outline-none focus-visible:bg-[var(--macos-row-selected-bg)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--macos-accent)] ${
+                          isRowSelected ? 'macos-row-selected' : ''
+                        }`}
+                      >
+                        <td className="p-2.5 text-center">
+                          <div className="flex items-center justify-center">
+                            {renderSingleThumbnail(group, 'w-12 h-12')}
                           </div>
                         </td>
-                      )}
-                    </tr>
+                        <td className="p-3 whitespace-nowrap space-y-1">
+                          {group.dates.length <= 1 ? (
+                            <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
+                              {formatBackorderDateDisplay(group.closestDate, lang)}
+                            </div>
+                          ) : (
+                            <div className="space-y-0.5">
+                              {group.dates.map((d) => (
+                                <div
+                                  key={d}
+                                  className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums"
+                                >
+                                  {formatBackorderDateDisplay(d, lang)}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <div>{renderRelativeDayLabel(group.closestDate)}</div>
+                        </td>
+                        <td className="p-3 font-mono-nums font-semibold text-[#007AFF] dark:text-[#0A84FF] whitespace-nowrap">
+                          {group.poNumbers.length === 0 ? (
+                            '-'
+                          ) : (
+                            <div className="space-y-0.5">
+                              {group.poNumbers.map((po) => (
+                                <div key={po}>{po}</div>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td className="p-3">
+                          <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                            {group.customerId && (
+                              <span className="font-mono-nums text-[11px] font-bold text-[#007AFF] dark:text-[#0A84FF] mr-1.5">
+                                [{group.customerId}]
+                              </span>
+                            )}
+                            {group.customerName}
+                          </div>
+                          {group.customerBranch && (
+                            <div className="text-[11px] font-medium text-[#007AFF] dark:text-[#0A84FF] mt-0.5">
+                              {t('สาขา:', 'Branch:')} {group.customerBranch}
+                            </div>
+                          )}
+                          {group.customerAddress && (
+                            <div className="text-[11px] text-[var(--macos-text-secondary)] line-clamp-2 mt-0.5">
+                              {group.customerAddress}
+                            </div>
+                          )}
+                        </td>
+                        <td className="p-3 text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
+                          {group.customerShipping || '-'}
+                        </td>
+                        <td className="p-3 space-y-1.5">
+                          {renderMergedBadge(group)}
+                          <div className="divide-y divide-[var(--macos-hairline-subtle)]">
+                            {group.rows.map((r, i) => (
+                              <div
+                                key={r.rowKey}
+                                className={`flex items-baseline justify-between gap-2 ${
+                                  i > 0 ? 'pt-1 mt-1' : ''
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-bold tabular-nums text-[var(--macos-text-secondary)] mr-1.5">
+                                    {i + 1}.
+                                  </span>
+                                  <span className="font-mono-nums text-[11px] font-bold text-[#007AFF] dark:text-[#0A84FF] mr-1.5">
+                                    {r.item.code}
+                                  </span>
+                                  <span className="font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
+                                    {r.item.name}
+                                  </span>
+                                </div>
+                                <span className="shrink-0 tabular-nums font-semibold text-[#1D1D1F]/85 dark:text-[#D1D1D6] whitespace-nowrap">
+                                  {r.item.qty} {r.item.unit}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="p-3 text-right whitespace-nowrap tabular-nums font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                          {formatPrice(group.totalAmount)} ฿
+                        </td>
+                        <td className="p-3 text-[var(--macos-text-secondary)] break-words">
+                          {group.notes.length > 0 ? group.notes.join(' · ') : '-'}
+                        </td>
+                        {!readOnly && (
+                          <td className="p-3 whitespace-nowrap text-center">
+                            {singleRecord ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onEditBackorder(singleRecord);
+                                  }}
+                                  aria-label={t(`แก้ไข ${group.customerName}`, `Edit ${group.customerName}`)}
+                                  title={t('แก้ไขรายการ', 'Edit')}
+                                  className="p-1.5 rounded-full text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#007AFF]/10 dark:hover:bg-[#0A84FF]/18 transition-colors cursor-pointer"
+                                >
+                                  <Edit3 className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDeleteBackorder(singleRecord);
+                                  }}
+                                  aria-label={t(`ลบ ${group.customerName}`, `Delete ${group.customerName}`)}
+                                  title={t('ลบรายการ', 'Delete')}
+                                  className="p-1.5 rounded-full text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/[0.10] dark:hover:bg-[#FF453A]/20 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openDetailModal(group);
+                                }}
+                                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#F2F2F7] dark:bg-[#323236] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-[#007AFF] dark:text-[#409CFF] border border-[var(--macos-hairline)] transition-colors cursor-pointer"
+                              >
+                                {t(`ดู ${group.records.length} บิล`, `${group.records.length} bills`)}
+                              </button>
+                            )}
+                          </td>
+                        )}
+                      </tr>
                     );
                   })}
                 </tbody>
@@ -558,81 +737,122 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
               ref={mobileTableScrollRef}
               className="lg:hidden flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]"
             >
-              {rowPagination.pageItems.map((row) => (
-                <SwipeableRow
-                  key={row.rowKey}
-                  actions={
-                    readOnly
-                      ? []
-                      : [
-                          {
-                            label: t('แก้ไข', 'Edit'),
-                            icon: <Edit3 className="w-4 h-4" />,
-                            tone: 'primary',
-                            onClick: () => onEditBackorder(row.record),
-                          },
-                          {
-                            label: t('ลบ', 'Delete'),
-                            icon: <Trash2 className="w-4 h-4" />,
-                            tone: 'danger',
-                            onClick: () => onDeleteBackorder(row.record),
-                          },
-                        ]
-                  }
-                >
-                  <div
-                    onClick={() => openDetailModal(row.record)}
-                    className="p-3.5 space-y-2 bg-[var(--macos-surface)] cursor-pointer hover:bg-[#F2F2F7]/75 dark:hover:bg-[#323236]/75 transition-colors"
+              {rowPagination.pageItems.map((group) => {
+                const singleRecord = group.records.length === 1 ? group.records[0] : null;
+                return (
+                  <SwipeableRow
+                    key={group.groupKey}
+                    actions={
+                      readOnly || !singleRecord
+                        ? []
+                        : [
+                            {
+                              label: t('แก้ไข', 'Edit'),
+                              icon: <Edit3 className="w-4 h-4" />,
+                              tone: 'primary',
+                              onClick: () => onEditBackorder(singleRecord),
+                            },
+                            {
+                              label: t('ลบ', 'Delete'),
+                              icon: <Trash2 className="w-4 h-4" />,
+                              tone: 'danger',
+                              onClick: () => onDeleteBackorder(singleRecord),
+                            },
+                          ]
+                    }
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
-                            {formatBackorderDateDisplay(row.date, lang)}
-                          </span>
-                          {renderRelativeDayLabel(row.date)}
-                          {(row.record.images?.length || 0) > 0 && (
-                            <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-[#F2F2F7] dark:bg-[#323236] text-[#007AFF] dark:text-[#409CFF] border border-[var(--macos-hairline)]">
-                              <ImageIcon className="w-3 h-3" />
-                              {row.record.images?.length}
-                            </span>
-                          )}
+                    <div
+                      onClick={() => openDetailModal(group)}
+                      className="p-3.5 flex items-start gap-3 bg-[var(--macos-surface)] cursor-pointer hover:bg-[#F2F2F7]/75 dark:hover:bg-[#323236]/75 transition-colors"
+                    >
+                      {group.primaryImage && renderSingleThumbnail(group, 'w-14 h-14 sm:w-16 sm:h-16')}
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
+                                {group.dates.length <= 1
+                                  ? formatBackorderDateDisplay(group.closestDate, lang)
+                                  : group.dates.map((d) => formatBackorderDateDisplay(d, lang)).join(', ')}
+                              </span>
+                              {renderRelativeDayLabel(group.closestDate)}
+                            </div>
+                            <div className="text-sm font-bold text-[#1D1D1F] dark:text-[#F5F5F7] leading-snug break-words">
+                              {group.customerId ? `[${group.customerId}] ` : ''}
+                              {group.customerName}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                            <div className="text-sm font-bold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
+                              {formatPrice(group.totalAmount)} ฿
+                            </div>
+                            {group.poNumbers.length > 0 && (
+                              <div className="text-[11px] font-mono-nums text-[var(--macos-text-secondary)] max-w-[125px] sm:max-w-[200px] truncate">
+                                PO: {group.poNumbers.join(', ')}
+                              </div>
+                            )}
+                            {!readOnly && singleRecord && (
+                              <div className="hidden sm:flex items-center gap-1 pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onEditBackorder(singleRecord);
+                                  }}
+                                  aria-label={t('แก้ไขรายการ', 'Edit backorder')}
+                                  className="p-1.5 rounded-full text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#007AFF]/10 dark:hover:bg-[#0A84FF]/18 transition-colors cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDeleteBackorder(singleRecord);
+                                  }}
+                                  aria-label={t('ลบรายการ', 'Delete backorder')}
+                                  className="p-1.5 rounded-full text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/10 dark:hover:bg-[#FF453A]/18 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-sm font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                          {row.customerId ? `[${row.customerId}] ` : ''}
-                          {row.customerName}
+
+                        {renderMergedBadge(group)}
+
+                        <div className="space-y-1 text-xs text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
+                          {group.rows.map((r, i) => (
+                            <div key={r.rowKey} className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 break-words leading-snug">
+                                <span className="font-bold tabular-nums text-[var(--macos-text-secondary)] mr-1">
+                                  {i + 1}.
+                                </span>
+                                <span className="font-mono-nums font-semibold text-[#007AFF] dark:text-[#0A84FF] mr-1">
+                                  {r.item.code}
+                                </span>
+                                <span className="font-medium">{r.item.name}</span>
+                              </div>
+                              <span className="shrink-0 font-bold tabular-nums whitespace-nowrap">
+                                {r.item.qty} {r.item.unit}
+                              </span>
+                            </div>
+                          ))}
                         </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="text-sm font-bold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-                          {formatPrice(row.lineNet)} ฿
-                        </div>
-                        {row.poNumber && (
-                          <div className="text-[11px] font-mono-nums text-[var(--macos-text-secondary)]">
-                            PO: {row.poNumber}
+
+                        {(group.customerShipping || group.notes.length > 0) && (
+                          <div className="pt-0.5 text-[11px] text-[var(--macos-text-secondary)] truncate">
+                            {group.customerShipping ? `${t('ขนส่ง:', 'Ship:')} ${group.customerShipping}` : ''}
+                            {group.customerShipping && group.notes.length > 0 ? ' · ' : ''}
+                            {group.notes.length > 0 ? `${t('หมายเหตุ:', 'Note:')} ${group.notes.join(' · ')}` : ''}
                           </div>
                         )}
                       </div>
                     </div>
-                    <div className="text-xs text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
-                      <span className="font-mono-nums font-semibold text-[#007AFF] dark:text-[#0A84FF] mr-1.5">
-                        {row.item.code}
-                      </span>
-                      <span className="font-medium">{row.item.name}</span> ·{' '}
-                      <span className="font-bold tabular-nums">
-                        {row.item.qty} {row.item.unit}
-                      </span>
-                    </div>
-                    {(row.customerShipping || row.note) && (
-                      <div className="pt-0.5 text-[11px] text-[var(--macos-text-secondary)] truncate">
-                        {row.customerShipping ? `${t('ขนส่ง:', 'Ship:')} ${row.customerShipping}` : ''}
-                        {row.customerShipping && row.note ? ' · ' : ''}
-                        {row.note ? `${t('หมายเหตุ:', 'Note:')} ${row.note}` : ''}
-                      </div>
-                    )}
-                  </div>
-                </SwipeableRow>
-              ))}
+                  </SwipeableRow>
+                );
+              })}
             </div>
 
             <PaginationBar
@@ -645,203 +865,217 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
             />
           </div>
         ) : (
-          /* FORMAT 2: Store Cards View (grouped by store, sorted closest to today) */
+          /* FORMAT 2: Store Cards View (grouped by store, each date/PO group shows 1 image) */
           <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
             <div
               ref={cardsScrollRef}
               className="flex-1 min-h-0 overflow-y-auto scroll-touch p-3 sm:p-4 bg-[#F5F5F7]/45 dark:bg-[#161618]/35"
             >
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                {cardPagination.pageItems.map((group) => (
-              <div
-                key={group.storeKey}
-                className="macos-panel overflow-hidden flex flex-col"
-              >
-                {/* Store Card Header (Only the 4 customer fields + date/total + quick add) */}
-                <div className="p-4 border-b border-[var(--macos-hairline)] bg-[#F2F2F7]/75 dark:bg-[#1E1E22]/75 space-y-2.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {group.customerId && (
-                          <span className="text-xs font-mono-nums font-bold px-2.5 py-0.5 rounded-full bg-[#007AFF] dark:bg-[#0A84FF] text-white">
-                            {group.customerId}
-                          </span>
-                        )}
-                        <h3 className="text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
-                          {group.customerName}
-                        </h3>
-                      </div>
-                      {group.customerBranch && (
-                        <div className="mt-1 text-xs font-medium text-[#007AFF] dark:text-[#0A84FF]">
-                          {t('สาขา:', 'Branch:')} {group.customerBranch}
-                        </div>
-                      )}
-                      {group.customerAddress && (
-                        <div className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--macos-text-secondary)]">
-                          <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--macos-text-secondary)]" />
-                          <span>{group.customerAddress}</span>
-                        </div>
-                      )}
-                      {group.customerShipping && (
-                        <div className="mt-1 flex items-center gap-1.5 text-xs text-[var(--macos-text-secondary)]">
-                          <Truck className="w-3.5 h-3.5 shrink-0 text-[var(--macos-text-secondary)]" />
-                          <span>
-                            {t('การขนส่ง:', 'Shipping:')}{' '}
-                            <strong className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                              {group.customerShipping}
-                            </strong>
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="text-right shrink-0 space-y-1">
-                      <div>{renderRelativeDayLabel(group.closestDate)}</div>
-                      <div className="text-sm font-bold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-                        {formatPrice(group.totalAmount)} ฿
-                      </div>
-                      <div className="text-[11px] text-[var(--macos-text-secondary)] tabular-nums">
-                        {group.totalItems} {t('รายการ', 'items')}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <span className="text-[11px] text-[var(--macos-text-secondary)]">
-                      {t('ใกล้วันจริงที่สุด:', 'Closest date:')}{' '}
-                      <strong className="text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
-                        {formatBackorderDateDisplay(group.closestDate, lang)}
-                      </strong>
-                    </span>
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onStartBackorderForCustomer({
-                            customerId: group.customerId,
-                            customerName: group.customerName,
-                            customerBranch: group.customerBranch,
-                            customerAddress: group.customerAddress,
-                            customerShipping: group.customerShipping,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] transition-colors cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>{t('เพิ่มรายการร้านนี้', 'Add Item for Store')}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Store Items List (Sorted closest to today at top, supports multiple dates) */}
-                <div className="divide-y divide-[var(--macos-hairline-subtle)] flex-1">
-                  {group.rows.map((row) => (
-                    <SwipeableRow
-                      key={row.rowKey}
-                      actions={
-                        readOnly
-                          ? []
-                          : [
-                              {
-                                label: t('แก้ไข', 'Edit'),
-                                icon: <Edit3 className="w-4 h-4" />,
-                                tone: 'primary',
-                                onClick: () => onEditBackorder(row.record),
-                              },
-                              {
-                                label: t('ลบ', 'Delete'),
-                                icon: <Trash2 className="w-4 h-4" />,
-                                tone: 'danger',
-                                onClick: () => onDeleteBackorder(row.record),
-                              },
-                            ]
-                      }
-                    >
-                      <div
-                        onClick={() => openDetailModal(row.record)}
-                        className="p-3.5 flex items-start justify-between gap-3 hover:bg-[#F2F2F7]/70 dark:hover:bg-white/[0.05] bg-[var(--macos-surface)] cursor-pointer transition-colors"
-                      >
-                        <div className="min-w-0 flex-1 space-y-1">
+                {cardPagination.pageItems.map((store) => (
+                  <div
+                    key={store.storeKey}
+                    className="macos-panel overflow-hidden flex flex-col"
+                  >
+                    {/* Store Card Header */}
+                    <div className="p-4 border-b border-[var(--macos-hairline)] bg-[#F2F2F7]/75 dark:bg-[#1E1E22]/75 space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
-                              {formatBackorderDateDisplay(row.date, lang)}
-                            </span>
-                            {renderRelativeDayLabel(row.date)}
-                            {(row.record.images?.length || 0) > 0 && (
-                              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#F2F2F7] dark:bg-[#323236] text-[#007AFF] dark:text-[#409CFF] border border-[var(--macos-hairline)] tabular-nums">
-                                <ImageIcon className="w-3 h-3" />
-                                {row.record.images?.length}
+                            {store.customerId && (
+                              <span className="text-xs font-mono-nums font-bold px-2.5 py-0.5 rounded-full bg-[#007AFF] dark:bg-[#0A84FF] text-white">
+                                {store.customerId}
                               </span>
                             )}
-                            {row.poNumber && (
-                              <span className="text-[11px] font-mono-nums font-semibold px-2 py-0.5 rounded-full bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F]/85 dark:text-[#D1D1D6] border border-[var(--macos-hairline)]">
-                                PO: {row.poNumber}
-                              </span>
-                            )}
+                            <h3 className="text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+                              {store.customerName}
+                            </h3>
                           </div>
-                          <div className="text-xs text-[#1D1D1F] dark:text-[#F5F5F7]">
-                            <span className="font-mono-nums font-bold text-[#007AFF] dark:text-[#0A84FF] mr-1.5">
-                              {row.item.code}
-                            </span>
-                            <span className="font-medium">{row.item.name}</span>
-                          </div>
-                          <div className="text-[11px] text-[var(--macos-text-secondary)] flex flex-wrap gap-x-3 gap-y-0.5">
-                            <span className="tabular-nums font-semibold text-[#1D1D1F]/85 dark:text-[#D1D1D6]">
-                              {row.item.qty} {row.item.unit}
-                            </span>
-                            {row.customerShipping && (
+                          {store.customerBranch && (
+                            <div className="mt-1 text-xs font-medium text-[#007AFF] dark:text-[#0A84FF]">
+                              {t('สาขา:', 'Branch:')} {store.customerBranch}
+                            </div>
+                          )}
+                          {store.customerAddress && (
+                            <div className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--macos-text-secondary)]">
+                              <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--macos-text-secondary)]" />
+                              <span>{store.customerAddress}</span>
+                            </div>
+                          )}
+                          {store.customerShipping && (
+                            <div className="mt-1 flex items-center gap-1.5 text-xs text-[var(--macos-text-secondary)]">
+                              <Truck className="w-3.5 h-3.5 shrink-0 text-[var(--macos-text-secondary)]" />
                               <span>
-                                {t('ขนส่ง:', 'Ship:')} {row.customerShipping}
+                                {t('การขนส่ง:', 'Shipping:')}{' '}
+                                <strong className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                                  {store.customerShipping}
+                                </strong>
                               </span>
-                            )}
-                            {(row.note || (row.item.note && row.item.note !== '-')) && (
-                              <span>
-                                {t('หมายเหตุ:', 'Note:')} {row.note || row.item.note}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="shrink-0 flex flex-col items-end gap-1.5">
-                          <div className="text-xs font-bold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7]">
-                            {formatPrice(row.lineNet)} ฿
-                          </div>
-                          {!readOnly && (
-                            <div className="hidden lg:flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onEditBackorder(row.record);
-                                }}
-                                aria-label={t('แก้ไขรายการ', 'Edit backorder')}
-                                title={t('แก้ไขรายการ', 'Edit')}
-                                className="p-1.5 rounded-full text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#007AFF]/10 dark:hover:bg-[#0A84FF]/18 transition-colors cursor-pointer"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onDeleteBackorder(row.record);
-                                }}
-                                aria-label={t('ลบรายการ', 'Delete backorder')}
-                                title={t('ลบรายการ', 'Delete')}
-                                className="p-1.5 rounded-full text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/10 dark:hover:bg-[#FF453A]/18 transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
                             </div>
                           )}
                         </div>
+
+                        <div className="text-right shrink-0 space-y-1">
+                          <div>{renderRelativeDayLabel(store.closestDate)}</div>
+                          <div className="text-sm font-bold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
+                            {formatPrice(store.totalAmount)} ฿
+                          </div>
+                          <div className="text-[11px] text-[var(--macos-text-secondary)] tabular-nums">
+                            {store.entries.length} {t('กลุ่ม', 'groups')} · {store.totalItems} {t('สินค้า', 'items')}
+                          </div>
+                        </div>
                       </div>
-                    </SwipeableRow>
-                  ))}
-                </div>
-              </div>
-            ))}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-[var(--macos-text-secondary)]">
+                          {t('ใกล้วันจริงที่สุด:', 'Closest date:')}{' '}
+                          <strong className="text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
+                            {formatBackorderDateDisplay(store.closestDate, lang)}
+                          </strong>
+                        </span>
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onStartBackorderForCustomer({
+                                customerId: store.customerId,
+                                customerName: store.customerName,
+                                customerBranch: store.customerBranch,
+                                customerAddress: store.customerAddress,
+                                customerShipping: store.customerShipping,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-[#007AFF] hover:bg-[#0077ED] dark:bg-[#0A84FF] dark:hover:bg-[#409CFF] text-white shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28)] transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>{t('เพิ่มรายการร้านนี้', 'Add Item for Store')}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Store Grouped Entries (same date or same PO merged with 1 single image) */}
+                    <div className="divide-y divide-[var(--macos-hairline-subtle)] flex-1">
+                      {store.entries.map((group) => {
+                        const singleRecord = group.records.length === 1 ? group.records[0] : null;
+                        return (
+                          <SwipeableRow
+                            key={group.groupKey}
+                            actions={
+                              readOnly || !singleRecord
+                                ? []
+                                : [
+                                    {
+                                      label: t('แก้ไข', 'Edit'),
+                                      icon: <Edit3 className="w-4 h-4" />,
+                                      tone: 'primary',
+                                      onClick: () => onEditBackorder(singleRecord),
+                                    },
+                                    {
+                                      label: t('ลบ', 'Delete'),
+                                      icon: <Trash2 className="w-4 h-4" />,
+                                      tone: 'danger',
+                                      onClick: () => onDeleteBackorder(singleRecord),
+                                    },
+                                  ]
+                            }
+                          >
+                            <div
+                              onClick={() => openDetailModal(group)}
+                              className="p-3.5 flex items-start gap-3 hover:bg-[#F2F2F7]/70 dark:hover:bg-white/[0.05] bg-[var(--macos-surface)] cursor-pointer transition-colors"
+                            >
+                              {group.primaryImage && renderSingleThumbnail(group, 'w-14 h-14 sm:w-16 sm:h-16')}
+                              <div className="min-w-0 flex-1 space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
+                                    {group.dates.length <= 1
+                                      ? formatBackorderDateDisplay(group.closestDate, lang)
+                                      : group.dates.map((d) => formatBackorderDateDisplay(d, lang)).join(', ')}
+                                  </span>
+                                  {renderRelativeDayLabel(group.closestDate)}
+                                  {group.poNumbers.length > 0 && (
+                                    <span className="text-[11px] font-mono-nums font-semibold px-2 py-0.5 rounded-full bg-[#F2F2F7] dark:bg-[#323236] text-[#1D1D1F]/85 dark:text-[#D1D1D6] border border-[var(--macos-hairline)]">
+                                      PO: {group.poNumbers.join(', ')}
+                                    </span>
+                                  )}
+                                  {renderMergedBadge(group)}
+                                </div>
+
+                                <div className="space-y-1">
+                                  {group.rows.map((r, i) => (
+                                    <div key={r.rowKey} className="text-xs text-[#1D1D1F] dark:text-[#F5F5F7] flex items-start justify-between gap-2">
+                                      <div className="min-w-0 break-words leading-snug">
+                                        <span className="font-bold tabular-nums text-[var(--macos-text-secondary)] mr-1.5">
+                                          {i + 1}.
+                                        </span>
+                                        <span className="font-mono-nums font-bold text-[#007AFF] dark:text-[#0A84FF] mr-1.5">
+                                          {r.item.code}
+                                        </span>
+                                        <span className="font-medium">{r.item.name}</span>
+                                      </div>
+                                      <span className="shrink-0 tabular-nums font-semibold text-[#1D1D1F]/85 dark:text-[#D1D1D6] whitespace-nowrap">
+                                        {r.item.qty} {r.item.unit}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+
+                                {(group.customerShipping || group.notes.length > 0) && (
+                                  <div className="text-[11px] text-[var(--macos-text-secondary)] flex flex-wrap gap-x-3 gap-y-0.5">
+                                    {group.customerShipping && (
+                                      <span>
+                                        {t('ขนส่ง:', 'Ship:')} {group.customerShipping}
+                                      </span>
+                                    )}
+                                    {group.notes.length > 0 && (
+                                      <span>
+                                        {t('หมายเหตุ:', 'Note:')} {group.notes.join(' · ')}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="shrink-0 flex flex-col items-end gap-1.5">
+                                <div className="text-xs font-bold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7]">
+                                  {formatPrice(group.totalAmount)} ฿
+                                </div>
+                                {!readOnly && singleRecord && (
+                                  <div className="hidden sm:flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onEditBackorder(singleRecord);
+                                      }}
+                                      aria-label={t('แก้ไขรายการ', 'Edit backorder')}
+                                      title={t('แก้ไขรายการ', 'Edit')}
+                                      className="p-1.5 rounded-full text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#007AFF]/10 dark:hover:bg-[#0A84FF]/18 transition-colors cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onDeleteBackorder(singleRecord);
+                                      }}
+                                      aria-label={t('ลบรายการ', 'Delete backorder')}
+                                      title={t('ลบรายการ', 'Delete')}
+                                      className="p-1.5 rounded-full text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/10 dark:hover:bg-[#FF453A]/18 transition-colors cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </SwipeableRow>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -858,8 +1092,128 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
         )}
       </div>
 
-      {/* Backorder Detail & Image Viewer Modal */}
-      {detailRecord &&
+      {/* Quick Lightbox Preview (from table/card thumbnail click) */}
+      {quickPreviewImage &&
+        quickPreviewImage.images[quickPreviewImage.index] &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('ดูรูปภาพขนาดใหญ่', 'Image Preview')}
+            onClick={() => setQuickPreviewImage(null)}
+            className="fixed inset-0 z-[80] flex flex-col items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-4xl flex items-center justify-between gap-2 pb-3 text-white"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {quickPreviewImage.images.length > 1 && (
+                  <span className="text-sm font-semibold tabular-nums shrink-0">
+                    {quickPreviewImage.index + 1} / {quickPreviewImage.images.length}
+                  </span>
+                )}
+                <span className="text-sm font-semibold truncate">{quickPreviewImage.label}</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {isGoogleDriveImageUrl(quickPreviewImage.images[quickPreviewImage.index]) && (
+                  <a
+                    href={getGoogleDriveViewUrl(quickPreviewImage.images[quickPreviewImage.index])}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{t('เปิดรูปต้นฉบับ', 'Open original')}</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setQuickPreviewImage(null)}
+                  aria-label={t('ปิด', 'Close')}
+                  className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              onTouchStart={(e) => {
+                quickSwipeStartXRef.current = e.touches[0]?.clientX ?? null;
+              }}
+              onTouchEnd={(e) => {
+                if (quickSwipeStartXRef.current === null || quickPreviewImage.images.length <= 1) {
+                  return;
+                }
+                const endX = e.changedTouches[0]?.clientX;
+                if (typeof endX !== 'number') return;
+                const delta = endX - quickSwipeStartXRef.current;
+                quickSwipeStartXRef.current = null;
+                if (Math.abs(delta) < 40) return;
+                if (delta > 0) {
+                  setQuickPreviewImage((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          index: (prev.index - 1 + prev.images.length) % prev.images.length,
+                        }
+                      : null
+                  );
+                } else {
+                  setQuickPreviewImage((prev) =>
+                    prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null
+                  );
+                }
+              }}
+              className="relative flex items-center justify-center max-w-4xl max-h-[75dvh] sm:max-h-[80vh] w-full select-none"
+            >
+              {quickPreviewImage.images.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQuickPreviewImage((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            index:
+                              (prev.index - 1 + prev.images.length) % prev.images.length,
+                          }
+                        : null
+                    )
+                  }
+                  aria-label={t('รูปก่อนหน้า', 'Previous image')}
+                  className="absolute left-2 z-10 w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+              )}
+              <img
+                src={quickPreviewImage.images[quickPreviewImage.index]}
+                alt={quickPreviewImage.label || t('รูปภาพรายการค้างส่ง', 'Backorder image')}
+                className="max-w-full max-h-[75dvh] sm:max-h-[80vh] rounded-xl object-contain shadow-2xl bg-black/40"
+              />
+              {quickPreviewImage.images.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQuickPreviewImage((prev) =>
+                      prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null
+                    )
+                  }
+                  aria-label={t('รูปถัดไป', 'Next image')}
+                  className="absolute right-2 z-10 w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Backorder Detail & Single Image Viewer Modal */}
+      {detailGroup &&
         createPortal(
           <div
             ref={detailDialogRef}
@@ -877,16 +1231,23 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
               <div className="macos-toolbar shrink-0 px-4 sm:px-5 py-3 border-b border-[var(--macos-hairline)] flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <h3 className="text-sm sm:text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
-                    {detailRecord.customerId ? `[${detailRecord.customerId}] ` : ''}
-                    {detailRecord.customerName}
+                    {detailGroup.customerId ? `[${detailGroup.customerId}] ` : ''}
+                    {detailGroup.customerName}
                   </h3>
-                  <div className="text-[11px] text-[var(--macos-text-secondary)] flex flex-wrap items-center gap-2 mt-0.5">
-                    <span className="font-mono-nums">{detailRecord.id}</span>
-                    {detailRecord.poNumber && (
-                      <span className="font-mono-nums">· PO: {detailRecord.poNumber}</span>
+                  <div className="text-[11px] text-[var(--macos-text-secondary)] flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                    <span className="font-mono-nums">
+                      {detailGroup.records.length === 1
+                        ? detailGroup.primaryRecord.id
+                        : t(`รวม ${detailGroup.records.length} บิล`, `${detailGroup.records.length} bills merged`)}
+                    </span>
+                    {detailGroup.poNumbers.length > 0 && (
+                      <span className="font-mono-nums">· PO: {detailGroup.poNumbers.join(', ')}</span>
                     )}
                     <span className="tabular-nums">
-                      · {formatBackorderDateDisplay(detailRecord.date, lang)}
+                      ·{' '}
+                      {detailGroup.dates
+                        .map((d) => formatBackorderDateDisplay(d, lang))
+                        .join(', ')}
                     </span>
                   </div>
                 </div>
@@ -909,23 +1270,23 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                       {t('ข้อมูลลูกค้า', 'Customer Information')}
                     </div>
                     <div className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                      {detailRecord.customerName}
+                      {detailGroup.customerName}
                     </div>
-                    {detailRecord.customerBranch && (
+                    {detailGroup.customerBranch && (
                       <div className="text-[#007AFF] dark:text-[#0A84FF] font-medium">
-                        {t('สาขา:', 'Branch:')} {detailRecord.customerBranch}
+                        {t('สาขา:', 'Branch:')} {detailGroup.customerBranch}
                       </div>
                     )}
-                    {detailRecord.customerAddress && (
+                    {detailGroup.customerAddress && (
                       <div className="text-[var(--macos-text-secondary)] flex items-start gap-1.5">
                         <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--macos-text-secondary)]" />
-                        <span>{detailRecord.customerAddress}</span>
+                        <span>{detailGroup.customerAddress}</span>
                       </div>
                     )}
-                    {detailRecord.customerShipping && (
+                    {detailGroup.customerShipping && (
                       <div className="text-[var(--macos-text-secondary)] flex items-center gap-1.5">
                         <Truck className="w-3.5 h-3.5 shrink-0 text-[var(--macos-text-secondary)]" />
-                        <span>{detailRecord.customerShipping}</span>
+                        <span>{detailGroup.customerShipping}</span>
                       </div>
                     )}
                   </div>
@@ -935,57 +1296,66 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--macos-text-secondary)]">{t('วันที่:', 'Date:')}</span>
-                      <span className="font-semibold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7]">
-                        {formatBackorderDateDisplay(detailRecord.date, lang)}
+                      <span className="font-semibold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7] text-right">
+                        {detailGroup.dates
+                          .map((d) => formatBackorderDateDisplay(d, lang))
+                          .join(', ')}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[var(--macos-text-secondary)]">{t('เลขที่ PO:', 'PO No.:')}</span>
-                      <span className="font-mono-nums font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                        {detailRecord.poNumber || '-'}
+                      <span className="font-mono-nums font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] text-right">
+                        {detailGroup.poNumbers.length > 0 ? detailGroup.poNumbers.join(', ') : '-'}
                       </span>
                     </div>
-                    {detailRecord.note && (
+                    {detailGroup.isCombined && (
+                      <div className="pt-1 flex justify-end">{renderMergedBadge(detailGroup)}</div>
+                    )}
+                    {detailGroup.notes.length > 0 && (
                       <div className="pt-1.5 border-t border-[var(--macos-hairline-subtle)] text-[var(--macos-text-secondary)]">
                         <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                           {t('หมายเหตุ:', 'Note:')}
                         </span>{' '}
-                        {detailRecord.note}
+                        {detailGroup.notes.join(' · ')}
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Items List */}
+                {/* Combined Items List */}
                 <div className="macos-inset-group overflow-hidden">
                   <div className="px-3.5 py-2 bg-[#F2F2F7]/75 dark:bg-[#1E1E22]/75 border-b border-[var(--macos-hairline)] text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                    {t('รายการสินค้าค้างส่ง', 'Backorder Items')} ({detailRecord.items?.length || 0})
+                    {t('รายการสินค้าค้างส่ง', 'Backorder Items')} ({detailGroup.totalItems})
                   </div>
                   <div className="divide-y divide-[var(--macos-hairline-subtle)]">
-                    {(detailRecord.items || []).map((item, idx) => {
-                      const calc = calculateQuotationLine(item);
+                    {detailGroup.rows.map((r, idx) => {
+                      const calc = calculateQuotationLine(r.item);
                       return (
                         <div
-                          key={item.id || `${idx}-${item.code}`}
+                          key={r.rowKey || `${idx}-${r.item.code}`}
                           className="p-3 flex items-start justify-between gap-3 text-xs"
                         >
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
-                              <span className="font-mono-nums font-bold text-[#007AFF] dark:text-[#0A84FF] mr-1.5">
-                                {item.code || `#${idx + 1}`}
+                              <span className="font-bold tabular-nums text-[var(--macos-text-secondary)] mr-1.5">
+                                {idx + 1}.
                               </span>
-                              {item.name}
+                              <span className="font-mono-nums font-bold text-[#007AFF] dark:text-[#0A84FF] mr-1.5">
+                                {r.item.code || '-'}
+                              </span>
+                              {r.item.name}
                             </div>
                             <div className="text-[11px] text-[var(--macos-text-secondary)] flex flex-wrap gap-x-2.5 gap-y-0.5">
                               <span className="tabular-nums font-semibold">
-                                {item.qty} {item.unit}
+                                {r.item.qty} {r.item.unit}
                               </span>
-                              {item.deliveryDate && (
-                                <span className="tabular-nums">
-                                  {t('ส่ง:', 'Due:')} {formatBackorderDateDisplay(item.deliveryDate, lang)}
-                                </span>
+                              <span className="tabular-nums">
+                                {t('ส่ง:', 'Due:')} {formatBackorderDateDisplay(r.date, lang)}
+                              </span>
+                              {r.poNumber && detailGroup.poNumbers.length > 1 && (
+                                <span className="font-mono-nums">PO: {r.poNumber}</span>
                               )}
-                              {item.note && item.note !== '-' && <span>{item.note}</span>}
+                              {r.item.note && r.item.note !== '-' && <span>{r.item.note}</span>}
                             </div>
                           </div>
                           <div className="shrink-0 font-bold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7]">
@@ -1000,24 +1370,76 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                       {t('ยอดรวมสุทธิ', 'Grand Total')}
                     </span>
                     <span className="text-sm font-bold tabular-nums text-[#007AFF] dark:text-[#0A84FF]">
-                      {formatPrice(detailRecord.grandTotal)} ฿
+                      {formatPrice(detailGroup.totalAmount)} ฿
                     </span>
                   </div>
                 </div>
 
-                {/* Attached Images (Multi-upload + Google Drive Sync) */}
+                {/* Attached Images (Unlimited multi-image upload for the entry / merged group) */}
                 <BackorderImagesPanel
-                  images={detailRecord.images || []}
+                  images={detailGroup.allImages}
                   readOnly={readOnly}
                   titleTh=""
                   titleEn=""
                   hintTh=""
                   hintEn=""
                   onChange={(nextImages) =>
-                    onUpdateBackorderImages?.(detailRecord, nextImages)
+                    handleUpdateGroupImages(detailGroup, nextImages)
                   }
                   onAlert={onAlert}
                 />
+
+                {/* Underlying Bills List (only when multiple saved records are merged together) */}
+                {detailGroup.records.length > 1 && !readOnly && (
+                  <div className="macos-inset-group overflow-hidden">
+                    <div className="px-3.5 py-2 bg-[#F2F2F7]/75 dark:bg-[#1E1E22]/75 border-b border-[var(--macos-hairline)] text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                      {t('จัดการแยกตามบิลที่รวมอยู่', 'Manage Individual Merged Records')} ({detailGroup.records.length})
+                    </div>
+                    <div className="divide-y divide-[var(--macos-hairline-subtle)]">
+                      {detailGroup.records.map((rec) => (
+                        <div
+                          key={rec.id}
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="font-mono-nums font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+                              {rec.id}
+                              {rec.poNumber ? ` · PO: ${rec.poNumber}` : ''}
+                            </div>
+                            <div className="text-[11px] text-[var(--macos-text-secondary)] tabular-nums">
+                              {formatBackorderDateDisplay(rec.date, lang)} · {rec.items?.length || 0}{' '}
+                              {t('สินค้า', 'items')} · {formatPrice(rec.grandTotal)} ฿
+                            </div>
+                          </div>
+                          <div className="shrink-0 flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                closeDetailModal();
+                                onEditBackorder(rec);
+                              }}
+                              className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-full text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#007AFF]/10 dark:hover:bg-[#0A84FF]/18 transition-colors cursor-pointer"
+                              aria-label={t(`แก้ไข ${rec.id}`, `Edit ${rec.id}`)}
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                closeDetailModal();
+                                onDeleteBackorder(rec);
+                              }}
+                              className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-full text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/10 dark:hover:bg-[#FF453A]/18 transition-colors cursor-pointer"
+                              aria-label={t(`ลบ ${rec.id}`, `Delete ${rec.id}`)}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Modal Footer */}
@@ -1030,11 +1452,11 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                   >
                     {t('ปิด', 'Close')}
                   </button>
-                  {!readOnly ? (
+                  {detailGroup.records.length === 1 && !readOnly ? (
                     <button
                       type="button"
                       onClick={() => {
-                        const target = detailRecord;
+                        const target = detailGroup.records[0];
                         closeDetailModal();
                         onDeleteBackorder(target);
                       }}
@@ -1043,17 +1465,17 @@ export const BackorderRecordsPage: React.FC<BackorderRecordsPageProps> = ({
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>{t('ลบ', 'Delete')}</span>
                     </button>
-                  ) : (
+                  ) : readOnly ? (
                     <span className="text-[11px] text-[var(--macos-text-secondary)] px-1">
                       {t('ดูอย่างเดียว', 'View Only')}
                     </span>
-                  )}
+                  ) : null}
                 </div>
-                {!readOnly && (
+                {detailGroup.records.length === 1 && !readOnly && (
                   <button
                     type="button"
                     onClick={() => {
-                      const target = detailRecord;
+                      const target = detailGroup.records[0];
                       closeDetailModal();
                       onEditBackorder(target);
                     }}

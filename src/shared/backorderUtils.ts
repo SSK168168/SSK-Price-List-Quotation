@@ -402,3 +402,287 @@ export function groupBackordersByCustomer(
 
   return groups;
 }
+
+export interface GroupedBackorderEntry {
+  groupKey: string;
+  storeKey: string;
+  customerId: string;
+  customerName: string;
+  customerBranch?: string;
+  customerAddress: string;
+  customerShipping: string;
+  closestDate: string;
+  dates: string[];
+  poNumbers: string[];
+  notes: string[];
+  rows: FlattenedBackorderRow[];
+  records: BackorderRecord[];
+  primaryRecord: BackorderRecord;
+  primaryImage: string | null;
+  allImages: string[];
+  totalAmount: number;
+  totalItems: number;
+  isCombined: boolean;
+  mergedReason: 'none' | 'date' | 'po' | 'both';
+  updatedAt: string;
+}
+
+function normalizePoKey(po?: string): string {
+  const trimmed = String(po || '').trim().toLowerCase();
+  if (!trimmed || trimmed === '-') return '';
+  return trimmed;
+}
+
+function normalizeDateKey(dateStr?: string): string {
+  const trimmed = String(dateStr || '').trim();
+  if (!trimmed || trimmed === '-') return '';
+  return toIsoDateInputValue(trimmed) || trimmed.toLowerCase();
+}
+
+function extractValidImages(record: BackorderRecord): string[] {
+  if (!Array.isArray(record.images) || record.images.length === 0) return [];
+  const out: string[] = [];
+  for (const raw of record.images) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmed) || /^https?:\/\//i.test(trimmed)) {
+      if (!out.includes(trimmed)) out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+/**
+ * Groups flattened backorder rows into display entries where:
+ * - Each entry displays 1 single image.
+ * - Rows belonging to the same store that share the SAME delivery date
+ *   OR the SAME PO number (transitively) are merged into 1 combined entry
+ *   with a single image.
+ * - Rows with different dates AND different (or empty) PO numbers remain separate.
+ */
+export function groupBackorderEntriesForDisplay(
+  records: readonly BackorderRecord[],
+  referenceDate: Date = new Date()
+): GroupedBackorderEntry[] {
+  const rows = flattenAndSortBackorderRows(records, referenceDate);
+  if (rows.length === 0) return [];
+
+  // Partition row indices by store so different customers never merge
+  const indicesByStore = new Map<string, number[]>();
+  rows.forEach((row, idx) => {
+    const storeKey = buildBackorderStoreKey(row.customerId, row.customerName);
+    const list = indicesByStore.get(storeKey);
+    if (list) list.push(idx);
+    else indicesByStore.set(storeKey, [idx]);
+  });
+
+  const groups: GroupedBackorderEntry[] = [];
+
+  for (const [storeKey, indices] of indicesByStore.entries()) {
+    const parent = indices.map((_, i) => i);
+    const find = (i: number): number => {
+      let root = i;
+      while (parent[root] !== root) root = parent[root];
+      let cur = i;
+      while (parent[cur] !== root) {
+        const next = parent[cur];
+        parent[cur] = root;
+        cur = next;
+      }
+      return root;
+    };
+    const union = (a: number, b: number) => {
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    const firstByDate = new Map<string, number>();
+    const firstByPo = new Map<string, number>();
+
+    indices.forEach((rowIdx, localIdx) => {
+      const row = rows[rowIdx];
+      const dateKey = normalizeDateKey(row.date);
+      const poKey = normalizePoKey(row.poNumber);
+
+      if (dateKey) {
+        const prev = firstByDate.get(dateKey);
+        if (prev !== undefined) union(prev, localIdx);
+        else firstByDate.set(dateKey, localIdx);
+      }
+      if (poKey) {
+        const prev = firstByPo.get(poKey);
+        if (prev !== undefined) union(prev, localIdx);
+        else firstByPo.set(poKey, localIdx);
+      }
+    });
+
+    const buckets = new Map<number, FlattenedBackorderRow[]>();
+    indices.forEach((rowIdx, localIdx) => {
+      const root = find(localIdx);
+      const bucket = buckets.get(root);
+      if (bucket) bucket.push(rows[rowIdx]);
+      else buckets.set(root, [rows[rowIdx]]);
+    });
+
+    for (const groupRows of buckets.values()) {
+      // Rows are already sorted closest-to-today first
+      const recordsMap = new Map<string, BackorderRecord>();
+      let customerId = '';
+      let customerName = '';
+      let customerBranch = '';
+      let customerAddress = '';
+      let customerShipping = '';
+      let latestShippingUpdatedAt = -1;
+      let latestUpdatedAt = '';
+      let latestUpdatedMs = -1;
+
+      const dateSet = new Set<string>();
+      const dates: string[] = [];
+      const poSet = new Set<string>();
+      const poNumbers: string[] = [];
+      const noteSet = new Set<string>();
+      const notes: string[] = [];
+
+      let totalAmount = 0;
+      let totalItems = 0;
+
+      // Track whether merging happened due to matching date and/or matching PO
+      const seenDateCounts = new Map<string, number>();
+      const seenPoCounts = new Map<string, number>();
+
+      for (const r of groupRows) {
+        recordsMap.set(r.recordId, r.record);
+        const upMs = Date.parse(r.updatedAt || '') || 0;
+        if (upMs > latestUpdatedMs) {
+          latestUpdatedMs = upMs;
+          latestUpdatedAt = r.updatedAt || '';
+        }
+        if (!customerId && r.customerId) customerId = r.customerId;
+        if ((!customerName || customerName === '-') && r.customerName) {
+          customerName = r.customerName;
+        }
+        if (!customerBranch && r.customerBranch) customerBranch = r.customerBranch;
+        if (!customerAddress && r.customerAddress) customerAddress = r.customerAddress;
+        if (r.customerShipping && upMs >= latestShippingUpdatedAt) {
+          customerShipping = r.customerShipping;
+          latestShippingUpdatedAt = upMs;
+        }
+
+        const dateKey = normalizeDateKey(r.date);
+        if (dateKey) {
+          seenDateCounts.set(dateKey, (seenDateCounts.get(dateKey) || 0) + 1);
+          if (!dateSet.has(dateKey)) {
+            dateSet.add(dateKey);
+            dates.push(r.date);
+          }
+        }
+
+        const poRaw = String(r.poNumber || '').trim();
+        const poKey = normalizePoKey(poRaw);
+        if (poKey) {
+          seenPoCounts.set(poKey, (seenPoCounts.get(poKey) || 0) + 1);
+          if (!poSet.has(poKey)) {
+            poSet.add(poKey);
+            poNumbers.push(poRaw);
+          }
+        }
+
+        const noteRaw = String(r.note || '').trim();
+        if (noteRaw && noteRaw !== '-' && !noteSet.has(noteRaw)) {
+          noteSet.add(noteRaw);
+          notes.push(noteRaw);
+        }
+
+        totalAmount += r.lineNet;
+        if (r.itemId !== 'empty') totalItems += 1;
+      }
+
+      const uniqueRecords = Array.from(recordsMap.values()).sort((a, b) => {
+        const upA = Date.parse(a.updatedAt || '') || 0;
+        const upB = Date.parse(b.updatedAt || '') || 0;
+        if (upA !== upB) return upB - upA;
+        return compareDatesClosestToToday(a.date, b.date, referenceDate);
+      });
+
+      // Prefer the newest record that actually has an image as primaryRecord,
+      // and collect all unique valid images across merged records.
+      let primaryRecord = uniqueRecords[0];
+      let foundPrimary = false;
+      const allImages: string[] = [];
+      for (const rec of uniqueRecords) {
+        const imgs = extractValidImages(rec);
+        if (imgs.length > 0 && !foundPrimary) {
+          primaryRecord = rec;
+          foundPrimary = true;
+        }
+        for (const img of imgs) {
+          if (!allImages.includes(img)) {
+            allImages.push(img);
+          }
+        }
+      }
+      const primaryImage = allImages[0] ?? null;
+
+      const hasSharedDate = Array.from(seenDateCounts.values()).some((c) => c > 1);
+      const hasSharedPo = Array.from(seenPoCounts.values()).some((c) => c > 1);
+      const mergedReason: 'none' | 'date' | 'po' | 'both' =
+        hasSharedDate && hasSharedPo
+          ? 'both'
+          : hasSharedPo
+            ? 'po'
+            : hasSharedDate
+              ? 'date'
+              : 'none';
+
+      const keyParts = [
+        storeKey,
+        dates.map(normalizeDateKey).filter(Boolean).sort().join(',') || 'nodate',
+        poNumbers.map(normalizePoKey).filter(Boolean).sort().join(',') || 'nopo',
+        groupRows.map((r) => r.rowKey).sort()[0] || 'row',
+      ];
+
+      groups.push({
+        groupKey: keyParts.join('::'),
+        storeKey,
+        customerId,
+        customerName: customerName || '-',
+        ...(customerBranch ? { customerBranch } : {}),
+        customerAddress,
+        customerShipping,
+        closestDate: groupRows[0]?.date || uniqueRecords[0]?.date || '',
+        dates,
+        poNumbers,
+        notes,
+        rows: groupRows,
+        records: uniqueRecords,
+        primaryRecord,
+        primaryImage,
+        allImages,
+        totalAmount: Math.round(totalAmount * 100) / 100,
+        totalItems,
+        isCombined: groupRows.length > 1 || uniqueRecords.length > 1,
+        mergedReason,
+        updatedAt: latestUpdatedAt || primaryRecord.updatedAt || '',
+      });
+    }
+  }
+
+  groups.sort((a, b) => {
+    const cmp = compareDatesClosestToToday(
+      a.closestDate,
+      b.closestDate,
+      referenceDate,
+      a.updatedAt,
+      b.updatedAt
+    );
+    if (cmp !== 0) return cmp;
+    const custCmp = a.customerName.localeCompare(b.customerName, 'th');
+    if (custCmp !== 0) return custCmp;
+    return a.groupKey.localeCompare(b.groupKey);
+  });
+
+  return groups;
+}
+

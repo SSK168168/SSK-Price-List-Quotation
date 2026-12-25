@@ -6,6 +6,7 @@ import {
   compareDatesClosestToToday,
   flattenAndSortBackorderRows,
   formatBackorderDateDisplay,
+  groupBackorderEntriesForDisplay,
   groupBackordersByCustomer,
   pickVisibleCustomerFieldsForBackorder,
 } from './backorderUtils.ts';
@@ -209,3 +210,154 @@ test('formatBackorderDateDisplay formats strictly as DD/MM/YYYY with BE in TH an
   assert.equal(formatBackorderDateDisplay('', 'th'), '-');
   assert.equal(formatBackorderDateDisplay('', 'en'), '-');
 });
+
+test('groupBackorderEntriesForDisplay combines same-date or same-PO rows into one group with one image', () => {
+  const today = new Date(2026, 11, 16, 10, 0);
+  const img1 = 'https://example.com/img-1.jpg';
+  const img2 = 'https://example.com/img-2.jpg';
+  const img3 = 'https://example.com/img-3.jpg';
+  const imgOtherStore = 'https://example.com/img-other.jpg';
+
+  const records: BackorderRecord[] = [
+    // Store A, Dec 18, PO-1 (oldest image)
+    makeRecord({
+      id: 'BO-1',
+      date: '2026-12-18',
+      poNumber: 'PO-1',
+      customerId: 'C100',
+      customerName: 'ร้านเอ',
+      updatedAt: '2026-12-16T08:00:00.000Z',
+      images: [img1],
+    }),
+    // Store A, Dec 18 (SAME DATE), PO-2 (newer image) -> merges with BO-1
+    makeRecord({
+      id: 'BO-2',
+      date: '2026-12-18',
+      poNumber: 'PO-2',
+      customerId: 'C100',
+      customerName: 'ร้านเอ',
+      updatedAt: '2026-12-16T10:00:00.000Z',
+      images: [img2],
+    }),
+    // Store A, Dec 22 (different date), po-2 (SAME PO case-insensitive) -> transitive merge with BO-1 & BO-2
+    makeRecord({
+      id: 'BO-3',
+      date: '2026-12-22',
+      poNumber: 'po-2',
+      customerId: 'C100',
+      customerName: 'ร้านเอ',
+      updatedAt: '2026-12-16T09:00:00.000Z',
+      images: [],
+    }),
+    // Store A, Dec 28, PO-99 (different date & different PO) -> separate entry with img3
+    makeRecord({
+      id: 'BO-4',
+      date: '2026-12-28',
+      poNumber: 'PO-99',
+      customerId: 'C100',
+      customerName: 'ร้านเอ',
+      updatedAt: '2026-12-16T09:30:00.000Z',
+      images: [img3],
+    }),
+    // Store B, Dec 18 (same date, DIFFERENT STORE) -> MUST stay separate
+    makeRecord({
+      id: 'BO-5',
+      date: '2026-12-18',
+      poNumber: 'PO-B1',
+      customerId: 'C200',
+      customerName: 'ร้านบี',
+      updatedAt: '2026-12-16T11:00:00.000Z',
+      images: [imgOtherStore],
+    }),
+  ];
+
+  // Add images property directly since makeRecord omits it
+  records[0].images = [img1];
+  records[1].images = [img2];
+  records[2].images = [];
+  records[3].images = [img3];
+  records[4].images = [imgOtherStore];
+
+  const grouped = groupBackorderEntriesForDisplay(records, today);
+  assert.equal(grouped.length, 3);
+
+  // Store A combined group (BO-1 + BO-2 + BO-3)
+  const storeAMerged = grouped.find(
+    (g) => g.customerId === 'C100' && g.records.length === 3
+  );
+  assert.ok(storeAMerged);
+  assert.equal(storeAMerged.isCombined, true);
+  assert.equal(storeAMerged.mergedReason, 'both');
+  assert.equal(storeAMerged.totalItems, 3);
+  assert.equal(storeAMerged.primaryImage, img2); // newest record with image wins
+  assert.deepEqual(storeAMerged.allImages, [img2, img1]);
+  assert.equal(storeAMerged.primaryRecord.id, 'BO-2');
+  assert.equal(storeAMerged.dates.length, 2);
+  assert.equal(storeAMerged.poNumbers.length, 2);
+
+  // Store A separate entry (BO-4)
+  const storeASingle = grouped.find(
+    (g) => g.customerId === 'C100' && g.records.length === 1
+  );
+  assert.ok(storeASingle);
+  assert.equal(storeASingle.isCombined, false);
+  assert.equal(storeASingle.mergedReason, 'none');
+  assert.equal(storeASingle.primaryImage, img3);
+
+  // Store B separate entry (BO-5)
+  const storeB = grouped.find((g) => g.customerId === 'C200');
+  assert.ok(storeB);
+  assert.equal(storeB.records.length, 1);
+  assert.equal(storeB.primaryImage, imgOtherStore);
+});
+
+test('groupBackorderEntriesForDisplay merges same-PO items with different dates and keeps no-PO different-date items separate', () => {
+  const today = new Date(2026, 11, 16, 10, 0);
+  const imgA = 'https://example.com/a.jpg';
+  const r1 = makeRecord({
+    id: 'BO-PO-1',
+    date: '2026-12-17',
+    poNumber: 'PO-SHARED',
+    customerId: 'C300',
+    customerName: 'ร้านซี',
+    updatedAt: '2026-12-16T08:00:00.000Z',
+  });
+  r1.images = [imgA];
+  const r2 = makeRecord({
+    id: 'BO-PO-2',
+    date: '2026-12-25',
+    poNumber: 'PO-SHARED',
+    customerId: 'C300',
+    customerName: 'ร้านซี',
+    updatedAt: '2026-12-16T09:00:00.000Z',
+  });
+  r2.images = [];
+
+  const groupedSamePo = groupBackorderEntriesForDisplay([r1, r2], today);
+  assert.equal(groupedSamePo.length, 1);
+  assert.equal(groupedSamePo[0].mergedReason, 'po');
+  assert.equal(groupedSamePo[0].primaryImage, imgA);
+  assert.equal(groupedSamePo[0].totalItems, 2);
+
+  // Different dates with empty PO should stay separate
+  const r3 = makeRecord({
+    id: 'BO-NP-1',
+    date: '2026-12-17',
+    poNumber: '-',
+    customerId: 'C400',
+    customerName: 'ร้านดี',
+  });
+  r3.poNumber = '';
+  const r4 = makeRecord({
+    id: 'BO-NP-2',
+    date: '2026-12-25',
+    poNumber: '-',
+    customerId: 'C400',
+    customerName: 'ร้านดี',
+  });
+  r4.poNumber = '';
+
+  const groupedNoPo = groupBackorderEntriesForDisplay([r3, r4], today);
+  assert.equal(groupedNoPo.length, 2);
+});
+

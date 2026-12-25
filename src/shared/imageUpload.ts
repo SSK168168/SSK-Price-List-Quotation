@@ -1,4 +1,4 @@
-export const MAX_BACKORDER_IMAGES = 10;
+export const MAX_BACKORDER_IMAGES = Number.POSITIVE_INFINITY;
 export const MAX_IMAGE_DATA_URL_LENGTH = 900_000;
 
 export function sanitizeBackorderImages(raw: unknown): string[] {
@@ -15,7 +15,7 @@ export function sanitizeBackorderImages(raw: unknown): string[] {
     if (!out.includes(trimmed)) {
       out.push(trimmed);
     }
-    if (out.length >= MAX_BACKORDER_IMAGES) break;
+    if (Number.isFinite(MAX_BACKORDER_IMAGES) && out.length >= MAX_BACKORDER_IMAGES) break;
   }
   return out;
 }

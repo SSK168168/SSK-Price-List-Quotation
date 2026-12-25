@@ -27,15 +27,16 @@ test('sanitizeBackorderImages accepts valid image data URLs and http(s) URLs, re
   assert.deepEqual(result, [validData, validPng, validHttp]);
 });
 
-test('sanitizeBackorderImages enforces max count and data URL length cap', () => {
+test('sanitizeBackorderImages allows unlimited valid images while enforcing data URL length cap', () => {
   const oversized = `data:image/jpeg;base64,${'A'.repeat(MAX_IMAGE_DATA_URL_LENGTH)}`;
   const validList = Array.from(
-    { length: MAX_BACKORDER_IMAGES + 3 },
+    { length: 25 },
     (_, i) => `https://example.com/img-${i}.jpg`
   );
   const result = sanitizeBackorderImages([oversized, ...validList]);
-  assert.equal(result.length, MAX_BACKORDER_IMAGES);
+  assert.equal(result.length, 25);
   assert.equal(result[0], 'https://example.com/img-0.jpg');
+  assert.equal(result[24], 'https://example.com/img-24.jpg');
 });
 
 test('sanitizeBackorderImages returns empty array for non-array input', () => {

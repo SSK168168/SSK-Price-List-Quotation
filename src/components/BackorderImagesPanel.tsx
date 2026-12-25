@@ -26,6 +26,7 @@ interface BackorderImagesPanelProps {
   readOnly?: boolean;
   compact?: boolean;
   busy?: boolean;
+  maxImages?: number;
   titleTh?: string;
   titleEn?: string;
   hintTh?: string;
@@ -43,6 +44,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
   readOnly = false,
   compact = false,
   busy = false,
+  maxImages = MAX_BACKORDER_IMAGES,
   titleTh = '',
   titleEn = '',
   hintTh = '',
@@ -52,13 +54,18 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
 }) => {
   const { t } = useLanguage();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const swipeStartXRef = useRef<number | null>(null);
   const [processing, setProcessing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
-  const safeImages = sanitizeBackorderImages(images);
+  const isSingleMode = maxImages === 1;
+  const sanitizedAll = sanitizeBackorderImages(images);
+  const safeImages = isSingleMode ? sanitizedAll.slice(0, 1) : sanitizedAll;
   const isDisabled = readOnly || busy || processing;
-  const remainingSlots = Math.max(0, MAX_BACKORDER_IMAGES - safeImages.length);
+  const remainingSlots = isSingleMode
+    ? 1
+    : Math.max(0, maxImages - safeImages.length);
 
   useBackHandler(lightboxIdx !== null, () => setLightboxIdx(null));
 
@@ -100,19 +107,19 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
       );
       return;
     }
-    if (remainingSlots <= 0) {
+    if (!isSingleMode && remainingSlots <= 0) {
       onAlert?.(
         t('ครบจำนวนสูงสุดแล้ว', 'Limit Reached'),
         t(
-          `แนบรูปภาพได้สูงสุด ${MAX_BACKORDER_IMAGES} รูปต่อรายการ`,
-          `Maximum ${MAX_BACKORDER_IMAGES} images per backorder.`
+          `แนบรูปภาพได้สูงสุด ${maxImages} รูปต่อรายการ`,
+          `Maximum ${maxImages} images per backorder.`
         ),
         'warning'
       );
       return;
     }
 
-    const picked = files.slice(0, remainingSlots);
+    const picked = isSingleMode ? files.slice(0, 1) : files.slice(0, remainingSlots);
     const skippedCount = files.length - picked.length;
 
     setProcessing(true);
@@ -131,17 +138,24 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
       }
 
       if (converted.length > 0) {
-        const merged = sanitizeBackorderImages([...safeImages, ...converted]);
+        const merged = isSingleMode
+          ? sanitizeBackorderImages([converted[0]])
+          : sanitizeBackorderImages([...safeImages, ...converted]);
         await onChange(merged);
       }
 
       if (skippedCount > 0) {
         onAlert?.(
           t('จำกัดจำนวนรูปภาพ', 'Image Limit'),
-          t(
-            `เพิ่มรูปภาพ ${converted.length} รูป (ข้าม ${skippedCount} รูปเพราะครบสูงสุด ${MAX_BACKORDER_IMAGES} รูป)`,
-            `Added ${converted.length} image(s) (${skippedCount} skipped due to ${MAX_BACKORDER_IMAGES}-image limit).`
-          ),
+          isSingleMode
+            ? t(
+                'แนบรูปภาพได้ 1 รูปต่อรายการ (ใช้รูปแรกที่เลือกแล้ว)',
+                '1 image per backorder entry (using the first selected image).'
+              )
+            : t(
+                `เพิ่มรูปภาพ ${converted.length} รูป (ข้าม ${skippedCount} รูปเพราะครบสูงสุด ${maxImages} รูป)`,
+                `Added ${converted.length} image(s) (${skippedCount} skipped due to ${maxImages}-image limit).`
+              ),
           'warning'
         );
       } else if (failedCount > 0) {
@@ -164,7 +178,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
 
   const handleRemoveAt = async (idx: number) => {
     if (isDisabled) return;
-    const next = safeImages.filter((_, i) => i !== idx);
+    const next = isSingleMode ? [] : safeImages.filter((_, i) => i !== idx);
     setProcessing(true);
     try {
       await onChange(next);
@@ -174,7 +188,6 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
   };
 
   const syncedDriveCount = safeImages.filter((url) => isGoogleDriveImageUrl(url)).length;
-  const pendingUploadCount = safeImages.filter((url) => url.startsWith('data:image/')).length;
 
   return (
     <div
@@ -198,7 +211,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          {(titleTh || titleEn || syncedDriveCount > 0 || pendingUploadCount > 0) && (
+          {(titleTh || titleEn || syncedDriveCount > 0) && (
             <div className="flex flex-wrap items-center gap-1.5">
               {(titleTh || titleEn) && (
                 <span className="text-[11px] sm:text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
@@ -209,12 +222,6 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
                   <Cloud className="w-3 h-3 shrink-0" />
                   <span>{t(`ซิงค์แล้ว ${syncedDriveCount}`, `Synced ${syncedDriveCount}`)}</span>
-                </span>
-              )}
-              {pendingUploadCount > 0 && (
-                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#D97706] dark:text-[#FF9F0A]">
-                  <Cloud className="w-3 h-3 shrink-0" />
-                  <span>{t(`รอซิงค์ ${pendingUploadCount}`, `Pending ${pendingUploadCount}`)}</span>
                 </span>
               )}
             </div>
@@ -232,8 +239,8 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
               ref={inputRef}
               type="file"
               accept="image/*"
-              multiple
-              disabled={isDisabled || remainingSlots <= 0}
+              multiple={!isSingleMode}
+              disabled={isDisabled || (!isSingleMode && remainingSlots <= 0)}
               onChange={(e) => {
                 if (e.target.files?.length) {
                   void handleFiles(e.target.files);
@@ -244,7 +251,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
             />
             <button
               type="button"
-              disabled={isDisabled || remainingSlots <= 0}
+              disabled={isDisabled || (!isSingleMode && remainingSlots <= 0)}
               onClick={() => inputRef.current?.click()}
               className="inline-flex items-center gap-1.5 min-h-[32px] px-3 py-1 rounded-full bg-[#007AFF]/10 dark:bg-[#0A84FF]/18 hover:bg-[#007AFF]/18 dark:hover:bg-[#0A84FF]/26 text-[#007AFF] dark:text-[#409CFF] text-xs font-semibold transition-colors disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
             >
@@ -256,7 +263,11 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
               <span>
                 {processing || busy
                   ? t('กำลังประมวลผล...', 'Processing...')
-                  : t('เพิ่มรูปภาพ', 'Add Images')}
+                  : isSingleMode
+                    ? safeImages.length > 0
+                      ? t('เปลี่ยนรูปภาพ', 'Replace Image')
+                      : t('เพิ่มรูปภาพ', 'Add Image')
+                    : t('เพิ่มรูปภาพ', 'Add Images')}
               </span>
             </button>
           </div>
@@ -266,10 +277,14 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
       {/* Thumbnails Grid or Empty Drop Zone */}
       {safeImages.length > 0 ? (
         <div
-          className={`grid gap-2 ${
-            compact
-              ? 'grid-cols-4 sm:grid-cols-5'
-              : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5'
+          className={`${
+            isSingleMode
+              ? 'flex items-start'
+              : `grid gap-2 ${
+                  compact
+                    ? 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5'
+                    : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5'
+                }`
           } ${dragOver ? 'ring-2 ring-[#007AFF] rounded-xl p-1 bg-[#007AFF]/[0.05]' : ''}`}
         >
           {safeImages.map((src, idx) => {
@@ -277,7 +292,13 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
             return (
               <div
                 key={`${idx}-${src.slice(0, 32)}`}
-                className="group relative aspect-square rounded-xl overflow-hidden border border-[var(--macos-hairline)] bg-black/[0.04] dark:bg-white/[0.04]"
+                className={`group relative rounded-xl overflow-hidden border border-[var(--macos-hairline)] bg-black/[0.04] dark:bg-white/[0.04] ${
+                  isSingleMode
+                    ? compact
+                      ? 'w-28 h-28 sm:w-32 sm:h-32 shrink-0'
+                      : 'w-44 h-44 sm:w-52 sm:h-52 shrink-0'
+                    : 'aspect-square'
+                }`}
               >
                 <button
                   type="button"
@@ -312,7 +333,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
                       void handleRemoveAt(idx);
                     }}
                     aria-label={t(`ลบรูปภาพที่ ${idx + 1}`, `Remove image ${idx + 1}`)}
-                    className="absolute top-1 right-1 inline-flex items-center justify-center w-6 h-6 rounded-full bg-black/65 hover:bg-[#FF3B30] text-white shadow-sm transition-colors disabled:opacity-40 cursor-pointer"
+                    className="absolute top-1 right-1 inline-flex items-center justify-center w-7 h-7 sm:w-6 sm:h-6 rounded-full bg-black/70 hover:bg-[#FF3B30] text-white shadow-sm transition-colors disabled:opacity-40 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -327,7 +348,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
             type="button"
             disabled={isDisabled}
             onClick={() => inputRef.current?.click()}
-            className={`w-full rounded-xl border border-dashed px-3 py-3 text-center transition-colors cursor-pointer flex flex-col items-center justify-center gap-1 ${
+            className={`w-full min-h-[54px] rounded-xl border border-dashed px-3 py-3 text-center transition-colors cursor-pointer flex flex-col items-center justify-center gap-1 ${
               dragOver
                 ? 'border-[#007AFF] bg-[#007AFF]/[0.08] text-[#007AFF]'
                 : 'border-[var(--macos-hairline)] bg-black/[0.015] dark:bg-white/[0.02] hover:bg-black/[0.035] dark:hover:bg-white/[0.05] text-[var(--macos-text-secondary)]'
@@ -335,10 +356,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
           >
             <ImagePlus className="w-4 h-4 opacity-80" />
             <span className="text-[11px] font-medium">
-              {t(
-                'คลิกหรือลากรูปภาพมาวาง (เลือกได้หลายรูปพร้อมกัน)',
-                'Click or drag images here (select multiple at once)'
-              )}
+              {t('แตะหรือลากรูปภาพมาวาง', 'Tap or drag images here')}
             </span>
           </button>
         )
@@ -353,7 +371,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
             aria-modal="true"
             aria-label={t('ดูรูปภาพขนาดใหญ่', 'Image Preview')}
             onClick={() => setLightboxIdx(null)}
-            className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-black/85 backdrop-blur-md p-4"
+            className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -368,10 +386,10 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
                     href={getGoogleDriveViewUrl(safeImages[lightboxIdx])}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white transition-colors"
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white transition-colors"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>{t('เปิดรูปต้นฉบับ', 'Open original')}</span>
+                    <span className="hidden xs:inline sm:inline">{t('เปิดรูปต้นฉบับ', 'Open original')}</span>
                   </a>
                 )}
                 {!readOnly && (
@@ -379,7 +397,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
                     type="button"
                     disabled={isDisabled}
                     onClick={() => void handleRemoveAt(lightboxIdx)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FF3B30]/85 hover:bg-[#FF3B30] text-xs font-semibold text-white transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full bg-[#FF3B30]/85 hover:bg-[#FF3B30] text-xs font-semibold text-white transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>{t('ลบรูปนี้', 'Delete')}</span>
@@ -389,16 +407,32 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
                   type="button"
                   onClick={() => setLightboxIdx(null)}
                   aria-label={t('ปิด', 'Close')}
-                  className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                  className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
 
             <div
               onClick={(e) => e.stopPropagation()}
-              className="relative flex items-center justify-center max-w-4xl max-h-[80vh] w-full"
+              onTouchStart={(e) => {
+                swipeStartXRef.current = e.touches[0]?.clientX ?? null;
+              }}
+              onTouchEnd={(e) => {
+                if (swipeStartXRef.current === null || safeImages.length <= 1) return;
+                const endX = e.changedTouches[0]?.clientX;
+                if (typeof endX !== 'number') return;
+                const delta = endX - swipeStartXRef.current;
+                swipeStartXRef.current = null;
+                if (Math.abs(delta) < 40) return;
+                if (delta > 0) {
+                  setLightboxIdx((lightboxIdx - 1 + safeImages.length) % safeImages.length);
+                } else {
+                  setLightboxIdx((lightboxIdx + 1) % safeImages.length);
+                }
+              }}
+              className="relative flex items-center justify-center max-w-4xl max-h-[75dvh] sm:max-h-[80vh] w-full select-none"
             >
               {safeImages.length > 1 && (
                 <button
@@ -409,7 +443,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
                     )
                   }
                   aria-label={t('รูปก่อนหน้า', 'Previous image')}
-                  className="absolute left-2 z-10 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                  className="absolute left-2 z-10 w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
@@ -417,7 +451,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
               <img
                 src={safeImages[lightboxIdx]}
                 alt={t(`รูปภาพ ${lightboxIdx + 1}`, `Image ${lightboxIdx + 1}`)}
-                className="max-w-full max-h-[80vh] rounded-xl object-contain shadow-2xl bg-black/40"
+                className="max-w-full max-h-[75dvh] sm:max-h-[80vh] rounded-xl object-contain shadow-2xl bg-black/40"
               />
               {safeImages.length > 1 && (
                 <button
@@ -426,7 +460,7 @@ export const BackorderImagesPanel: React.FC<BackorderImagesPanelProps> = ({
                     setLightboxIdx((lightboxIdx + 1) % safeImages.length)
                   }
                   aria-label={t('รูปถัดไป', 'Next image')}
-                  className="absolute right-2 z-10 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                  className="absolute right-2 z-10 w-11 h-11 sm:w-10 sm:h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </button>
