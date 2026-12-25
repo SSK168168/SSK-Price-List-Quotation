@@ -4,6 +4,7 @@ import {
   Bell,
   BellRing,
   CheckCheck,
+  ChevronRight,
   FileText,
   Info,
   Package,
@@ -101,6 +102,10 @@ export const NotificationToasts: React.FC<NotificationToastProps> = ({
                 · {formatNotificationTimestamp(toast.createdAt, lang, false)}
               </div>
             </div>
+            <ChevronRight
+              aria-hidden="true"
+              className="w-4 h-4 text-[var(--macos-text-secondary)]/60 shrink-0 self-center"
+            />
           </button>
           <button
             type="button"
@@ -347,6 +352,11 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
             <span className="shrink-0">{timestampLabel}</span>
           </div>
         </button>
+
+        <ChevronRight
+          aria-hidden="true"
+          className="w-3.5 h-3.5 text-[var(--macos-text-secondary)]/50 group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] shrink-0 self-center transition-colors pointer-events-none"
+        />
 
         {canSwipeDelete && (
           <button

@@ -4727,6 +4727,7 @@ export default function App({
                 <HomePage
                   products={products}
                   backorders={backorders}
+                  quotations={quotations}
                   categoryRules={categoryRules}
                   customersCount={customers.length}
                   quotationsCount={quotations.length}
@@ -4742,6 +4743,29 @@ export default function App({
                   }}
                   onOpenNotifications={(notificationId) => handleOpenNotifications(notificationId)}
                   onSelectActivity={handleSelectNotificationTarget}
+                  onOpenQuotation={(quoteNumber) => {
+                    notificationFocusNonceRef.current += 1;
+                    setNotificationFocusTarget({
+                      page: 'history',
+                      targetId: quoteNumber,
+                      searchQuery: quoteNumber,
+                      openDetail: true,
+                      nonce: notificationFocusNonceRef.current,
+                    });
+                    navigateToPage('history');
+                  }}
+                  onOpenBackorder={(backorderId) => {
+                    const matched = backorders.find((b) => b.id === backorderId);
+                    notificationFocusNonceRef.current += 1;
+                    setNotificationFocusTarget({
+                      page: 'backorder-records',
+                      targetId: backorderId,
+                      searchQuery: matched?.poNumber || matched?.customerName || undefined,
+                      openDetail: true,
+                      nonce: notificationFocusNonceRef.current,
+                    });
+                    navigateToPage('backorder-records');
+                  }}
                 />
               )}
 

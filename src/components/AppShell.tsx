@@ -901,9 +901,20 @@ export const AppShell: React.FC<AppShellProps> = ({
                 className="w-full h-full object-cover scale-[1.14]"
               />
             </button>
-            <h1 className="text-[15px] sm:text-[17px] font-semibold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
-              {activeTitle}
-            </h1>
+            <div className="min-w-0 flex flex-col">
+              <h1 className="text-[15px] sm:text-[17px] font-semibold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate leading-tight">
+                {activeTitle}
+              </h1>
+              <button
+                type="button"
+                onClick={() => setSyncInfoOpen(true)}
+                aria-label={t('ข้อมูลการซิงค์และเวลาอัปเดตล่าสุด', 'Sync status and last updated time')}
+                className="sm:hidden text-left text-[10.5px] text-[var(--macos-text-secondary)] tabular-nums leading-tight truncate cursor-pointer"
+              >
+                {t('อัปเดต ', 'Updated ')}
+                {syncDisplay.timeLabel}
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
@@ -933,7 +944,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               onClick={onManualSync}
               aria-label={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
               title={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
-              className="hidden sm:inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full macos-glass-btn text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
+              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-full macos-glass-btn text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing || sheetsSyncing ? 'animate-spin' : ''}`} />
               <span className="hidden lg:inline whitespace-nowrap">{t('ซิงค์', 'Sync')}</span>
@@ -1118,31 +1129,6 @@ export const AppShell: React.FC<AppShellProps> = ({
             isRefreshing={syncing || sheetsSyncing}
             className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden print:block print:overflow-visible"
           >
-            {/* Mobile Compact Sync Readout */}
-            <div className="sm:hidden shrink-0 mb-2 flex items-center justify-between gap-2 pb-2 border-b border-[var(--macos-hairline)] text-xs print:hidden">
-              <button
-                type="button"
-                onClick={() => setSyncInfoOpen(true)}
-                aria-label={t('ข้อมูลการซิงค์และเวลาอัปเดตล่าสุด', 'Sync status and last updated time')}
-                className="text-left min-w-0 flex-1 min-h-[36px] flex flex-col justify-center text-[var(--macos-text-secondary)]"
-              >
-                <span className="tabular-nums truncate">
-                  {t('อัปเดตล่าสุด : ', 'Last updated: ')}
-                  <strong className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                    {syncDisplay.timeLabel}
-                  </strong>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={onManualSync}
-                aria-label={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
-                className="shrink-0 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full border border-[var(--macos-hairline)] bg-white dark:bg-[#242428] text-[#1D1D1F] dark:text-[#F5F5F7] shadow-[var(--macos-inner-highlight),0_1px_2px_rgba(0,0,0,0.05)]"
-              >
-                <RefreshCw className={`w-4 h-4 ${syncing || sheetsSyncing ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-
             <div
               key={activePage}
               className="animate-page-enter flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden print:block print:overflow-visible"

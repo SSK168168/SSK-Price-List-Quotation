@@ -258,7 +258,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
       {/* Page Action Header */}
       <div className="shrink-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3">
         <div className="min-w-0">
-          <h2 className="text-base sm:text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+          <h2 className="hidden sm:block text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
             {t('รายการสินค้า', 'Product Catalog')}
           </h2>
           <p className="text-[11px] sm:text-sm text-[var(--macos-text-secondary)] tabular-nums">

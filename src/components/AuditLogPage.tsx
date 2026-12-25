@@ -181,24 +181,25 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
   const filterButtons: Array<{
     key: 'all' | AuditLogCategory;
     label: string;
+    shortLabel: string;
   }> = [
-    { key: 'all', label: t('ทั้งหมด', 'All') },
-    { key: 'product_price', label: t('แก้ไขราคาสินค้า', 'Price Edits') },
-    { key: 'payment_term', label: t('เปลี่ยนเงื่อนไขชำระ', 'Payment Terms') },
-    { key: 'quotation_delete', label: t('ลบใบเสนอราคา', 'Deleted Quotes') },
-    { key: 'backorder_delete', label: t('ลบค้างส่ง', 'Deleted Backorders') },
+    { key: 'all', label: t('ทั้งหมด', 'All'), shortLabel: t('ทั้งหมด', 'All') },
+    { key: 'product_price', label: t('แก้ไขราคาสินค้า', 'Price Edits'), shortLabel: t('ราคา', 'Prices') },
+    { key: 'payment_term', label: t('เปลี่ยนเงื่อนไขชำระ', 'Payment Terms'), shortLabel: t('เงื่อนไขชำระ', 'Terms') },
+    { key: 'quotation_delete', label: t('ลบใบเสนอราคา', 'Deleted Quotes'), shortLabel: t('ลบใบเสนอราคา', 'Quotes') },
+    { key: 'backorder_delete', label: t('ลบค้างส่ง', 'Deleted Backorders'), shortLabel: t('ลบค้างส่ง', 'Backorders') },
   ];
 
   return (
     <div className="flex flex-col gap-3 flex-1 min-w-0 min-h-0 overflow-hidden w-full">
-      {/* macOS Pane Header */}
-      <header className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-0.5">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* macOS Pane Header (heading hidden on mobile to avoid duplicating top bar title) */}
+      <header className="shrink-0 flex items-center justify-end sm:justify-between gap-2.5 px-0.5">
+        <div className="hidden sm:flex items-center gap-3 min-w-0">
           <div className="min-w-0">
             <h2 className="text-[19px] sm:text-[21px] font-bold tracking-[-0.025em] text-[#1D1D1F] dark:text-[#F5F5F7] leading-tight truncate">
               {t('ประวัติ', 'History')}
             </h2>
-            <p className="hidden sm:block text-[12px] text-[var(--macos-text-secondary)] truncate">
+            <p className="text-[12px] text-[var(--macos-text-secondary)] truncate">
               {t(
                 'บันทึกเวลา ค่าเดิม–ค่าใหม่ และรายการที่ถูกลบย้อนหลัง',
                 'Tracks timestamps, before/after values, and deleted records.'
@@ -207,13 +208,13 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
           {onDeleteAll && (
             <button
               type="button"
               onClick={onDeleteAll}
               disabled={refreshing || auditLogs.length === 0}
-              className="h-[34px] px-3.5 rounded-full macos-glass-btn hover:!bg-[#FF3B30]/[0.09] dark:hover:!bg-[#FF453A]/[0.16] text-[12px] font-medium text-[#D70015] dark:text-[#FF453A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all"
+              className="min-h-[38px] sm:min-h-[34px] px-3.5 rounded-full macos-glass-btn hover:!bg-[#FF3B30]/[0.09] dark:hover:!bg-[#FF453A]/[0.16] text-[12px] font-medium text-[#D70015] dark:text-[#FF453A] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-all"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{t('ล้างประวัติทั้งหมด', 'Clear All')}</span>
@@ -224,7 +225,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
               type="button"
               onClick={handleManualRefresh}
               disabled={refreshing}
-              className="h-[34px] px-3.5 rounded-full macos-glass-btn text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-all"
+              className="min-h-[38px] sm:min-h-[34px] px-3.5 rounded-full macos-glass-btn text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 transition-all"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               <span>{t('รีเฟรชประวัติ', 'Refresh')}</span>
@@ -235,42 +236,49 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
 
       {/* Unified macOS Segmented Control + Search Field Toolbar */}
       <div className="shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-        <div
-          role="tablist"
-          aria-label={t('ตัวกรองประเภทประวัติ', 'History category filter')}
-          className="flex items-center overflow-x-auto max-w-full p-[3px] rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-[var(--macos-hairline-subtle)] gap-[2px] self-start"
-        >
-          {filterButtons.map((btn) => {
-            const active = category === btn.key;
-            return (
-              <button
-                key={btn.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setCategory(btn.key);
-                  setCurrentPage(1);
-                }}
-                className={`shrink-0 whitespace-nowrap h-[29px] px-3 rounded-full text-[12px] inline-flex items-center gap-1.5 transition-[background-color,color,box-shadow,transform] duration-150 cursor-pointer active:scale-[0.97] ${
-                  active
-                    ? 'bg-white/95 dark:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_1px_3px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_6px_rgba(0,0,0,0.32)]'
-                    : 'text-[#1D1D1F]/70 dark:text-[#E5E5EA]/70 hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] font-medium'
-                }`}
-              >
-                <span>{btn.label}</span>
-                <span
-                  className={`text-[11px] tabular-nums ${
+        <div className="relative max-w-full self-start">
+          <div
+            role="tablist"
+            aria-label={t('ตัวกรองประเภทประวัติ', 'History category filter')}
+            className="flex items-center overflow-x-auto max-w-full p-[3px] pr-6 sm:pr-[3px] rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-[var(--macos-hairline-subtle)] gap-[2px]"
+          >
+            {filterButtons.map((btn) => {
+              const active = category === btn.key;
+              return (
+                <button
+                  key={btn.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setCategory(btn.key);
+                    setCurrentPage(1);
+                  }}
+                  className={`shrink-0 whitespace-nowrap min-h-[38px] sm:min-h-[30px] px-3 rounded-full text-[12px] inline-flex items-center gap-1.5 transition-[background-color,color,box-shadow,transform] duration-150 cursor-pointer active:scale-[0.97] ${
                     active
-                      ? 'text-[#007AFF] dark:text-[#409CFF] font-semibold'
-                      : 'text-[var(--macos-text-secondary)]'
+                      ? 'bg-white/95 dark:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_1px_3px_rgba(15,23,42,0.08),0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_6px_rgba(0,0,0,0.32)]'
+                      : 'text-[#1D1D1F]/70 dark:text-[#E5E5EA]/70 hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] font-medium'
                   }`}
                 >
-                  {counts[btn.key].toLocaleString('en-US')}
-                </span>
-              </button>
-            );
-          })}
+                  <span className="sm:hidden">{btn.shortLabel}</span>
+                  <span className="hidden sm:inline">{btn.label}</span>
+                  <span
+                    className={`text-[11px] tabular-nums ${
+                      active
+                        ? 'text-[#007AFF] dark:text-[#409CFF] font-semibold'
+                        : 'text-[var(--macos-text-secondary)]'
+                    }`}
+                  >
+                    {counts[btn.key].toLocaleString('en-US')}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div
+            aria-hidden="true"
+            className="sm:hidden pointer-events-none absolute inset-y-0 right-0 w-7 rounded-r-full bg-gradient-to-l from-[var(--macos-bg,#F2F2F7)]/90 dark:from-[#0B111B]/85 to-transparent"
+          />
         </div>
 
         <div className="relative w-full lg:w-[340px] xl:w-[380px] shrink-0">
@@ -324,10 +332,10 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
         </div>
       </div>
 
-      {/* macOS Inset Grouped History List */}
-      <div className="flex-1 min-h-0 flex flex-col macos-panel rounded-2xl overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+      {/* macOS Inset Grouped History List (hugs content cleanly instead of stretching empty space) */}
+      <div className="min-h-0 max-h-full flex flex-col macos-panel rounded-2xl overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
         {pageItems.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center py-14 px-4 text-center space-y-1.5">
+          <div className="flex flex-col items-center justify-center py-14 px-4 text-center space-y-1.5">
             <ShieldCheck className="w-8 h-8 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
             <div className="text-[13.5px] font-semibold text-[#1D1D1F]/80 dark:text-[#F5F5F7]/80">
               {auditLogs.length === 0
@@ -344,7 +352,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
         ) : (
           <div
             ref={listScrollRef}
-            className="flex-1 min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]"
+            className="min-h-0 overflow-y-auto scroll-touch divide-y divide-[var(--macos-hairline-subtle)]"
           >
             {pageItems.map((entry, idx) => {
               const isExpanded = expandedId === entry.id;

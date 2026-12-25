@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -8,7 +8,6 @@ import {
   FileText,
   Info,
   Package,
-  PieChart,
   ShoppingBag,
   Truck,
   UserCheck,
@@ -16,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { CategoryIcon } from './CategoryIcon';
+import { canViewBackorderRecords, formatBackorderDateDisplay } from '../shared/backorderUtils';
 import { buildCategoryCards } from '../shared/categoryRules';
 import { getCategoryVisualTheme } from '../shared/categoryVisuals';
 import {
@@ -25,6 +25,8 @@ import {
   stripLeadingActorFromMessage,
   type ActorNameSource,
 } from '../shared/notificationHelpers';
+import { formatPrice } from '../shared/quotationMath';
+import { sortQuotationsForHistory } from '../shared/quotationSort';
 import { formatNotificationTimestamp } from '../shared/syncDisplay';
 import type {
   ActiveUserPresence,
@@ -33,6 +35,7 @@ import type {
   NotificationCategory,
   PageId,
   Product,
+  QuotationRecord,
   RealtimeNotification,
   UserAccount,
   UserRole,
@@ -41,6 +44,7 @@ import type {
 interface HomePageProps {
   products: Product[];
   backorders: BackorderRecord[];
+  quotations?: QuotationRecord[];
   categoryRules: CategoryRuleItem[];
   customersCount: number;
   quotationsCount: number;
@@ -54,6 +58,8 @@ interface HomePageProps {
   onSelectCategory: (categoryKey: string) => void;
   onOpenNotifications?: (notificationId?: string) => void;
   onSelectActivity?: (notificationId: string) => void;
+  onOpenQuotation?: (quoteNumber: string) => void;
+  onOpenBackorder?: (backorderId: string) => void;
 }
 
 function renderActivityIcon(category: NotificationCategory) {
@@ -93,6 +99,7 @@ function getActivityIconTone(category: NotificationCategory): string {
 export const HomePage: React.FC<HomePageProps> = ({
   products,
   backorders,
+  quotations = [],
   categoryRules,
   customersCount,
   quotationsCount,
@@ -101,12 +108,17 @@ export const HomePage: React.FC<HomePageProps> = ({
   onlineUsers = [],
   currentUser,
   unreadNotifications = 0,
+  userRole,
   onNavigate,
   onSelectCategory,
   onOpenNotifications,
   onSelectActivity,
+  onOpenQuotation,
+  onOpenBackorder,
 }) => {
   const { lang, t } = useLanguage();
+  const canSeeBackorders = canViewBackorderRecords(userRole);
+  const [recentTab, setRecentTab] = useState<'quotations' | 'backorders'>('quotations');
 
   const totalProducts = products.length;
   const categoryCards = useMemo(
@@ -116,6 +128,20 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const totalBackorders = backorders.length;
   const recentActivities = useMemo(() => notifications.slice(0, 10), [notifications]);
+  const latestQuotations = useMemo(
+    () => sortQuotationsForHistory(quotations, 'newest').slice(0, 6),
+    [quotations]
+  );
+  const latestBackorders = useMemo(() => {
+    return [...backorders]
+      .sort((a, b) => {
+        const ta = Date.parse(a.updatedAt || a.date || '') || 0;
+        const tb = Date.parse(b.updatedAt || b.date || '') || 0;
+        return tb - ta;
+      })
+      .slice(0, 6);
+  }, [backorders]);
+  const activeRecentTab = canSeeBackorders ? recentTab : 'quotations';
   const currentUserKey = String(currentUser?.username || '').trim().toLowerCase();
   const categoryGridCols =
     categoryCards.length <= 2
@@ -130,8 +156,8 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scroll-touch flex flex-col gap-3 sm:gap-3.5 pb-4 lg:pb-1 w-full max-w-full overflow-x-hidden">
-      {/* Row 1: macOS Category Cards Section (7×2 balanced on xl desktop, zero orphan cards) */}
-      <section className="shrink-0 space-y-2">
+      {/* Row 1: macOS Category Cards Section (compact horizontal strip on mobile, 7×2 grid on xl desktop) */}
+      <section className="order-2 lg:order-1 shrink-0 space-y-2">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-6 h-6 rounded-lg bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 flex items-center justify-center text-[#007AFF] dark:text-[#0A84FF] shrink-0">
@@ -154,48 +180,50 @@ export const HomePage: React.FC<HomePageProps> = ({
           </button>
         </div>
 
-        {/* Balanced Category Cards Grid: fills full width evenly for both small counts (4) and 14 categories (7×2) */}
-        <div className={`grid ${categoryGridCols} gap-2 sm:gap-2.5`}>
-          {categoryCards.map((cat) => {
-            const theme = getCategoryVisualTheme(cat.name, cat.codes);
+        {/* Horizontal snap-scroll on mobile so primary actions fit above the fold; balanced grid on sm+ */}
+        <div className="relative">
+          <div className={`flex sm:grid ${categoryGridCols} gap-2 sm:gap-2.5 overflow-x-auto sm:overflow-visible snap-x snap-mandatory sm:snap-none pb-1 sm:pb-0 -mx-0.5 px-0.5 sm:mx-0 sm:px-0`}>
+            {categoryCards.map((cat) => {
+              const theme = getCategoryVisualTheme(cat.name, cat.codes);
 
-            return (
-              <button
-                key={cat.key}
-                type="button"
-                title={cat.name}
-                data-visual-key={theme.visualKey}
-                onClick={() => onSelectCategory(cat.key)}
-                className="w-full text-left macos-panel px-3 py-2.5 hover:-translate-y-[1px] hover:bg-white/95 dark:hover:bg-white/[0.06] hover:border-black/[0.12] dark:hover:border-white/[0.14] transition-[transform,background-color,border-color,box-shadow] duration-150 cursor-pointer group flex flex-col justify-between gap-2 min-w-0 rounded-[18px] overflow-hidden active:scale-[0.985]"
-              >
-                <div className="flex items-center justify-between gap-2 w-full min-w-0">
-                  <div
-                    className={`w-8 h-8 rounded-[11px] ${theme.bg} ${theme.text} flex items-center justify-center shrink-0 border ${theme.border} shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]`}
-                  >
-                    <CategoryIcon visualKey={theme.visualKey} className="w-4 h-4" />
-                  </div>
-                  <div className="text-right min-w-0">
-                    <div className="text-[14px] sm:text-[15px] font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums leading-tight">
-                      {cat.count.toLocaleString('en-US')}
+              return (
+                <button
+                  key={cat.key}
+                  type="button"
+                  title={cat.name}
+                  data-visual-key={theme.visualKey}
+                  onClick={() => onSelectCategory(cat.key)}
+                  className="shrink-0 w-[142px] sm:w-full snap-start text-left macos-panel px-3 py-2.5 hover:-translate-y-[1px] hover:bg-white/95 dark:hover:bg-white/[0.06] hover:border-black/[0.12] dark:hover:border-white/[0.14] transition-[transform,background-color,border-color,box-shadow] duration-150 cursor-pointer group flex flex-col justify-between gap-2 min-w-0 rounded-[18px] overflow-hidden active:scale-[0.985]"
+                >
+                  <div className="flex items-center justify-between gap-2 w-full min-w-0">
+                    <div
+                      className={`w-8 h-8 rounded-[11px] ${theme.bg} ${theme.text} flex items-center justify-center shrink-0 border ${theme.border} shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]`}
+                    >
+                      <CategoryIcon visualKey={theme.visualKey} className="w-4 h-4" />
                     </div>
-                    <div className="text-[10px] font-normal text-[var(--macos-text-secondary)] leading-tight">
-                      {t('รายการ', 'items')}
+                    <div className="text-right min-w-0">
+                      <div className="text-[14px] sm:text-[15px] font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums leading-tight">
+                        {cat.count.toLocaleString('en-US')}
+                      </div>
+                      <div className="text-[10px] font-normal text-[var(--macos-text-secondary)] leading-tight">
+                        {t('รายการ', 'items')}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <h4 className="text-[12px] sm:text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors leading-[1.35] line-clamp-2 break-words min-h-[2.7em]">
-                  {cat.name}
-                </h4>
-              </button>
-            );
-          })}
+                  <h4 className="text-[12px] sm:text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors leading-[1.35] line-clamp-2 break-words min-h-[2.7em]">
+                    {cat.name}
+                  </h4>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      {/* Row 2: Equal-height Responsive 3-Column Bento Grid */}
-      <div className="lg:flex-1 lg:min-h-[340px] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-3.5 items-stretch">
+      {/* Row 2: On mobile, children join root flex order so Backorder KPI + Quick Actions appear first */}
+      <div className="contents lg:order-2 lg:flex-1 lg:min-h-[340px] lg:grid lg:grid-cols-12 lg:gap-3.5 lg:items-stretch">
         {/* Column 1: Recent Activity */}
-        <section className="md:col-span-1 lg:col-span-4 macos-panel p-3.5 sm:p-4 flex flex-col min-w-0 min-h-0 lg:h-full rounded-[20px]">
+        <section className="order-3 shrink-0 lg:order-1 lg:col-span-4 lg:shrink lg:min-h-0 lg:h-full macos-panel p-3.5 sm:p-4 flex flex-col min-w-0 rounded-[20px]">
           <div className="shrink-0 pb-2.5 border-b border-[var(--macos-hairline-subtle)] flex items-center justify-between gap-2">
             <div className="min-w-0 flex items-center gap-2">
               <div className="w-6 h-6 rounded-lg bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 flex items-center justify-center text-[#007AFF] dark:text-[#0A84FF] shrink-0">
@@ -221,7 +249,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             )}
           </div>
 
-          <div className="flex-1 min-h-0 max-h-[420px] lg:max-h-none divide-y divide-[var(--macos-hairline-subtle)] overflow-y-auto scroll-touch pt-1 pr-1">
+          <div className="lg:flex-1 lg:min-h-0 max-h-[360px] lg:max-h-none divide-y divide-[var(--macos-hairline-subtle)] overflow-y-auto scroll-touch pt-1 pr-1">
             {recentActivities.length === 0 ? (
               <div className="py-10 flex flex-col items-center justify-center text-center px-4">
                 <Bell className="w-8 h-8 text-[#C7C7CC] dark:text-[#636366] mb-2" />
@@ -300,6 +328,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                         </span>
                       </div>
                     </div>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="w-3.5 h-3.5 text-[var(--macos-text-secondary)]/55 group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] shrink-0 self-center transition-colors"
+                    />
                   </button>
                 );
               })
@@ -307,8 +339,8 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </section>
 
-        {/* Column 2: Backorder KPI + Quick Shortcuts */}
-        <div className="md:col-span-1 lg:col-span-3 flex flex-col gap-3 min-w-0 min-h-0 lg:h-full">
+        {/* Column 2: Backorder KPI + Quick Shortcuts (first on mobile) */}
+        <div className="order-1 shrink-0 lg:order-2 lg:col-span-3 lg:shrink lg:min-h-0 lg:h-full flex flex-col gap-3 min-w-0">
           {/* Backorder Records KPI Card */}
           <button
             type="button"
@@ -340,7 +372,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           </button>
 
           {/* Quick Actions Panel */}
-          <section className="flex-1 min-h-0 macos-panel p-3.5 sm:p-4 flex flex-col justify-between gap-3 min-w-0 rounded-[20px]">
+          <section className="shrink-0 lg:flex-1 lg:min-h-0 macos-panel p-3.5 sm:p-4 flex flex-col justify-between gap-3 min-w-0 rounded-[20px]">
             <div className="space-y-3">
               <div>
                 <h3 className="text-sm font-bold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7]">
@@ -415,92 +447,214 @@ export const HomePage: React.FC<HomePageProps> = ({
           </section>
         </div>
 
-        {/* Column 3: Category Share Horizontal Bars */}
-        <section className="md:col-span-2 lg:col-span-5 macos-panel p-3.5 sm:p-4 flex flex-col min-w-0 min-h-0 lg:h-full rounded-[20px]">
-          <div className="shrink-0 pb-2.5 border-b border-[var(--macos-hairline-subtle)] space-y-0.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-6 h-6 rounded-lg bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 flex items-center justify-center text-[#007AFF] dark:text-[#0A84FF] shrink-0">
-                  <PieChart className="w-3.5 h-3.5 shrink-0" />
-                </div>
-                <h3 className="text-sm font-bold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
-                  {t('สัดส่วนจำนวนสินค้าแยกตามประเภท', 'Product Distribution by Category')}
-                </h3>
+        {/* Column 3: Latest Quotations & Backorders (replaces duplicate category share chart) */}
+        <section className="order-4 shrink-0 lg:order-3 lg:col-span-5 lg:shrink lg:min-h-0 lg:h-full macos-panel p-3.5 sm:p-4 flex flex-col min-w-0 rounded-[20px]">
+          <div className="shrink-0 pb-2.5 border-b border-[var(--macos-hairline-subtle)] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div
+                className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                  activeRecentTab === 'quotations'
+                    ? 'bg-[#007AFF]/12 text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#409CFF]'
+                    : 'bg-[#FF9500]/15 text-[#FF9500] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A]'
+                }`}
+              >
+                {activeRecentTab === 'quotations' ? (
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Truck className="w-3.5 h-3.5 shrink-0" />
+                )}
               </div>
-              <span className="text-xs font-mono-nums font-bold text-[#007AFF] dark:text-[#0A84FF] tabular-nums shrink-0">
-                {totalProducts.toLocaleString('en-US')} {t('รายการ', 'items')}
-              </span>
+              <h3 className="text-sm font-bold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
+                {activeRecentTab === 'quotations'
+                  ? t('ใบเสนอราคาล่าสุด', 'Latest Quotations')
+                  : t('รายการค้างส่งล่าสุด', 'Latest Backorders')}
+              </h3>
             </div>
-            <p className="text-[11px] text-[var(--macos-text-secondary)]">
-              {t('สัดส่วนเปอร์เซ็นต์เทียบกับจำนวนสินค้าทั้งหมดในระบบ', 'Percentage share against total catalog in system')}
-            </p>
-          </div>
 
-          {/* Segmented Top Proportional Bar */}
-          <div className="pt-2.5 pb-2 shrink-0">
-            <div className="w-full h-2.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden flex p-0.5 gap-0.5 border border-[var(--macos-hairline-subtle)]">
-              {categoryCards.map((cat) => {
-                const pct = totalProducts > 0 ? (cat.count / totalProducts) * 100 : 0;
-                if (pct < 0.5) return null;
-                const theme = getCategoryVisualTheme(cat.name, cat.codes);
-                return (
-                  <div
-                    key={cat.key}
-                    title={`${cat.name}: ${cat.count.toLocaleString()} (${Math.round(pct)}%)`}
-                    className={`h-full first:rounded-l-full last:rounded-r-full ${theme.bar} transition-all duration-300`}
-                    style={{ width: `${pct}%` }}
-                  />
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Category List */}
-          <div className="flex-1 min-h-0 max-h-[320px] lg:max-h-none divide-y divide-[var(--macos-hairline-subtle)] overflow-y-auto scroll-touch pr-1">
-            {categoryCards.map((cat) => {
-              const pct = totalProducts > 0 ? Math.round((cat.count / totalProducts) * 100) : 0;
-              const theme = getCategoryVisualTheme(cat.name, cat.codes);
-
-              return (
+            {canSeeBackorders ? (
+              <div
+                role="tablist"
+                aria-label={t('เลือกรายการล่าสุด', 'Recent records tab')}
+                className="flex items-center p-[2px] rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-[var(--macos-hairline-subtle)] gap-[2px] shrink-0"
+              >
                 <button
-                  key={cat.key}
                   type="button"
-                  onClick={() => onSelectCategory(cat.key)}
-                  className="w-full text-left py-2 px-1.5 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.05] transition-colors cursor-pointer group flex flex-col gap-1"
+                  role="tab"
+                  aria-selected={activeRecentTab === 'quotations'}
+                  onClick={() => setRecentTab('quotations')}
+                  className={`min-h-[30px] px-2.5 rounded-full text-[11px] inline-flex items-center gap-1 transition-all cursor-pointer ${
+                    activeRecentTab === 'quotations'
+                      ? 'bg-white/95 dark:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] font-semibold shadow-xs'
+                      : 'text-[var(--macos-text-secondary)] font-medium hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span
-                        className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${theme.bg} ${theme.text}`}
-                      >
-                        <CategoryIcon visualKey={theme.visualKey} className="w-3 h-3" />
-                      </span>
-                      <span className="text-[12px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors truncate leading-tight">
-                        {cat.name}
-                      </span>
-                    </div>
-                    <div className="flex items-baseline gap-1 text-[11px] font-mono-nums font-bold text-[#1D1D1F] dark:text-[#F5F5F7] shrink-0">
-                      <span>{cat.count.toLocaleString('en-US')}</span>
-                      <span className="text-[10px] font-normal text-[var(--macos-text-secondary)]">
-                        ({pct}%)
-                      </span>
-                    </div>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${theme.bar} transition-all duration-500`}
-                      style={{ width: `${Math.max(pct, 1.5)}%` }}
-                    />
-                  </div>
+                  <span>{t('ใบเสนอราคา', 'Quotes')}</span>
+                  <span className="tabular-nums opacity-75">{quotationsCount}</span>
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeRecentTab === 'backorders'}
+                  onClick={() => setRecentTab('backorders')}
+                  className={`min-h-[30px] px-2.5 rounded-full text-[11px] inline-flex items-center gap-1 transition-all cursor-pointer ${
+                    activeRecentTab === 'backorders'
+                      ? 'bg-white/95 dark:bg-white/[0.15] text-[#1D1D1F] dark:text-[#F5F5F7] font-semibold shadow-xs'
+                      : 'text-[var(--macos-text-secondary)] font-medium hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
+                  }`}
+                >
+                  <span>{t('ค้างส่ง', 'Backorders')}</span>
+                  <span className="tabular-nums opacity-75">{totalBackorders}</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigate('history')}
+                className="text-[11px] font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:underline shrink-0 cursor-pointer py-0.5 px-1.5 rounded-lg hover:bg-[#007AFF]/8 transition-colors"
+              >
+                {t('ดูทั้งหมด', 'View all')}
+              </button>
+            )}
+          </div>
+
+          <div className="lg:flex-1 lg:min-h-0 max-h-[340px] lg:max-h-none divide-y divide-[var(--macos-hairline-subtle)] overflow-y-auto scroll-touch pt-1 pr-1">
+            {activeRecentTab === 'quotations' ? (
+              latestQuotations.length === 0 ? (
+                <div className="py-10 flex flex-col items-center justify-center text-center px-4">
+                  <FileText className="w-8 h-8 text-[#C7C7CC] dark:text-[#636366] mb-2" />
+                  <p className="text-xs font-medium text-[var(--macos-text-secondary)]">
+                    {t('ยังไม่มีใบเสนอราคาในระบบ', 'No quotations yet')}
+                  </p>
+                </div>
+              ) : (
+                latestQuotations.map((q) => (
+                  <button
+                    key={q.quoteNumber}
+                    type="button"
+                    onClick={() =>
+                      onOpenQuotation ? onOpenQuotation(q.quoteNumber) : onNavigate('history')
+                    }
+                    className="w-full text-left py-2.5 px-2 flex items-center gap-2.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.05] rounded-xl transition-colors cursor-pointer group"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-[#007AFF]/10 text-[#007AFF] dark:bg-[#0A84FF]/18 dark:text-[#409CFF] flex items-center justify-center shrink-0">
+                      <FileText className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors truncate">
+                          {q.customerName || '-'}
+                          {q.customerBranch ? ` (${q.customerBranch})` : ''}
+                        </span>
+                        <span className="text-[12px] font-mono-nums font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums shrink-0">
+                          {formatPrice(q.grandTotal)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--macos-text-secondary)] tabular-nums mt-0.5">
+                        <span className="font-mono-nums font-medium text-[#007AFF] dark:text-[#409CFF]">
+                          {q.quoteNumber}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{q.date}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {q.items.length} {t('รายการ', 'items')}
+                        </span>
+                      </div>
+                    </div>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="w-3.5 h-3.5 text-[var(--macos-text-secondary)]/55 group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] shrink-0 transition-colors"
+                    />
+                  </button>
+                ))
+              )
+            ) : latestBackorders.length === 0 ? (
+              <div className="py-10 flex flex-col items-center justify-center text-center px-4">
+                <Truck className="w-8 h-8 text-[#C7C7CC] dark:text-[#636366] mb-2" />
+                <p className="text-xs font-medium text-[var(--macos-text-secondary)]">
+                  {t('ยังไม่มีรายการค้างส่ง', 'No backorders yet')}
+                </p>
+              </div>
+            ) : (
+              latestBackorders.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() =>
+                    onOpenBackorder ? onOpenBackorder(b.id) : onNavigate('backorder-records')
+                  }
+                  className="w-full text-left py-2.5 px-2 flex items-center gap-2.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.05] rounded-xl transition-colors cursor-pointer group"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-[#FF9500]/14 text-amber-700 dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A] flex items-center justify-center shrink-0">
+                    <Truck className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors truncate">
+                        {b.customerName || '-'}
+                        {b.customerBranch ? ` (${b.customerBranch})` : ''}
+                      </span>
+                      <span className="text-[12px] font-mono-nums font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums shrink-0">
+                        {formatPrice(b.grandTotal)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--macos-text-secondary)] tabular-nums mt-0.5">
+                      {b.poNumber && (
+                        <>
+                          <span className="font-mono-nums font-medium text-amber-700 dark:text-[#FF9F0A]">
+                            {b.poNumber}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      )}
+                      <span>{formatBackorderDateDisplay(b.date, lang)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {b.items.length} {t('รายการ', 'items')}
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="w-3.5 h-3.5 text-[var(--macos-text-secondary)]/55 group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] shrink-0 transition-colors"
+                  />
+                </button>
+              ))
+            )}
+          </div>
+
+          <div className="shrink-0 pt-2.5 mt-1 border-t border-[var(--macos-hairline-subtle)] flex items-center justify-between text-[11px]">
+            <span className="text-[var(--macos-text-secondary)] tabular-nums">
+              {activeRecentTab === 'quotations'
+                ? t(
+                    `แสดงล่าสุด ${latestQuotations.length} จาก ${quotationsCount} ใบ`,
+                    `Showing ${latestQuotations.length} of ${quotationsCount}`
+                  )
+                : t(
+                    `แสดงล่าสุด ${latestBackorders.length} จาก ${totalBackorders} รายการ`,
+                    `Showing ${latestBackorders.length} of ${totalBackorders}`
+                  )}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate(activeRecentTab === 'quotations' ? 'history' : 'backorder-records')
+              }
+              className="font-semibold text-[#007AFF] dark:text-[#0A84FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <span>
+                {activeRecentTab === 'quotations'
+                  ? t('ดูประวัติทั้งหมด', 'All quotations')
+                  : t('ดูค้างส่งทั้งหมด', 'All backorders')}
+              </span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
           </div>
         </section>
       </div>
 
       {/* Embedded Plain Footer */}
-      <footer className="shrink-0 pt-0.5 text-[11px] text-[var(--macos-text-secondary)] text-center">
+      <footer className="order-5 shrink-0 pt-0.5 text-[11px] text-[var(--macos-text-secondary)] text-center">
         {t('ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'Srisongsakul Lohakit')}
       </footer>
     </div>

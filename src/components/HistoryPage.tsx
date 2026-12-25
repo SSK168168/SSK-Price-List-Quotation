@@ -183,7 +183,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     <div className="flex flex-col gap-2.5 sm:gap-4 flex-1 min-w-0 min-h-0 overflow-hidden print:block print:space-y-0 print:overflow-visible">
       <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2 print:hidden">
         <div>
-          <h2 className="text-base sm:text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7]">
+          <h2 className="hidden sm:block text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7]">
             {t('ประวัติใบเสนอราคา', 'Quotation History')}
           </h2>
           <p className="text-xs sm:text-sm text-[var(--macos-text-secondary)] tabular-nums">
