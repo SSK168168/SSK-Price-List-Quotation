@@ -773,15 +773,12 @@ const QuotationA4Page: React.FC<QuotationA4PageProps> = ({
           style={{
             marginTop: '4px',
             display: 'flex',
-            justifyContent: 'space-between',
+            justifyContent: 'flex-end',
             alignItems: 'center',
             fontSize: '11px',
             color: '#475569',
           }}
         >
-          <span>
-            {isEn ? `Quotation No. ${quoteNumber}` : `เลขที่ใบเสนอราคา ${quoteNumber}`}
-          </span>
           <span style={{ fontWeight: 600, color: '#1e293b' }}>
             {isEn
               ? `Page ${page.pageNumber}/${page.totalPages}`

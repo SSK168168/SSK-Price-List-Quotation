@@ -4968,6 +4968,7 @@ export default function App({
 
               {activePage === 'customers' && (
                 <CustomersPage
+                  key={`${user.username}:${user.role}`}
                   customers={customers}
                   userRole={user.role}
                   currentUsername={user.username}

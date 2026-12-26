@@ -1174,6 +1174,53 @@ function getAssignableUsersGas_(ss, mapping) {
   return out;
 }
 
+function getQueryParamGas_(rawPath, paramName) {
+  var qIndex = String(rawPath || '').indexOf('?');
+  if (qIndex === -1) return '';
+  var queryString = String(rawPath || '').slice(qIndex + 1);
+  var pairs = queryString.split('&');
+  var target = String(paramName || '');
+  for (var i = 0; i < pairs.length; i++) {
+    var eqIndex = pairs[i].indexOf('=');
+    var key = eqIndex === -1 ? pairs[i] : pairs[i].slice(0, eqIndex);
+    var decodedKey = '';
+    try {
+      decodedKey = decodeURIComponent(key.replace(/\+/g, ' '));
+    } catch (_e) {
+      decodedKey = key;
+    }
+    if (decodedKey === target) {
+      var val = eqIndex === -1 ? '' : pairs[i].slice(eqIndex + 1);
+      try {
+        return decodeURIComponent(val.replace(/\+/g, ' ')).trim();
+      } catch (_e2) {
+        return String(val || '').trim();
+      }
+    }
+  }
+  return '';
+}
+
+function filterCustomersByOwnerGas_(customers, rawOwner) {
+  var list = Array.isArray(customers) ? customers : [];
+  var clean = String(rawOwner || '').trim();
+  if (!clean || clean.toLowerCase() === 'all') return list.slice();
+  var target = clean.toLowerCase();
+  var isUnassigned = target === '__unassigned__';
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    var c = list[i];
+    if (!c) continue;
+    var ownerKey = String(c.ownerUsername || '').trim().toLowerCase();
+    if (isUnassigned) {
+      if (!ownerKey) out.push(c);
+    } else if (ownerKey === target) {
+      out.push(c);
+    }
+  }
+  return out;
+}
+
 /**
  * Main RPC entry point invoked from React via google.script.run.gasApiDispatch(req)
  */
@@ -1242,6 +1289,10 @@ function gasApiDispatch(request) {
     }
 
     if (method === 'GET' && path === '/api/sync') {
+      var syncOwnerParam = String(getQueryParamGas_(rawPath, 'owner') || body.owner || '').trim();
+      if (syncOwnerParam && !isPrivilegedRoleGas_(actor.role)) {
+        return errRes_(403, 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่กรองผู้รับผิดชอบได้');
+      }
       var isFresh = rawPath.indexOf('fresh=1') !== -1 || Boolean(body.fresh);
       if (isFresh) {
         invalidateAllCaches_(ss, mapping);
@@ -1269,6 +1320,17 @@ function gasApiDispatch(request) {
     // Customers
     if (method === 'POST' && path === '/api/customers/bulk-assign-owner') {
       return handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body);
+    }
+    if (method === 'GET' && path === '/api/customers') {
+      var listOwnerParam = String(getQueryParamGas_(rawPath, 'owner') || body.owner || '').trim();
+      if (listOwnerParam && !isPrivilegedRoleGas_(actor.role)) {
+        return errRes_(403, 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่กรองผู้รับผิดชอบได้');
+      }
+      var allCustList = readCustomers_(ss, mapping.customers);
+      var visibleCustList = isPrivilegedRoleGas_(actor.role)
+        ? (listOwnerParam ? filterCustomersByOwnerGas_(allCustList, listOwnerParam) : allCustList)
+        : filterCustomersForActorGas_(actor, allCustList);
+      return { success: true, status: 200, customers: visibleCustList };
     }
     if (method === 'GET' && path.indexOf('/api/customers/') === 0) {
       var reqCustId = decodeURIComponent(path.slice('/api/customers/'.length));

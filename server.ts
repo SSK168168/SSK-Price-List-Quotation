@@ -54,6 +54,7 @@ import {
   filterNotificationsForActor,
   filterQuotationsForActor,
 } from './src/shared/ownershipRules.ts';
+import { filterCustomersByOwner } from './src/shared/customerOwnerFilter.ts';
 import {
   buildExportFilename,
   buildSafeContentDisposition,
@@ -609,6 +610,14 @@ export async function startServer(options: StartServerOptions = {}) {
       res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
       return;
     }
+    const rawOwnerQuery = typeof req.query.owner === 'string' ? req.query.owner.trim() : '';
+    if (rawOwnerQuery && !canAssignCustomerOwners(actor.role)) {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่กรองผู้รับผิดชอบได้',
+      });
+      return;
+    }
     if (
       serviceAccountProvider.getPublicStatus().configured &&
       store.getSheetsConfig()?.autoSyncEnabled
@@ -861,6 +870,29 @@ export async function startServer(options: StartServerOptions = {}) {
   });
 
   // Customers
+  app.get('/api/customers', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const rawOwnerQuery = typeof req.query.owner === 'string' ? req.query.owner.trim() : '';
+    if (rawOwnerQuery && !canAssignCustomerOwners(actor.role)) {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่กรองผู้รับผิดชอบได้',
+      });
+      return;
+    }
+    const snap = store.getSnapshot();
+    const visible = canAssignCustomerOwners(actor.role)
+      ? rawOwnerQuery
+        ? filterCustomersByOwner(snap.customers, rawOwnerQuery)
+        : snap.customers
+      : filterCustomersForActor(actor, snap.customers);
+    res.json({ success: true, customers: visible });
+  });
+
   app.get('/api/customers/:id', (req, res) => {
     const actor = getActor(req);
     if (!actor) {

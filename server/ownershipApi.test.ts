@@ -288,6 +288,66 @@ test('Express API and WebSocket enforce signed sessions, per-Sale isolation, cas
       });
     });
     assert.deepEqual(wsSnapshot.customers.map((c) => c.code), ['CB-01']);
+
+    // 11. Owner filter API enforcement: Super Admin & Admin can filter; Sale is strictly forbidden (403)
+    const custUnassignedRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: saToken },
+      body: JSON.stringify({ code: 'CU-01', name: 'Unassigned Shop', paymentTerm: '30', ownerUsername: '' }),
+    });
+    assert.equal(custUnassignedRes.status, 200);
+
+    const totalInStore = testStore.getSnapshot().customers.length;
+    const saFilterAll = await fetch(`${baseUrl}/api/customers?owner=all`, {
+      headers: { [SESSION_TOKEN_HEADER]: saToken },
+    });
+    assert.equal(saFilterAll.status, 200);
+    const saFilterAllJson = (await saFilterAll.json()) as { customers: Array<{ code: string }> };
+    assert.equal(saFilterAllJson.customers.length, totalInStore);
+
+    const adminFilterUnassigned = await fetch(`${baseUrl}/api/customers?owner=__unassigned__`, {
+      headers: { [SESSION_TOKEN_HEADER]: adminToken },
+    });
+    assert.equal(adminFilterUnassigned.status, 200);
+    const adminFilterUnassignedJson = (await adminFilterUnassigned.json()) as {
+      customers: Array<{ code: string; ownerUsername?: string }>;
+    };
+    assert.ok(adminFilterUnassignedJson.customers.some((c) => c.code === 'CU-01'));
+    assert.ok(adminFilterUnassignedJson.customers.every((c) => !String(c.ownerUsername || '').trim()));
+
+    const adminFilterSaleB = await fetch(`${baseUrl}/api/customers?owner=SALEB`, {
+      headers: { [SESSION_TOKEN_HEADER]: adminToken },
+    });
+    assert.equal(adminFilterSaleB.status, 200);
+    const adminFilterSaleBJson = (await adminFilterSaleB.json()) as { customers: Array<{ code: string }> };
+    assert.deepEqual(adminFilterSaleBJson.customers.map((c) => c.code), ['CB-01']);
+
+    // Display name must not match
+    const adminFilterByName = await fetch(`${baseUrl}/api/customers?owner=${encodeURIComponent('Sale B')}`, {
+      headers: { [SESSION_TOKEN_HEADER]: adminToken },
+    });
+    assert.equal(adminFilterByName.status, 200);
+    const adminFilterByNameJson = (await adminFilterByName.json()) as { customers: Array<{ code: string }> };
+    assert.deepEqual(adminFilterByNameJson.customers, []);
+
+    // Sale calling GET /api/customers without ?owner= sees only own customers
+    const saleAListRes = await fetch(`${baseUrl}/api/customers`, {
+      headers: { [SESSION_TOKEN_HEADER]: saleAToken },
+    });
+    assert.equal(saleAListRes.status, 200);
+    const saleAListJson = (await saleAListRes.json()) as { customers: Array<{ code: string }> };
+    assert.deepEqual(saleAListJson.customers.map((c) => c.code).sort(), ['CA-01', 'CL-01']);
+
+    // Sale attempting ?owner= on /api/customers or /api/sync is rejected with 403
+    const saleFilterCustRes = await fetch(`${baseUrl}/api/customers?owner=saleb`, {
+      headers: { [SESSION_TOKEN_HEADER]: saleAToken },
+    });
+    assert.equal(saleFilterCustRes.status, 403);
+
+    const saleFilterSyncRes = await fetch(`${baseUrl}/api/sync?owner=__unassigned__`, {
+      headers: { [SESSION_TOKEN_HEADER]: saleAToken },
+    });
+    assert.equal(saleFilterSyncRes.status, 403);
   } finally {
     await running.close();
     fs.rmSync(tempDir, { recursive: true, force: true });

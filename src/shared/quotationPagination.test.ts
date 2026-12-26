@@ -168,8 +168,9 @@ test('QuotationA4Sheet renders TH/EN headers, continuous numbers with free items
   assert.equal((htmlTh.match(/จำนวนภาษีมูลค่าเพิ่ม 7\.00%/g) || []).length, 1);
   assert.equal((htmlTh.match(/หมายเหตุ :/g) || []).length, 1);
   assert.equal((htmlTh.match(/ขอแสดงความนับถือ/g) || []).length, 1);
-  // Same quote number on every page header
-  assert.equal((htmlTh.match(/QT-2026-0099/g) || []).length >= 4, true);
+  // Same quote number appears once per page header (not duplicated in the footer)
+  assert.equal((htmlTh.match(/QT-2026-0099/g) || []).length, 2);
+  assert.ok(!htmlTh.includes('เลขที่ใบเสนอราคา QT-2026-0099'));
   // Free item counts as row 15 and next item continues as row 16
   assert.ok(htmlTh.includes('data-row-number="15"'));
   assert.ok(htmlTh.includes('(แถม)'));

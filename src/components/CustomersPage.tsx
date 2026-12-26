@@ -1,6 +1,8 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Check,
+  ChevronDown,
   FilePlus2,
   Pencil,
   Plus,
@@ -23,6 +25,17 @@ import {
 import { paginateItems } from '../shared/pagination';
 import { normalizePaymentTermValue } from '../shared/quotationMath';
 import { sortCustomers, type CustomerSortMode } from '../shared/customerUtils';
+import {
+  OWNER_FILTER_ALL,
+  OWNER_FILTER_UNASSIGNED,
+  buildCustomerOwnerFilterOptions,
+  filterCustomersByOwner,
+  filterCustomersBySearch,
+  isOwnerFilterActive,
+  isOwnerFilterEmptyState,
+  resolveSelectedOwnerOption,
+  type CustomerOwnerFilterValue,
+} from '../shared/customerOwnerFilter';
 import { canAssignCustomerOwners } from '../shared/ownershipRules';
 import type { NotificationFocusTarget } from '../shared/notificationHelpers';
 import type { AssignableUserOption, Customer, UserRole } from '../shared/types';
@@ -53,6 +66,8 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
 }) => {
   const { lang, t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
+  const [ownerFilter, setOwnerFilter] = useState<CustomerOwnerFilterValue>(OWNER_FILTER_ALL);
+  const [ownerDropdownOpen, setOwnerDropdownOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [sortMode, setSortMode] = useState<CustomerSortMode>(() => {
     try {
@@ -106,6 +121,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   const [bulkAssigning, setBulkAssigning] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const ownerFilterRef = useRef<HTMLDivElement | null>(null);
   const desktopScrollRef = useRef<HTMLDivElement | null>(null);
   const mobileScrollRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
@@ -114,6 +130,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   const canDelete = userRole === 'Super Admin' || userRole === 'Admin';
   const canAssignOwner = canAssignCustomerOwners(userRole);
   const canBulkAssign = canAssignOwner && Boolean(onBulkAssignOwner);
+  const effectiveOwnerFilter = canAssignOwner ? ownerFilter : OWNER_FILTER_ALL;
 
   const activeAssignableUsers = useMemo(
     () => assignableUsers.filter((u) => u.status !== 'Inactive'),
@@ -130,13 +147,42 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   };
 
   useEffect(() => {
-    if (selectedIds.length === 0) return;
-    const valid = new Set(customers.map((c) => c.id));
-    setSelectedIds((prev) => {
-      const next = prev.filter((id) => valid.has(id));
-      return next.length === prev.length ? prev : next;
-    });
-  }, [customers, selectedIds.length]);
+    setOwnerFilter(OWNER_FILTER_ALL);
+    setOwnerDropdownOpen(false);
+    setSelectedIds([]);
+    setCurrentPage(1);
+  }, [currentUsername, userRole]);
+
+  useEffect(() => {
+    if (!ownerDropdownOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (ownerFilterRef.current && !ownerFilterRef.current.contains(e.target as Node)) {
+        setOwnerDropdownOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOwnerDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [ownerDropdownOpen]);
+
+  const ownerFilterOptions = useMemo(() => {
+    if (!canAssignOwner) return [];
+    return buildCustomerOwnerFilterOptions(customers, assignableUsers);
+  }, [canAssignOwner, customers, assignableUsers]);
+
+  const selectedOwnerOption = useMemo(() => {
+    if (!canAssignOwner) return null;
+    return resolveSelectedOwnerOption(ownerFilterOptions, effectiveOwnerFilter, assignableUsers);
+  }, [canAssignOwner, ownerFilterOptions, effectiveOwnerFilter, assignableUsers]);
 
   const sortedCustomers = useMemo(() => {
     return sortCustomers(customers, sortMode);
@@ -144,23 +190,51 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
-  const filtered = useMemo(() => {
-    const kw = deferredSearchQuery.toLowerCase().trim();
-    if (!kw) return sortedCustomers;
-    return sortedCustomers.filter(
-      (c) =>
-        c.code.toLowerCase().includes(kw) ||
-        c.name.toLowerCase().includes(kw) ||
-        (c.branch || '').toLowerCase().includes(kw) ||
-        c.phone.toLowerCase().includes(kw) ||
-        c.taxId.toLowerCase().includes(kw)
-    );
-  }, [sortedCustomers, deferredSearchQuery]);
+  const ownerFiltered = useMemo(
+    () => filterCustomersByOwner(sortedCustomers, effectiveOwnerFilter),
+    [sortedCustomers, effectiveOwnerFilter]
+  );
+
+  const filtered = useMemo(
+    () => filterCustomersBySearch(ownerFiltered, deferredSearchQuery),
+    [ownerFiltered, deferredSearchQuery]
+  );
+
+  useEffect(() => {
+    if (selectedIds.length === 0) return;
+    const valid = new Set(ownerFiltered.map((c) => c.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [ownerFiltered, selectedIds.length]);
 
   const { pageItems, safePage, totalPages, totalItems, startItem, endItem } = useMemo(
     () => paginateItems(filtered, currentPage),
     [filtered, currentPage]
   );
+
+  const handleOwnerFilterChange = (nextFilter: CustomerOwnerFilterValue) => {
+    setOwnerFilter(nextFilter);
+    setOwnerDropdownOpen(false);
+    setCurrentPage(1);
+    setSelectedIds([]);
+    if (desktopScrollRef.current) desktopScrollRef.current.scrollTop = 0;
+    if (mobileScrollRef.current) mobileScrollRef.current.scrollTop = 0;
+  };
+
+  const hasActiveFilterOrSearch =
+    isOwnerFilterActive(effectiveOwnerFilter) || Boolean(searchQuery.trim());
+
+  const getOwnerOptionLabel = (opt: { kind: 'all' | 'unassigned' | 'user'; label: string }) => {
+    if (opt.kind === 'all') return t('ทั้งหมด', 'All');
+    if (opt.kind === 'unassigned') return t('ยังไม่ระบุ', 'Unassigned');
+    return opt.label;
+  };
+
+  const activeOwnerTriggerLabel = selectedOwnerOption
+    ? getOwnerOptionLabel(selectedOwnerOption)
+    : t('ทั้งหมด', 'All');
 
   const handlePageChange = (nextPage: number) => {
     setCurrentPage(nextPage);
@@ -289,11 +363,19 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
           <h2 className="text-base sm:text-xl font-bold tracking-[-0.02em] text-[#1D1D1F] dark:text-[#F5F5F7] truncate">
             {t('ฐานข้อมูลลูกค้า', 'Customer Directory')}
           </h2>
-          <p className="text-[11px] sm:text-sm text-[var(--macos-text-secondary)] tabular-nums">
-            {t(
-              `ทั้งหมด ${customers.length.toLocaleString('en-US')} รายชื่อ`,
-              `${customers.length.toLocaleString('en-US')} customers`
-            )}
+          <p
+            data-testid="customers-total-count"
+            className="text-[11px] sm:text-sm text-[var(--macos-text-secondary)] tabular-nums"
+          >
+            {hasActiveFilterOrSearch
+              ? t(
+                  `แสดง ${filtered.length.toLocaleString('en-US')} จากทั้งหมด ${customers.length.toLocaleString('en-US')} รายชื่อ`,
+                  `Showing ${filtered.length.toLocaleString('en-US')} of ${customers.length.toLocaleString('en-US')} customers`
+                )
+              : t(
+                  `ทั้งหมด ${customers.length.toLocaleString('en-US')} รายชื่อ`,
+                  `${customers.length.toLocaleString('en-US')} customers`
+                )}
           </p>
         </div>
         <button
@@ -306,54 +388,191 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
         </button>
       </div>
 
-      {/* Search */}
-      <div className="shrink-0 relative">
-        <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-        <input
-          ref={searchInputRef}
-          type="text"
-          data-search-input="true"
-          value={searchQuery}
-          onChange={(e) => {
-            setSearchQuery(e.target.value);
-            setCurrentPage(1);
-          }}
-          onKeyDown={(e) => {
-            if (isImeComposingEvent(e)) return;
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              if (searchQuery) {
+      {/* Search & Owner Filter */}
+      <div className="shrink-0 relative z-20 flex flex-col sm:flex-row sm:items-center gap-2">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            data-search-input="true"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
+            onKeyDown={(e) => {
+              if (isImeComposingEvent(e)) return;
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                if (searchQuery) {
+                  setSearchQuery('');
+                  setCurrentPage(1);
+                } else {
+                  e.currentTarget.blur();
+                }
+              } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+                if (pageItems.length > 0) {
+                  e.preventDefault();
+                  focusRow(0);
+                }
+              }
+            }}
+            placeholder={t(
+              'ค้นหารหัสลูกค้า, ชื่อร้าน, สาขา, เบอร์โทร หรือเลขผู้เสียภาษี...',
+              'Search by customer code, company name, branch, phone, or tax ID...'
+            )}
+            className="w-full min-h-[44px] sm:min-h-[42px] macos-glass-btn rounded-full pl-10 pr-10 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF] transition-all"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
                 setSearchQuery('');
                 setCurrentPage(1);
-              } else {
-                e.currentTarget.blur();
-              }
-            } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
-              if (pageItems.length > 0) {
-                e.preventDefault();
-                focusRow(0);
-              }
-            }
-          }}
-          placeholder={t(
-            'ค้นหารหัสลูกค้า, ชื่อร้าน, สาขา, เบอร์โทร หรือเลขผู้เสียภาษี...',
-            'Search by customer code, company name, branch, phone, or tax ID...'
+                searchInputRef.current?.focus();
+              }}
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors cursor-pointer"
+              aria-label={t('ล้างคำค้นหา', 'Clear search')}
+            >
+              <X className="w-4 h-4" />
+            </button>
           )}
-          className="w-full min-h-[40px] sm:min-h-[42px] macos-glass-btn rounded-full pl-10 pr-10 py-1.5 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[var(--macos-text-secondary)] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF] transition-all"
-        />
-        {searchQuery && (
-          <button
-            type="button"
-            onClick={() => {
-              setSearchQuery('');
-              setCurrentPage(1);
-              searchInputRef.current?.focus();
-            }}
-            className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition-colors"
-            aria-label="Clear search"
-          >
-            <X className="w-4 h-4" />
-          </button>
+        </div>
+
+        {canAssignOwner && (
+          <div ref={ownerFilterRef} className="relative shrink-0 w-full sm:w-auto">
+            <div
+              className={`w-full sm:w-auto min-h-[44px] sm:min-h-[42px] flex items-center rounded-full macos-glass-btn transition-all ${
+                isOwnerFilterActive(effectiveOwnerFilter)
+                  ? 'border-[#007AFF]/45 dark:border-[#0A84FF]/55 bg-[#007AFF]/[0.08] dark:bg-[#0A84FF]/[0.16]'
+                  : ''
+              }`}
+            >
+              <button
+                type="button"
+                data-testid="owner-filter-trigger"
+                aria-haspopup="listbox"
+                aria-expanded={ownerDropdownOpen}
+                aria-label={t(
+                  `กรองตามผู้รับผิดชอบ: ${activeOwnerTriggerLabel}`,
+                  `Filter by owner: ${activeOwnerTriggerLabel}`
+                )}
+                onClick={() => setOwnerDropdownOpen((prev) => !prev)}
+                className="flex-1 min-w-0 min-h-[44px] sm:min-h-[42px] inline-flex items-center justify-between sm:justify-start gap-1.5 pl-3.5 pr-2.5 py-1.5 text-sm sm:text-xs font-medium text-[#1D1D1F] dark:text-[#F5F5F7] rounded-full cursor-pointer whitespace-nowrap"
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <UserCheck
+                    className={`w-4 h-4 shrink-0 ${
+                      isOwnerFilterActive(effectiveOwnerFilter)
+                        ? 'text-[#007AFF] dark:text-[#0A84FF]'
+                        : 'text-[var(--macos-text-secondary)]'
+                    }`}
+                  />
+                  <span className="text-[var(--macos-text-secondary)] shrink-0">
+                    {t('ผู้รับผิดชอบ:', 'Owner:')}
+                  </span>
+                  <span
+                    className={`font-semibold truncate max-w-[180px] sm:max-w-[155px] ${
+                      effectiveOwnerFilter === OWNER_FILTER_UNASSIGNED
+                        ? 'text-[#FF9500] dark:text-[#FF9F0A]'
+                        : isOwnerFilterActive(effectiveOwnerFilter)
+                          ? 'text-[#007AFF] dark:text-[#0A84FF]'
+                          : 'text-[#1D1D1F] dark:text-[#F5F5F7]'
+                    }`}
+                  >
+                    {activeOwnerTriggerLabel}
+                  </span>
+                  {selectedOwnerOption?.inactive && (
+                    <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-black/[0.08] dark:bg-white/[0.14] text-[var(--macos-text-secondary)]">
+                      {t('ปิดใช้งาน', 'Disabled')}
+                    </span>
+                  )}
+                </span>
+                {!isOwnerFilterActive(effectiveOwnerFilter) && (
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 text-[var(--macos-text-secondary)] transition-transform ${
+                      ownerDropdownOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                )}
+              </button>
+
+              {isOwnerFilterActive(effectiveOwnerFilter) && (
+                <button
+                  type="button"
+                  data-testid="owner-filter-clear"
+                  onClick={() => handleOwnerFilterChange(OWNER_FILTER_ALL)}
+                  aria-label={t('ล้างตัวกรองผู้รับผิดชอบ', 'Clear owner filter')}
+                  className="shrink-0 w-9 h-9 sm:w-7 sm:h-7 mr-1.5 inline-flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.08] dark:hover:bg-white/[0.14] transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {ownerDropdownOpen && (
+              <div
+                role="listbox"
+                data-testid="owner-filter-menu"
+                aria-label={t('เลือกผู้รับผิดชอบ', 'Select owner')}
+                className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-full sm:w-72 max-h-[min(340px,55vh)] overflow-y-auto scroll-touch rounded-2xl border border-[var(--macos-hairline)] bg-[var(--macos-surface-solid)] shadow-xl p-1.5 z-40"
+              >
+                {ownerFilterOptions.map((opt, idx) => {
+                  const isSelected =
+                    opt.value === effectiveOwnerFilter ||
+                    (opt.kind === 'user' &&
+                      opt.username &&
+                      opt.username.toLowerCase() === effectiveOwnerFilter.toLowerCase());
+                  const showDividerBefore = idx === 2 && ownerFilterOptions.length > 2;
+                  return (
+                    <React.Fragment key={opt.value}>
+                      {showDividerBefore && (
+                        <div className="my-1 border-t border-[var(--macos-hairline-subtle)]" />
+                      )}
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={Boolean(isSelected)}
+                        data-testid={`owner-filter-option-${opt.value}`}
+                        onClick={() => handleOwnerFilterChange(opt.value)}
+                        className={`w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-sm sm:text-xs transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#007AFF]/12 dark:bg-[#0A84FF]/20 text-[#007AFF] dark:text-[#0A84FF] font-semibold'
+                            : 'text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Check
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isSelected ? 'opacity-100' : 'opacity-0'
+                            }`}
+                          />
+                          <span
+                            className={`truncate ${
+                              opt.kind === 'unassigned' && !isSelected
+                                ? 'text-[#FF9500] dark:text-[#FF9F0A] font-medium'
+                                : ''
+                            }`}
+                          >
+                            {getOwnerOptionLabel(opt)}
+                          </span>
+                          {opt.inactive && (
+                            <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-black/[0.08] dark:bg-white/[0.14] text-[var(--macos-text-secondary)]">
+                              {t('ปิดใช้งาน', 'Disabled')}
+                            </span>
+                          )}
+                        </span>
+                        <span className="shrink-0 tabular-nums text-[11px] font-medium text-[var(--macos-text-secondary)]">
+                          ({opt.count.toLocaleString('en-US')})
+                        </span>
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
       </div>
 
@@ -410,11 +629,25 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
       {/* List */}
       <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center py-12 text-center space-y-2">
+          <div className="flex-1 flex flex-col items-center justify-center py-12 px-4 text-center space-y-2.5">
             <Users className="w-9 h-9 text-[#C7C7CC] dark:text-[#636366] mx-auto" />
-            <p className="text-sm font-medium text-[var(--macos-text-secondary)]">
-              {t('ไม่พบข้อมูลลูกค้า', 'No customers found')}
+            <p
+              data-testid="customers-empty-message"
+              className="text-sm font-medium text-[var(--macos-text-secondary)]"
+            >
+              {isOwnerFilterEmptyState(effectiveOwnerFilter)
+                ? t('ไม่มีลูกค้าของผู้รับผิดชอบคนนี้', 'No customers assigned to this owner')
+                : t('ไม่พบข้อมูลลูกค้า', 'No customers found')}
             </p>
+            {canAssignOwner && isOwnerFilterActive(effectiveOwnerFilter) && (
+              <button
+                type="button"
+                onClick={() => handleOwnerFilterChange(OWNER_FILTER_ALL)}
+                className="min-h-[40px] sm:min-h-[34px] px-4 rounded-full text-xs font-semibold macos-btn-secondary cursor-pointer"
+              >
+                {t('แสดงทั้งหมด', 'Show all')}
+              </button>
+            )}
           </div>
         ) : (
           <>
@@ -422,7 +655,11 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
               ref={desktopScrollRef}
               className="hidden md:block flex-1 min-h-0 overflow-x-auto overflow-y-auto scroll-touch"
             >
-              <table className="w-full min-w-[880px] text-left border-collapse text-sm">
+              <table
+                className={`w-full text-left border-collapse text-sm ${
+                  canAssignOwner ? 'min-w-[1060px]' : 'min-w-[880px]'
+                }`}
+              >
                 <thead className="macos-table-sticky-head">
                   <tr className="text-xs font-semibold text-center">
                     {canBulkAssign && (
@@ -446,7 +683,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                     {canAssignOwner && (
                       <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('ผู้รับผิดชอบ', 'Owner')}</th>
                     )}
-                    <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
+                    <th className="sticky right-0 z-20 px-2.5 py-3 text-center whitespace-nowrap border-l border-[var(--macos-hairline-subtle)] !bg-[var(--macos-surface-solid)] shadow-[-6px_0_12px_-10px_rgba(0,0,0,0.22)] dark:shadow-[-6px_0_12px_-10px_rgba(0,0,0,0.65)]">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
@@ -492,7 +729,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                         }
                       }}
                       onClick={() => setDetailCustomer(c)}
-                      className={`cursor-pointer hover:bg-black/[0.025] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-[var(--macos-row-selected-bg)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--macos-accent)] ${
+                      className={`group cursor-pointer hover:bg-black/[0.025] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-[var(--macos-row-selected-bg)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--macos-accent)] ${
                         isRowSelected ? 'macos-row-selected' : ''
                       }`}
                     >
@@ -549,7 +786,13 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                           )}
                         </td>
                       )}
-                      <td className="px-2 py-3 text-center whitespace-nowrap">
+                      <td
+                        className={`sticky right-0 z-[1] px-2.5 py-3 text-center whitespace-nowrap border-l border-[var(--macos-hairline-subtle)] shadow-[-6px_0_12px_-10px_rgba(0,0,0,0.16)] dark:shadow-[-6px_0_12px_-10px_rgba(0,0,0,0.55)] transition-colors ${
+                          isRowSelected
+                            ? 'bg-[#EAF3FF] dark:bg-[#19283D]'
+                            : 'bg-[var(--macos-surface-solid)] group-hover:bg-[#F5F7FA] dark:group-hover:bg-[#222630]'
+                        }`}
+                      >
                         <div className="inline-flex items-center gap-0.5">
                           <button
                             type="button"
@@ -795,7 +1038,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                       <div className={`text-xs sm:text-sm font-medium break-words ${detailCustomer.ownerUsername ? 'text-[#1D1D1F] dark:text-[#F5F5F7]' : 'text-[#FF9500] dark:text-[#FF9F0A]'}`}>
                         {detailCustomer.ownerUsername
                           ? resolveOwnerDisplay(detailCustomer.ownerUsername)
-                          : t('ยังไม่ระบุผู้รับผิดชอบ (เห็นเฉพาะ Admin)', 'Unassigned (Admin only)')}
+                          : t('ยังไม่ระบุ', 'Unassigned')}
                       </div>
                     </div>
                   )}
@@ -1003,7 +1246,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                           onChange={(e) => setOwnerUsername(e.target.value)}
                           className="w-full min-h-[34px] bg-transparent text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
                         >
-                          <option value="">{t('-- ยังไม่ระบุผู้รับผิดชอบ (เห็นเฉพาะ Admin) --', '-- Unassigned (Admin only) --')}</option>
+                          <option value="">{t('-- ยังไม่ระบุ --', '-- Unassigned --')}</option>
                           {activeAssignableUsers.map((u) => (
                             <option key={u.username} value={u.username}>
                               {u.name ? `${u.name} (${u.username})` : u.username} · {u.role}

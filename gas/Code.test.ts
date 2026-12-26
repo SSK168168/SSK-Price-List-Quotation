@@ -2723,9 +2723,90 @@ test('bulk-assign-owner avoids hijacking a blank-header column containing paymen
   assert.equal(sheet2.validations.has('2:9'), true);
 });
 
+test('GAS enforces owner filter authorization on GET /api/customers and GET /api/sync and returns inactive assignable users', () => {
+  const { gas } = createMockGasEnvironment({
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['super', '1234', 'Super Admin', 'Super', 'Active'],
+      ['admin', '1234', 'Admin', 'Admin', 'Active'],
+      ['saleA', '123', 'Sale', 'สมชาย', 'Active'],
+      ['saleB', '123', 'Sale', 'สมชาย', 'Active'],
+      ['saleOld', '123', 'Sale', 'อดีตเซลส์', 'Inactive'],
+    ],
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา']],
+    'ลูกค้า': [
+      ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ', 'สาขา', 'เจ้าของข้อมูล (Username)'],
+      ['C-A', 'ร้าน A', '', '', '', '', '30', '', 'saleA'],
+      ['C-B', 'ร้าน B', '', '', '', '', '30', '', 'saleB'],
+      ['C-OLD', 'ร้านเก่า', '', '', '', '', '30', '', 'saleOld'],
+      ['C-NONE', 'ร้านไม่มีเจ้าของ', '', '', '', '', '30', '', ''],
+    ],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ยอดสุทธิ']],
+    'รายการค้างส่ง': [['รหัสอ้างอิง', 'วันที่', 'เลขที่ PO', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+  });
 
+  const adminToken = loginToken(gas, 'admin', '1234');
+  const saleAToken = loginToken(gas, 'saleA', '123');
 
+  // Admin sync includes inactive users with status in assignableUsers
+  const adminSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    sessionToken: adminToken,
+  });
+  assert.equal(adminSync.success, true);
+  const assignable = adminSync.assignableUsers as Array<{ username: string; status: string }>;
+  assert.equal(assignable.find((u) => u.username === 'saleOld')?.status, 'Inactive');
 
+  // Admin filters by username (case-insensitive) and unassigned
+  const bySaleB = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/customers?owner=SALEB',
+    sessionToken: adminToken,
+  });
+  assert.equal(bySaleB.success, true);
+  assert.deepEqual(Array.from((bySaleB.customers as Array<{ code: string }>).map((c) => c.code)), ['C-B']);
 
+  const byUnassigned = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/customers?owner=__unassigned__',
+    sessionToken: adminToken,
+  });
+  assert.equal(byUnassigned.success, true);
+  assert.deepEqual(Array.from((byUnassigned.customers as Array<{ code: string }>).map((c) => c.code)), ['C-NONE']);
 
+  // Display name must not match
+  const byDisplayName = gas.gasApiDispatch({
+    method: 'GET',
+    path: `/api/customers?owner=${encodeURIComponent('สมชาย')}`,
+    sessionToken: adminToken,
+  });
+  assert.equal(byDisplayName.success, true);
+  assert.deepEqual(Array.from(byDisplayName.customers as unknown[]), []);
 
+  // Sale calling GET /api/customers without owner param sees own only
+  const saleOwn = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/customers',
+    sessionToken: saleAToken,
+  });
+  assert.equal(saleOwn.success, true);
+  assert.deepEqual(Array.from((saleOwn.customers as Array<{ code: string }>).map((c) => c.code)), ['C-A']);
+
+  // Sale attempting owner query on /api/customers or /api/sync is rejected with 403
+  const saleCrossCust = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/customers?owner=saleB',
+    sessionToken: saleAToken,
+  });
+  assert.equal(saleCrossCust.success, false);
+  assert.equal(saleCrossCust.status, 403);
+
+  const saleCrossSync = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync?owner=__unassigned__',
+    sessionToken: saleAToken,
+  });
+  assert.equal(saleCrossSync.success, false);
+  assert.equal(saleCrossSync.status, 403);
+});
