@@ -47,7 +47,7 @@ export function applyPushCorsHeaders(
   res.setHeader('Vary', nextVary);
   res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-username');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-username, x-session-token');
   res.setHeader('Access-Control-Max-Age', '86400');
   return true;
 }

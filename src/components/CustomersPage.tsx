@@ -6,6 +6,7 @@ import {
   Plus,
   Search,
   Trash2,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -22,25 +23,32 @@ import {
 import { paginateItems } from '../shared/pagination';
 import { normalizePaymentTermValue } from '../shared/quotationMath';
 import { sortCustomers, type CustomerSortMode } from '../shared/customerUtils';
+import { canAssignCustomerOwners } from '../shared/ownershipRules';
 import type { NotificationFocusTarget } from '../shared/notificationHelpers';
-import type { Customer, UserRole } from '../shared/types';
+import type { AssignableUserOption, Customer, UserRole } from '../shared/types';
 import { useBackHandler } from '../hooks/useBackHandler';
 
 interface CustomersPageProps {
   customers: Customer[];
   userRole: UserRole;
+  currentUsername?: string;
+  assignableUsers?: AssignableUserOption[];
   focusTarget?: NotificationFocusTarget | null;
   onSaveCustomer: (customer: Partial<Customer>) => Promise<void>;
   onDeleteCustomer: (customer: Customer) => void;
+  onBulkAssignOwner?: (customerIds: string[], ownerUsername: string) => Promise<void>;
   onStartQuoteForCustomer: (customer: Customer) => void;
 }
 
 export const CustomersPage: React.FC<CustomersPageProps> = ({
   customers,
   userRole,
+  currentUsername = '',
+  assignableUsers = [],
   focusTarget = null,
   onSaveCustomer,
   onDeleteCustomer,
+  onBulkAssignOwner,
   onStartQuoteForCustomer,
 }) => {
   const { lang, t } = useLanguage();
@@ -92,6 +100,10 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   const [phone, setPhone] = useState('');
   const [shipping, setShipping] = useState('');
   const [paymentTerm, setPaymentTerm] = useState('30');
+  const [ownerUsername, setOwnerUsername] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkOwnerUsername, setBulkOwnerUsername] = useState('');
+  const [bulkAssigning, setBulkAssigning] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const desktopScrollRef = useRef<HTMLDivElement | null>(null);
@@ -100,6 +112,31 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   const detailDialogRef = useRef<HTMLDivElement | null>(null);
   const formDialogRef = useRef<HTMLDivElement | null>(null);
   const canDelete = userRole === 'Super Admin' || userRole === 'Admin';
+  const canAssignOwner = canAssignCustomerOwners(userRole);
+  const canBulkAssign = canAssignOwner && Boolean(onBulkAssignOwner);
+
+  const activeAssignableUsers = useMemo(
+    () => assignableUsers.filter((u) => u.status !== 'Inactive'),
+    [assignableUsers]
+  );
+
+  const resolveOwnerDisplay = (rawOwner?: string) => {
+    const clean = String(rawOwner || '').trim();
+    if (!clean) return '';
+    const match = assignableUsers.find(
+      (u) => u.username.trim().toLowerCase() === clean.toLowerCase()
+    );
+    return match?.name?.trim() ? `${match.name.trim()} (${match.username})` : clean;
+  };
+
+  useEffect(() => {
+    if (selectedIds.length === 0) return;
+    const valid = new Set(customers.map((c) => c.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => valid.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [customers, selectedIds.length]);
 
   const sortedCustomers = useMemo(() => {
     return sortCustomers(customers, sortMode);
@@ -169,6 +206,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
     setPhone('');
     setShipping('');
     setPaymentTerm('30');
+    setOwnerUsername(canAssignOwner ? '' : currentUsername);
     setFormOpen(true);
   };
 
@@ -182,7 +220,43 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
     setPhone(c.phone);
     setShipping(c.shipping);
     setPaymentTerm(normalizePaymentTermValue(c.paymentTerm));
+    setOwnerUsername(String(c.ownerUsername || '').trim());
     setFormOpen(true);
+  };
+
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const pageIds = useMemo(() => pageItems.map((c) => c.id), [pageItems]);
+  const allPageSelected =
+    pageIds.length > 0 && pageIds.every((id) => selectedIdSet.has(id));
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectPage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return Array.from(next);
+    });
+  };
+
+  const handleBulkAssignSubmit = async () => {
+    if (!onBulkAssignOwner || selectedIds.length === 0 || !bulkOwnerUsername) return;
+    setBulkAssigning(true);
+    try {
+      await onBulkAssignOwner(selectedIds, bulkOwnerUsername);
+      setSelectedIds([]);
+      setBulkOwnerUsername('');
+    } finally {
+      setBulkAssigning(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -200,6 +274,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
         phone: phone.trim(),
         shipping: shipping.trim(),
         paymentTerm: normalizePaymentTermValue(paymentTerm),
+        ...(canAssignOwner ? { ownerUsername: ownerUsername.trim() } : {}),
       });
       setFormOpen(false);
     } finally {
@@ -282,6 +357,56 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
         )}
       </div>
 
+      {canBulkAssign && selectedIds.length > 0 && (
+        <div
+          data-testid="bulk-assign-owner-bar"
+          className="shrink-0 macos-panel px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border border-[#007AFF]/25 dark:border-[#0A84FF]/30 bg-[#007AFF]/[0.06] dark:bg-[#0A84FF]/[0.12]"
+        >
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+            <UserCheck className="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0" />
+            <span>
+              {t(
+                `เลือกแล้ว ${selectedIds.length} ราย (ใบเสนอราคาและค้างส่งจะย้ายตาม)`,
+                `${selectedIds.length} selected (quotations & backorders move together)`
+              )}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={bulkOwnerUsername}
+              onChange={(e) => setBulkOwnerUsername(e.target.value)}
+              aria-label={t('เลือกพนักงานขายผู้รับผิดชอบ', 'Select owner')}
+              className="min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-none rounded-xl border border-[var(--macos-hairline)] bg-[var(--macos-surface)] px-3 text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
+            >
+              <option value="">{t('-- เลือกผู้รับผิดชอบ --', '-- Select owner --')}</option>
+              {activeAssignableUsers.map((u) => (
+                <option key={u.username} value={u.username}>
+                  {u.name ? `${u.name} (${u.username})` : u.username} · {u.role}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!bulkOwnerUsername || bulkAssigning}
+              onClick={handleBulkAssignSubmit}
+              className="min-h-[44px] sm:min-h-[38px] px-4 rounded-xl text-xs sm:text-sm font-semibold macos-nav-active disabled:opacity-50 text-white cursor-pointer"
+            >
+              {bulkAssigning
+                ? t('กำลังย้าย...', 'Assigning...')
+                : t('ย้ายผู้รับผิดชอบ', 'Assign Owner')}
+            </button>
+            <button
+              type="button"
+              disabled={bulkAssigning}
+              onClick={() => setSelectedIds([])}
+              className="min-h-[44px] sm:min-h-[38px] px-3 rounded-xl text-xs sm:text-sm font-medium macos-btn-secondary cursor-pointer"
+            >
+              {t('ล้างที่เลือก', 'Clear')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* List */}
       <div className="flex-1 min-h-0 flex flex-col macos-panel overflow-hidden">
         {filtered.length === 0 ? (
@@ -300,6 +425,17 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
               <table className="w-full min-w-[880px] text-left border-collapse text-sm">
                 <thead className="macos-table-sticky-head">
                   <tr className="text-xs font-semibold text-center">
+                    {canBulkAssign && (
+                      <th className="w-10 px-2 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={allPageSelected}
+                          onChange={toggleSelectPage}
+                          aria-label={t('เลือกทั้งหมดในหน้านี้', 'Select all on this page')}
+                          className="w-4 h-4 accent-[#007AFF] cursor-pointer align-middle"
+                        />
+                      </th>
+                    )}
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('รหัสลูกค้า', 'Customer Code')}</th>
                     <th className="px-2.5 py-3 text-center min-w-[200px]">{t('ชื่อลูกค้า', 'Customer Name')}</th>
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('สาขา', 'Branch')}</th>
@@ -307,6 +443,9 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('เลขผู้เสียภาษี', 'Tax ID')}</th>
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('การขนส่ง', 'Shipping')}</th>
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('ชำระเงิน', 'Terms')}</th>
+                    {canAssignOwner && (
+                      <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('ผู้รับผิดชอบ', 'Owner')}</th>
+                    )}
                     <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
@@ -357,6 +496,20 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                         isRowSelected ? 'macos-row-selected' : ''
                       }`}
                     >
+                      {canBulkAssign && (
+                        <td
+                          className="px-2 py-3 text-center"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selectedIdSet.has(c.id)}
+                            onChange={() => toggleSelectId(c.id)}
+                            aria-label={t(`เลือกลูกค้า ${c.name}`, `Select customer ${c.name}`)}
+                            className="w-4 h-4 accent-[#007AFF] cursor-pointer align-middle"
+                          />
+                        </td>
+                      )}
                       <td className="px-2.5 py-3 font-mono-nums text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF] whitespace-nowrap">
                         {c.code}
                       </td>
@@ -383,6 +536,19 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                       <td className="px-2.5 py-3 text-center text-xs font-semibold text-[#1D1D1F]/85 dark:text-[#D1D1D6] whitespace-nowrap">
                         {getPaymentTermLabel(c.paymentTerm, lang)}
                       </td>
+                      {canAssignOwner && (
+                        <td className="px-2.5 py-3 text-center text-xs whitespace-nowrap max-w-[160px] truncate" title={resolveOwnerDisplay(c.ownerUsername) || t('ยังไม่ระบุผู้รับผิดชอบ', 'Unassigned')}>
+                          {c.ownerUsername ? (
+                            <span className="font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
+                              {resolveOwnerDisplay(c.ownerUsername)}
+                            </span>
+                          ) : (
+                            <span className="text-[#FF9500] dark:text-[#FF9F0A] font-medium">
+                              {t('ยังไม่ระบุ', 'Unassigned')}
+                            </span>
+                          )}
+                        </td>
+                      )}
                       <td className="px-2 py-3 text-center whitespace-nowrap">
                         <div className="inline-flex items-center gap-0.5">
                           <button
@@ -467,9 +633,30 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                     className="cursor-pointer p-3.5 space-y-1.5 bg-[var(--macos-surface)] hover:bg-black/[0.025] dark:hover:bg-white/[0.05] transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-nums text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF]">
-                        {c.code}
-                      </span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        {canBulkAssign && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSelectId(c.id);
+                            }}
+                            aria-label={t(`เลือกลูกค้า ${c.name}`, `Select customer ${c.name}`)}
+                            className="w-8 h-8 -ml-1.5 flex items-center justify-center shrink-0"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selectedIdSet.has(c.id)}
+                              onChange={() => undefined}
+                              tabIndex={-1}
+                              className="w-4 h-4 accent-[#007AFF] pointer-events-none"
+                            />
+                          </button>
+                        )}
+                        <span className="font-mono-nums text-xs font-semibold text-[#007AFF] dark:text-[#0A84FF] truncate">
+                          {c.code}
+                        </span>
+                      </div>
                       <span className="text-xs font-semibold text-[var(--macos-text-secondary)] shrink-0">
                         {getPaymentTermLabel(c.paymentTerm, lang)}
                       </span>
@@ -485,8 +672,16 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                     <div className="text-xs text-[var(--macos-text-secondary)] line-clamp-2 break-words">
                       {c.address || '-'}
                     </div>
-                    <div className="text-xs text-[var(--macos-text-secondary)] tabular-nums break-words">
-                      {t('โทร:', 'Tel:')} {c.phone || '-'}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--macos-text-secondary)] tabular-nums break-words">
+                      <span>{t('โทร:', 'Tel:')} {c.phone || '-'}</span>
+                      {canAssignOwner && (
+                        <span className={c.ownerUsername ? 'font-medium text-[#1D1D1F] dark:text-[#F5F5F7]' : 'font-medium text-[#FF9500] dark:text-[#FF9F0A]'}>
+                          {t('ผู้รับผิดชอบ:', 'Owner:')}{' '}
+                          {c.ownerUsername
+                            ? resolveOwnerDisplay(c.ownerUsername)
+                            : t('ยังไม่ระบุ', 'Unassigned')}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </SwipeableRow>
@@ -592,6 +787,18 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                       </div>
                     </div>
                   </div>
+                  {canAssignOwner && (
+                    <div className="px-3.5 py-2.5 min-w-0">
+                      <div className="text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">
+                        {t('พนักงานขายผู้รับผิดชอบ', 'Assigned Owner')}
+                      </div>
+                      <div className={`text-xs sm:text-sm font-medium break-words ${detailCustomer.ownerUsername ? 'text-[#1D1D1F] dark:text-[#F5F5F7]' : 'text-[#FF9500] dark:text-[#FF9F0A]'}`}>
+                        {detailCustomer.ownerUsername
+                          ? resolveOwnerDisplay(detailCustomer.ownerUsername)
+                          : t('ยังไม่ระบุผู้รับผิดชอบ (เห็นเฉพาะ Admin)', 'Unassigned (Admin only)')}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="macos-modal-footer flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -786,6 +993,25 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                         </select>
                       </div>
                     </div>
+                    {canAssignOwner && (
+                      <div className="px-3.5 py-2.5 min-w-0">
+                        <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1">
+                          {t('ผู้รับผิดชอบ (Owner Username)', 'Assigned Owner')}
+                        </label>
+                        <select
+                          value={ownerUsername}
+                          onChange={(e) => setOwnerUsername(e.target.value)}
+                          className="w-full min-h-[34px] bg-transparent text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
+                        >
+                          <option value="">{t('-- ยังไม่ระบุผู้รับผิดชอบ (เห็นเฉพาะ Admin) --', '-- Unassigned (Admin only) --')}</option>
+                          {activeAssignableUsers.map((u) => (
+                            <option key={u.username} value={u.username}>
+                              {u.name ? `${u.name} (${u.username})` : u.username} · {u.role}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="macos-modal-footer grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">

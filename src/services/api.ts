@@ -17,10 +17,16 @@ import {
   isEndpointNotFoundError,
   upsertFallbackBackorder,
 } from './backorderLocalFallback';
+import {
+  getSessionToken,
+  SESSION_TOKEN_HEADER,
+} from './sessionAuth';
 import type {
   ActiveUserPresence,
+  AssignableUserOption,
   AuditLogEntry,
   BackorderRecord,
+  BulkAssignCustomerOwnerResult,
   CategoryRuleItem,
   Customer,
   Product,
@@ -83,12 +89,14 @@ async function apiFetch<T>(
   username?: string,
   googleAccessToken?: string | null
 ): Promise<T> {
+  const sessionToken = getSessionToken();
   if (isGasRuntime()) {
     const raw = await invokeGasDispatch({
       method: (options.method || 'GET').toUpperCase(),
       path: url,
       body: parseGasRequestBody(options.body),
       username: username || '',
+      sessionToken: sessionToken || undefined,
       clientId: getClientSessionId(),
     });
     const parsed = extractGasBridgeResult<T>(raw);
@@ -116,6 +124,7 @@ async function apiFetch<T>(
         path: url,
         body: parseGasRequestBody(options.body),
         username: username || '',
+        sessionToken: sessionToken || undefined,
         clientId: getClientSessionId(),
       });
       const parsed = extractGasBridgeResult<T>(raw);
@@ -145,8 +154,8 @@ async function apiFetch<T>(
       'x-client-id': getClientSessionId(),
       ...((options.headers as Record<string, string>) || {}),
     };
-    if (username) {
-      headers['x-username'] = username;
+    if (sessionToken) {
+      headers[SESSION_TOKEN_HEADER] = sessionToken;
     }
     if (googleAccessToken) {
       headers.Authorization = `Bearer ${googleAccessToken}`;
@@ -165,6 +174,7 @@ async function apiFetch<T>(
           path: url,
           body: parseGasRequestBody(options.body),
           username: username || '',
+          sessionToken: sessionToken || undefined,
           clientId: getClientSessionId(),
         });
         const parsed = extractGasBridgeResult<T>(raw);
@@ -209,6 +219,8 @@ export async function loginRequest(username: string, password: string) {
   return apiFetch<{
     success: boolean;
     user?: UserAccount;
+    sessionToken?: string;
+    sessionExpiresAt?: string;
     onlineUsers?: ActiveUserPresence[];
     message?: string;
   }>('/api/auth/login', {
@@ -252,6 +264,7 @@ export interface SyncSnapshotResponse {
   categoryRulesUnchanged?: boolean;
   users?: UserAccount[];
   usersUnchanged?: boolean;
+  assignableUsers?: AssignableUserOption[];
   notifications?: RealtimeNotification[];
   notificationsUnchanged?: boolean;
   auditLogs?: AuditLogEntry[];
@@ -405,6 +418,28 @@ export async function upsertCustomerRequest(
   );
 }
 
+export async function bulkAssignCustomerOwnersRequest(
+  customerIds: string[],
+  ownerUsername: string,
+  username: string
+) {
+  return apiFetch<
+    BulkAssignCustomerOwnerResult & {
+      notifications?: RealtimeNotification[];
+      sheetsConfig?: SheetsSyncConfig | null;
+      onlineUsers?: ActiveUserPresence[];
+      hashes?: SyncEntityHashes;
+    }
+  >(
+    '/api/customers/bulk-assign-owner',
+    {
+      method: 'POST',
+      body: JSON.stringify({ customerIds, ownerUsername }),
+    },
+    username
+  );
+}
+
 export async function deleteCustomerRequest(id: string, username: string) {
   return apiFetch<{
     success: boolean;
@@ -483,13 +518,15 @@ async function fetchSameOriginBackorder<T>(
   username: string
 ): Promise<T | null> {
   if (typeof window === 'undefined' || isGasRuntime()) return null;
+  const sessionToken = getSessionToken();
+  if (!sessionToken) return null;
   try {
     const res = await fetch(url, {
       ...options,
       headers: {
         'Content-Type': 'application/json',
         'x-client-id': getClientSessionId(),
-        'x-username': username,
+        [SESSION_TOKEN_HEADER]: sessionToken,
         ...((options.headers as Record<string, string>) || {}),
       },
     });
@@ -807,19 +844,8 @@ export async function createServerExportDownloadUrl(
     if (!isExpressApiActive()) return null;
   }
 
-  let username = explicitUsername || '';
-  if (!username) {
-    try {
-      const raw = localStorage.getItem('sskUser');
-      if (raw) {
-        const parsed = JSON.parse(raw) as { username?: string };
-        username = String(parsed?.username || '');
-      }
-    } catch {
-      username = '';
-    }
-  }
-  if (!username) return null;
+  const sessionToken = getSessionToken();
+  if (!sessionToken) return null;
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? window.setTimeout(() => controller.abort(), 3500) : null;
@@ -829,7 +855,7 @@ export async function createServerExportDownloadUrl(
       headers: {
         'Content-Type': 'application/json',
         'x-client-id': getClientSessionId(),
-        'x-username': username,
+        [SESSION_TOKEN_HEADER]: sessionToken,
       },
       body: JSON.stringify({ dataUrl, filename }),
       signal: controller?.signal,

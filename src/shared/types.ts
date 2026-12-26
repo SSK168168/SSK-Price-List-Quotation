@@ -40,6 +40,26 @@ export interface Product {
   updatedAt: string;
 }
 
+export interface AssignableUserOption {
+  id: string;
+  username: string;
+  name: string;
+  role: UserRole;
+  status: UserStatus;
+}
+
+export interface BulkAssignCustomerOwnerResult {
+  success: boolean;
+  assignedCount: number;
+  updatedQuotationsCount: number;
+  updatedBackordersCount: number;
+  ownerUsername: string;
+  customers?: Customer[];
+  quotations?: QuotationRecord[];
+  backorders?: BackorderRecord[];
+  message?: string;
+}
+
 export interface Customer {
   id: string;
   code: string;
@@ -50,6 +70,7 @@ export interface Customer {
   phone: string;
   shipping: string;
   paymentTerm: string;
+  ownerUsername?: string;
   updatedAt: string;
 }
 
@@ -90,6 +111,8 @@ export interface QuotationRecord {
   items: QuotationItem[];
   salesContact?: string;
   salesPhone?: string;
+  ownerUsername?: string;
+  createdBy?: string;
   updatedBy?: string;
   updatedAt: string;
 }
@@ -132,6 +155,7 @@ export interface BackorderRecord {
   note: string;
   images?: string[];
   status?: string;
+  ownerUsername?: string;
   updatedBy?: string;
   updatedAt: string;
 }
@@ -152,6 +176,8 @@ export interface RealtimeNotification {
   message: string;
   actor: string;
   targetId?: string;
+  targetOwnerUsername?: string;
+  targetCreatedBy?: string;
   createdAt: string;
   readBy: string[];
 }
@@ -263,6 +289,7 @@ export type ServerWsMessage =
         categoryRules?: CategoryRuleItem[];
         notifications: RealtimeNotification[];
         auditLogs?: AuditLogEntry[];
+        assignableUsers?: AssignableUserOption[];
         onlineUsers: ActiveUserPresence[];
         sheetsConfig: SheetsSyncConfig | null;
       };
@@ -273,6 +300,7 @@ export type ServerWsMessage =
   | { type: 'backorders:updated'; payload: BackorderRecord[] }
   | { type: 'categoryRules:updated'; payload: CategoryRuleItem[] }
   | { type: 'users:updated'; payload: UserAccount[] }
+  | { type: 'assignableUsers:updated'; payload: AssignableUserOption[] }
   | { type: 'notification:new'; payload: RealtimeNotification }
   | { type: 'notifications:updated'; payload: RealtimeNotification[] }
   | { type: 'auditLogs:updated'; payload: AuditLogEntry[] }

@@ -214,6 +214,8 @@ export function buildPaymentTermAuditEntry(params: {
   afterTerm: string | undefined | null;
   customerName?: string;
   quoteNumber?: string;
+  ownerUsername?: string;
+  createdBy?: string;
   actor: AuditActorInfo;
   createdAt?: string;
 }): AuditLogEntry | null {
@@ -243,12 +245,16 @@ export function buildPaymentTermAuditEntry(params: {
       paymentTerm: beforeNorm,
       paymentTermLabel: beforeLabel,
       ...(params.customerName ? { customerName: params.customerName } : {}),
+      ...(params.ownerUsername ? { ownerUsername: params.ownerUsername } : {}),
+      ...(params.createdBy ? { createdBy: params.createdBy } : {}),
     },
     after: {
       paymentTerm: afterNorm,
       paymentTermLabel: afterLabel,
       ...(params.customerName ? { customerName: params.customerName } : {}),
       ...(params.quoteNumber ? { quoteNumber: params.quoteNumber } : {}),
+      ...(params.ownerUsername ? { ownerUsername: params.ownerUsername } : {}),
+      ...(params.createdBy ? { createdBy: params.createdBy } : {}),
     },
     createdAt: params.createdAt || new Date().toISOString(),
   };
@@ -287,6 +293,8 @@ export function buildQuotationDeleteAuditEntry(params: {
       itemsCount: Array.isArray(q.items) ? q.items.length : 0,
       note: q.note || '',
       salesContact: q.salesContact || '',
+      ownerUsername: q.ownerUsername || '',
+      createdBy: q.createdBy || '',
       updatedBy: q.updatedBy || '',
       updatedAt: q.updatedAt,
     },
@@ -327,6 +335,7 @@ export function buildBackorderDeleteAuditEntry(params: {
       status: b.status || 'ค้างส่ง',
       note: b.note || '',
       imagesCount: Array.isArray(b.images) ? b.images.length : 0,
+      ownerUsername: b.ownerUsername || '',
       updatedBy: b.updatedBy || '',
       updatedAt: b.updatedAt,
     },
@@ -397,6 +406,7 @@ export function buildCustomerPaymentTermAuditEntry(params: {
     afterTerm: params.afterCustomer.paymentTerm,
     customerName: params.afterCustomer.name,
     quoteNumber: params.quoteNumber,
+    ownerUsername: params.afterCustomer.ownerUsername || params.beforeCustomer.ownerUsername,
     actor: params.actor,
     createdAt: params.createdAt,
   });

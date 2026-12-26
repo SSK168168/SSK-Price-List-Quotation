@@ -2,6 +2,12 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { LoginView } from './components/LoginView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PageLoadingSkeleton } from './components/PageLoadingSkeleton';
+import {
+  clearSessionToken,
+  getSessionToken,
+  setSessionToken,
+} from './services/sessionAuth';
+import { clearCachedSnapshot } from './services/snapshotCache';
 import { normalizeRoleName } from './shared/quotationMath';
 import type { UserAccount } from './shared/types';
 
@@ -30,6 +36,11 @@ function readStoredUser(): UserAccount | null {
   try {
     const saved = localStorage.getItem('sskUser');
     if (!saved) return null;
+    if (!getSessionToken()) {
+      localStorage.removeItem('sskUser');
+      clearCachedSnapshot();
+      return null;
+    }
     const parsed = JSON.parse(saved) as UserAccount;
     const normalized: UserAccount = { ...parsed, role: normalizeRoleName(parsed.role) };
     if (normalized.role !== parsed.role) {
@@ -87,7 +98,9 @@ export function AppEntry() {
     return () => window.clearTimeout(timer);
   }, [user]);
 
-  const handleLoginSuccess = useCallback((loggedInUser: UserAccount) => {
+  const handleLoginSuccess = useCallback((loggedInUser: UserAccount, sessionToken?: string) => {
+    setSessionToken(sessionToken);
+    clearCachedSnapshot();
     const normalizedUser: UserAccount = {
       ...loggedInUser,
       role: normalizeRoleName(loggedInUser.role),
@@ -102,6 +115,8 @@ export function AppEntry() {
   }, []);
 
   const handleSessionCleared = useCallback(() => {
+    clearSessionToken();
+    clearCachedSnapshot();
     setUser(null);
   }, []);
 

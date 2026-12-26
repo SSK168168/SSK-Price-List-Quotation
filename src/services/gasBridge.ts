@@ -16,6 +16,7 @@ export interface GasRpcRequest {
   path: string;
   body: Record<string, unknown> | null;
   username: string;
+  sessionToken?: string;
   clientId?: string;
 }
 

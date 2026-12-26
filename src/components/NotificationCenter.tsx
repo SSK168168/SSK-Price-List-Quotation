@@ -31,6 +31,7 @@ import {
   shouldTriggerNotificationSwipeDelete,
   type ActorNameSource,
 } from '../shared/notificationHelpers';
+import { canDeleteNotificationsRole } from '../shared/ownershipRules';
 import { formatNotificationTimestamp } from '../shared/syncDisplay';
 import { isTopmostDialog, shouldHandleEscapeKey } from '../shared/keyboardNav';
 import type {
@@ -544,7 +545,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   });
 
   const uKey = currentUsername.trim().toLowerCase();
-  const canClear = currentRole === 'Super Admin' || currentRole === 'Admin';
+  const canClear = canDeleteNotificationsRole(currentRole);
   const groupedNotifications = groupNotificationsByDate(notifications);
 
   const groupLabels: Record<'today' | 'yesterday' | 'earlier', string> = {
@@ -740,7 +741,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                         deleteLabel={t('ลบรายการ', 'Delete')}
                         onMarkOneRead={onMarkOneRead}
                         onSelectOne={onSelectNotification}
-                        onDeleteOne={onDeleteOne}
+                        onDeleteOne={canClear ? onDeleteOne : undefined}
                       />
                     );
                   })}

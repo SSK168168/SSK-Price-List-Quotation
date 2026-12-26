@@ -34,7 +34,7 @@ test('applyPushCorsHeaders reflects valid HTTPS origin without wildcard and appe
   assert.equal(applied, true);
   assert.equal(headers.get('Access-Control-Allow-Origin'), 'https://user.github.io');
   assert.equal(headers.get('Vary'), 'Origin');
-  assert.equal(headers.get('Access-Control-Allow-Headers'), 'Content-Type, x-username');
+  assert.equal(headers.get('Access-Control-Allow-Headers'), 'Content-Type, x-username, x-session-token');
   assert.equal(headers.get('Access-Control-Allow-Methods'), 'GET, POST, OPTIONS');
 });
 

@@ -50,6 +50,7 @@ const GoogleSheetsModal = lazy(() =>
 );
 import {
   ApiRequestError,
+  bulkAssignCustomerOwnersRequest,
   clearNotificationsRequest,
   connectGoogleSheetRequest,
   createGoogleSheetRequest,
@@ -82,6 +83,11 @@ import {
   upsertCustomerRequest,
   type SyncSnapshotResponse,
 } from './services/api';
+import {
+  clearSessionToken,
+  getSessionToken,
+  setSessionToken,
+} from './services/sessionAuth';
 import {
   deleteFallbackBackorder,
   loadFallbackBackorders,
@@ -138,6 +144,10 @@ import {
   toIsoDateInputValue,
 } from './shared/backorderUtils';
 import { canDeleteAuditLogs, canViewAuditLogs } from './shared/auditLog';
+import {
+  canAssignCustomerOwners,
+  canDeleteNotificationsRole,
+} from './shared/ownershipRules';
 import { resolvePublicAssetUrl } from './shared/gasRemoteHelpers';
 import { getLocale, type Language } from './shared/i18n';
 import {
@@ -198,6 +208,7 @@ import {
 import { useBackHandler } from './hooks/useBackHandler';
 import type {
   ActiveUserPresence,
+  AssignableUserOption,
   AuditLogEntry,
   BackorderRecord,
   CategoryRuleItem,
@@ -311,6 +322,11 @@ export default function App({
     try {
       const saved = localStorage.getItem('sskUser');
       if (!saved) return null;
+      if (!getSessionToken()) {
+        localStorage.removeItem('sskUser');
+        clearCachedSnapshot();
+        return null;
+      }
       const parsed = JSON.parse(saved) as UserAccount;
       const normalized: UserAccount = { ...parsed, role: normalizeRoleName(parsed.role) };
       if (normalized.role !== parsed.role) {
@@ -350,6 +366,7 @@ export default function App({
   );
   const [categoryRules, setCategoryRules] = useState<CategoryRuleItem[]>(() => initialCache?.categoryRules ?? []);
   const [users, setUsers] = useState<UserAccount[]>([]);
+  const [assignableUsers, setAssignableUsers] = useState<AssignableUserOption[]>([]);
   const [notifications, setNotifications] = useState<RealtimeNotification[]>(() => initialCache?.notifications ?? []);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
     user && canViewAuditLogs(user.role) && initialCache?.auditLogs ? initialCache.auditLogs : []
@@ -754,6 +771,7 @@ export default function App({
 
   const resetToLoggedOutState = useCallback(
     (title: string, message: string) => {
+      clearSessionToken();
       try {
         localStorage.removeItem('sskUser');
       } catch {
@@ -765,6 +783,12 @@ export default function App({
       notificationsInitializedRef.current = false;
       Object.values(undoTimersRef.current).forEach((timerId) => window.clearTimeout(timerId));
       undoTimersRef.current = {};
+      setProducts([]);
+      setCustomers([]);
+      setQuotations([]);
+      setUsers([]);
+      setAssignableUsers([]);
+      setAuditLogs([]);
       setOnlineUsers([]);
       setNotifications([]);
       setToasts([]);
@@ -864,6 +888,11 @@ export default function App({
       }
       if (!snap.usersUnchanged && Array.isArray(snap.users)) {
         setUsers(snap.users);
+      }
+      if (!canAssignCustomerOwners(effectiveRole)) {
+        setAssignableUsers([]);
+      } else if (Array.isArray(snap.assignableUsers)) {
+        setAssignableUsers(snap.assignableUsers);
       }
       setInitialDataLoaded(true);
       if (!snap.notificationsUnchanged && Array.isArray(snap.notifications)) {
@@ -1200,12 +1229,11 @@ export default function App({
       const connect = () => {
       if (cancelled) return;
       const latestUser = userRef.current;
-      if (!latestUser) return;
+      const sessionToken = getSessionToken();
+      if (!latestUser || !sessionToken) return;
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const params = new URLSearchParams({
-        username: latestUser.username,
-        name: latestUser.name,
-        role: latestUser.role,
+        token: sessionToken,
         skipSnapshot: '1',
       });
       const wsUrl = `${protocol}//${window.location.host}/ws?${params.toString()}`;
@@ -1243,6 +1271,9 @@ export default function App({
             processIncomingNotifications(msg.payload.notifications);
             if (canViewAuditLogs(user.role) && Array.isArray(msg.payload.auditLogs)) {
               setAuditLogs(filterClientAuditLogs(msg.payload.auditLogs));
+            }
+            if (canAssignCustomerOwners(user.role) && Array.isArray(msg.payload.assignableUsers)) {
+              setAssignableUsers(msg.payload.assignableUsers);
             }
             setOnlineUsers(msg.payload.onlineUsers);
             setSheetsConfig(msg.payload.sheetsConfig ?? null);
@@ -1343,6 +1374,10 @@ export default function App({
                 .catch(() => setUsers(msg.payload));
             }
             setLastSyncedAt(new Date().toISOString());
+          } else if (msg.type === 'assignableUsers:updated') {
+            if (canAssignCustomerOwners(user.role)) {
+              setAssignableUsers(msg.payload);
+            }
           } else if (msg.type === 'notification:new') {
             setNotifications((prev) =>
               prev.some((n) => n.id === msg.payload.id)
@@ -1367,9 +1402,16 @@ export default function App({
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         if (cancelled) return;
         setWsConnected(false);
+        if (event.code === 4001) {
+          resetToLoggedOutState(
+            t('เซสชันหมดอายุหรือไม่พบสิทธิ์ผู้ใช้งาน', 'Session Expired or Account Unavailable'),
+            t('กรุณาเข้าสู่ระบบใหม่อีกครั้ง', 'Please sign in again')
+          );
+          return;
+        }
         const delay = Math.min(8000, 1000 * Math.pow(1.5, attempt));
         attempt += 1;
         reconnectTimerRef.current = window.setTimeout(connect, delay);
@@ -2047,7 +2089,25 @@ export default function App({
     );
   };
 
-  const handleLoginSuccess = (loggedInUser: UserAccount) => {
+  const handleLoginSuccess = (loggedInUser: UserAccount, sessionToken?: string) => {
+    setSessionToken(sessionToken);
+    clearCachedSnapshot();
+    knownHashesRef.current = {};
+    seenNotificationIdsRef.current.clear();
+    notificationsInitializedRef.current = false;
+    deletedAuditLogIdsRef.current.clear();
+    auditLogsClearedAtRef.current = null;
+    setProducts([]);
+    setCustomers([]);
+    setQuotations([]);
+    setBackorders([]);
+    setUsers([]);
+    setAssignableUsers([]);
+    setNotifications([]);
+    setAuditLogs([]);
+    setOnlineUsers([]);
+    setToasts([]);
+    setInitialDataLoaded(false);
     setUser(loggedInUser);
     const restored =
       typeof window !== 'undefined'
@@ -2082,6 +2142,7 @@ export default function App({
     showConfirm(t('ออกจากระบบ', 'Sign Out'), t('ต้องการออกจากระบบใช่หรือไม่?', 'Sign out of your account?'), () => {
       void logoutRequest(currentUsername).catch(() => undefined);
       void removePushSubscription(currentUsername);
+      clearSessionToken();
       try {
         localStorage.removeItem('sskUser');
       } catch {
@@ -2093,6 +2154,11 @@ export default function App({
       notificationsInitializedRef.current = false;
       Object.values(undoTimersRef.current).forEach((timerId) => window.clearTimeout(timerId));
       undoTimersRef.current = {};
+      setProducts([]);
+      setCustomers([]);
+      setQuotations([]);
+      setUsers([]);
+      setAssignableUsers([]);
       setOnlineUsers([]);
       deletedAuditLogIdsRef.current.clear();
       auditLogsClearedAtRef.current = null;
@@ -2186,6 +2252,8 @@ export default function App({
       category: RealtimeNotification['category'];
       actionType: 'create' | 'update' | 'delete';
       targetId?: string;
+      targetOwnerUsername?: string;
+      targetCreatedBy?: string;
       productId?: string;
       code?: string;
       name?: string;
@@ -2223,6 +2291,9 @@ export default function App({
           action: actionMap[params.actionType],
           title: params.title,
           message: params.message,
+          targetId: params.targetId || params.productId || params.code,
+          targetOwnerUsername: params.targetOwnerUsername,
+          targetCreatedBy: params.targetCreatedBy,
           createdAt: timestamp,
         },
       });
@@ -3227,6 +3298,11 @@ export default function App({
             ? customer.paymentTerm
             : existingCustomer?.paymentTerm || '30'
         ),
+        ownerUsername: canAssignCustomerOwners(user.role)
+          ? customer.ownerUsername !== undefined
+            ? String(customer.ownerUsername || '').trim()
+            : existingCustomer?.ownerUsername
+          : existingCustomer?.ownerUsername || user.username,
         updatedAt: new Date().toISOString(),
       };
 
@@ -3301,6 +3377,53 @@ export default function App({
       showAlert(
         t('ข้อผิดพลาด', 'Error'),
         err instanceof Error ? err.message : t('ไม่สามารถบันทึกข้อมูลลูกค้าได้', 'Failed to save customer'),
+        'error'
+      );
+    }
+  };
+
+  const handleBulkAssignCustomerOwners = async (
+    customerIds: string[],
+    ownerUsername: string
+  ) => {
+    if (!user || !canAssignCustomerOwners(user.role)) return;
+    if (!customerIds.length || !ownerUsername.trim()) return;
+    try {
+      const res = await bulkAssignCustomerOwnersRequest(
+        customerIds,
+        ownerUsername.trim(),
+        user.username
+      );
+      if (Array.isArray(res.customers)) {
+        setCustomers(res.customers);
+      }
+      if (Array.isArray(res.quotations)) {
+        setQuotations((prev) =>
+          mergeQuotationsPreservingOmittedInternalNote(prev, res.quotations!)
+        );
+      }
+      if (Array.isArray(res.backorders) && canViewBackorderRecords(user.role)) {
+        setBackorders((prev) =>
+          mergeBackordersPreservingOmittedImages(prev, res.backorders!)
+        );
+      }
+      applyMutationMeta(res);
+      void autoPushToSheets(['customers', 'quotations', 'backorders']);
+      void refreshAfterMutationIfNoWs();
+      showAlert(
+        t('กำหนดผู้รับผิดชอบสำเร็จ', 'Owners Assigned'),
+        t(
+          `ย้ายลูกค้า ${res.assignedCount} ราย ให้ ${res.ownerUsername} (อัปเดตใบเสนอราคา ${res.updatedQuotationsCount} ฉบับ, ค้างส่ง ${res.updatedBackordersCount} รายการ)`,
+          `Assigned ${res.assignedCount} customers to ${res.ownerUsername} (${res.updatedQuotationsCount} quotations, ${res.updatedBackordersCount} backorders updated).`
+        ),
+        'success'
+      );
+    } catch (err) {
+      showAlert(
+        t('กำหนดผู้รับผิดชอบไม่สำเร็จ', 'Assign Failed'),
+        err instanceof Error
+          ? err.message
+          : t('ไม่สามารถย้ายผู้รับผิดชอบลูกค้าได้', 'Failed to assign customer owners'),
         'error'
       );
     }
@@ -4635,9 +4758,10 @@ export default function App({
 
   const handleDeleteOneNotification = useCallback(
     async (notificationId: string) => {
-      if (!user) return;
+      if (!user || !canDeleteNotificationsRole(user.role)) return;
+      const prevSnapshot = notificationsRef.current;
       const optimistic = deleteNotificationOptimistic(
-        notificationsRef.current,
+        prevSnapshot,
         notificationId
       );
       setNotifications(optimistic);
@@ -4652,15 +4776,22 @@ export default function App({
       try {
         const res = await deleteNotificationRequest(notificationId, user.username);
         setNotifications(res.notifications);
-      } catch {
-        // Keep optimistic deletion in UI on transient network issues
+      } catch (err) {
+        setNotifications(prevSnapshot);
+        showAlert(
+          t('ลบแจ้งเตือนไม่สำเร็จ', 'Delete Failed'),
+          err instanceof Error
+            ? err.message
+            : t('เฉพาะ Super Admin เท่านั้นที่ลบการแจ้งเตือนได้', 'Only Super Admin can delete notifications'),
+          'error'
+        );
       }
     },
-    [user]
+    [user, showAlert, t]
   );
 
   const handleClearNotifications = async () => {
-    if (!user) return;
+    if (!user || !canDeleteNotificationsRole(user.role)) return;
     const prevSnapshot = notificationsRef.current;
     setNotifications([]);
     setToasts([]);
@@ -4670,8 +4801,15 @@ export default function App({
     try {
       const res = await clearNotificationsRequest(user.username);
       setNotifications(res.notifications);
-    } catch {
+    } catch (err) {
       setNotifications(prevSnapshot);
+      showAlert(
+        t('ล้างแจ้งเตือนไม่สำเร็จ', 'Clear Failed'),
+        err instanceof Error
+          ? err.message
+          : t('เฉพาะ Super Admin เท่านั้นที่ล้างการแจ้งเตือนทั้งหมดได้', 'Only Super Admin can clear notifications'),
+        'error'
+      );
     }
   };
 
@@ -4814,6 +4952,8 @@ export default function App({
               {activePage === 'history' && (
                 <HistoryPage
                   quotations={quotations}
+                  customers={customers}
+                  currentUsername={user.username}
                   userRole={user.role}
                   canConvertToBackorder={canAccessBackorders(user.role)}
                   focusTarget={
@@ -4830,11 +4970,14 @@ export default function App({
                 <CustomersPage
                   customers={customers}
                   userRole={user.role}
+                  currentUsername={user.username}
+                  assignableUsers={assignableUsers}
                   focusTarget={
                     notificationFocusTarget?.page === 'customers' ? notificationFocusTarget : null
                   }
                   onSaveCustomer={handleSaveCustomer}
                   onDeleteCustomer={handleDeleteCustomer}
+                  onBulkAssignOwner={handleBulkAssignCustomerOwners}
                   onStartQuoteForCustomer={handleStartQuoteForCustomer}
                 />
               )}
@@ -4982,7 +5125,7 @@ export default function App({
         onMarkOneRead={handleMarkOneRead}
         onSelectNotification={handleSelectNotificationTarget}
         onMarkAllRead={handleMarkAllRead}
-        onDeleteOne={handleDeleteOneNotification}
+        onDeleteOne={canDeleteNotificationsRole(user.role) ? handleDeleteOneNotification : undefined}
         onClearAll={handleClearNotifications}
       />
 

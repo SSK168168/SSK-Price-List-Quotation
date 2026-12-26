@@ -119,15 +119,19 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
     code: 'CUST-011',
     branch: 'สาขาบางนา',
     paymentTerm: 'โอนก่อนส่ง',
+    ownerUsername: 'sale1',
   };
   const cRows = customersToRows([customer, customCustomer]);
   assert.ok(cRows[0].includes('สาขา'));
+  assert.ok(cRows[0].includes('เจ้าของข้อมูล (Username)'));
   const cParsed = rowsToCustomers(cRows, []);
   assert.equal(cParsed[0].paymentTerm, 'เงินสด');
   assert.equal(cParsed[0].taxId, '0103534038184');
   assert.equal(cParsed[0].branch, 'สำนักงานใหญ่');
+  assert.equal(cParsed[0].ownerUsername, undefined);
   assert.equal(cParsed[1].paymentTerm, 'โอนก่อนส่ง');
   assert.equal(cParsed[1].branch, 'สาขาบางนา');
+  assert.equal(cParsed[1].ownerUsername, 'sale1');
 
   const quote: QuotationRecord = {
     quoteNumber: 'QT6912010',
@@ -148,6 +152,8 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
     includeVat: true,
     grandTotal: 535,
     items: [],
+    ownerUsername: 'sale1',
+    createdBy: 'sale1',
     updatedAt: '2026-12-14T00:00:00.000Z',
   };
   const qRows = quotationsToRows([quote]).map((r) => r.map(String));
@@ -155,6 +161,8 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
   assert.ok(qRows[0].includes('เบอร์โทรผู้ดูแล'));
   assert.ok(qRows[0].includes('สาขา'));
   assert.ok(qRows[0].includes('หมายเหตุภายใน'));
+  assert.ok(qRows[0].includes('เจ้าของข้อมูล (Username)'));
+  assert.ok(qRows[0].includes('ผู้สร้าง (Username)'));
   const qParsed = rowsToQuotations(qRows);
   assert.equal(qParsed[0].validDays, '90');
   assert.equal(qParsed[0].paymentTerm, 'เงินสด');
@@ -165,6 +173,8 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
   assert.equal(qParsed[0].includeVat, true);
   assert.equal(qParsed[0].note, 'ทดสอบหมายเหตุ');
   assert.equal(qParsed[0].internalNote, 'ลดพิเศษลูกค้าประจำ · นัดส่งวันศุกร์');
+  assert.equal(qParsed[0].ownerUsername, 'sale1');
+  assert.equal(qParsed[0].createdBy, 'sale1');
 
   // Column present with blank cell -> explicit empty string so clears propagate
   const blankNoteRows = quotationsToRows([{ ...quote, internalNote: '' }]).map((r) => r.map(String));
@@ -172,11 +182,13 @@ test('quotationsToRows and customersToRows round-trip with exact Google Sheet co
   assert.equal(Object.prototype.hasOwnProperty.call(blankNoteParsed[0], 'internalNote'), true);
   assert.equal(blankNoteParsed[0].internalNote, '');
 
-  // Legacy sheet missing 'หมายเหตุภายใน' header -> omit property so local notes are preserved
-  const legacyHeaders = qRows[0].slice(0, -1);
-  const legacyData = qRows[1].slice(0, -1);
+  // Legacy sheet missing 'หมายเหตุภายใน' / owner / creator headers -> omit properties cleanly
+  const legacyHeaders = qRows[0].slice(0, -3);
+  const legacyData = qRows[1].slice(0, -3);
   const legacyParsed = rowsToQuotations([legacyHeaders, legacyData]);
   assert.equal(Object.prototype.hasOwnProperty.call(legacyParsed[0], 'internalNote'), false);
+  assert.equal(legacyParsed[0].ownerUsername, undefined);
+  assert.equal(legacyParsed[0].createdBy, undefined);
 });
 
 test('usersToRows and rowsToUsers round-trip with เบอร์โทร column and stay backward-compatible', () => {

@@ -1,3 +1,4 @@
+import { resolveGasPushSecret } from './gasPushSecret.ts';
 import { DEFAULT_GAS_WEB_APP_URL } from '../src/shared/defaultGasConfig.ts';
 import { normalizeGasExecUrl } from '../src/shared/pwaHelpers.ts';
 import type {
@@ -55,6 +56,8 @@ interface GasSyncResponsePayload {
   conflict?: boolean;
   nextQuoteNumber?: string;
   user?: UserAccount;
+  sessionToken?: string;
+  sessionExpiresAt?: string;
   products?: Product[];
   productsUnchanged?: boolean;
   customers?: Customer[];
@@ -100,6 +103,8 @@ export class GasMirrorService {
   private lastPullError: string | null = null;
   private lastPullAt: string | null = null;
   private queueListeners: Array<() => void> = [];
+  private gasSessionTokens = new Map<string, { token: string; expiresAtMs: number }>();
+  private readonly mirrorSecret: string;
 
   constructor(params: {
     gasUrl?: string | null;
@@ -115,6 +120,9 @@ export class GasMirrorService {
     this.fetchFn = params.fetchFn ?? fetch;
     this.onSnapshotApplied = params.onSnapshotApplied;
     this.onMutationConflict = params.onMutationConflict;
+    this.mirrorSecret = String(
+      process.env.GAS_MIRROR_SECRET || resolveGasPushSecret() || ''
+    ).trim();
   }
 
   public isEnabled(): boolean {
@@ -162,6 +170,13 @@ export class GasMirrorService {
     if (!this.gasUrl) {
       throw new Error('GAS Web App URL is not configured');
     }
+    const cachedSession = payload.username
+      ? this.gasSessionTokens.get(payload.username.trim().toLowerCase())
+      : undefined;
+    const activeToken =
+      cachedSession && cachedSession.expiresAtMs > Date.now() + 30_000
+        ? cachedSession.token
+        : undefined;
     const res = await this.fetchFn(this.gasUrl, {
       method: 'POST',
       headers: {
@@ -169,6 +184,8 @@ export class GasMirrorService {
       },
       body: JSON.stringify({
         ...payload,
+        ...(activeToken ? { sessionToken: activeToken } : {}),
+        ...(this.mirrorSecret ? { mirrorSecret: this.mirrorSecret } : {}),
         clientId: 'express-mirror',
       }),
       redirect: 'follow',
@@ -345,6 +362,13 @@ export class GasMirrorService {
         username: '',
       });
       if (res && res.success && res.user) {
+        if (typeof res.sessionToken === 'string' && res.sessionToken.trim()) {
+          const parsedExp = res.sessionExpiresAt ? Date.parse(res.sessionExpiresAt) : NaN;
+          this.gasSessionTokens.set(res.user.username.trim().toLowerCase(), {
+            token: res.sessionToken.trim(),
+            expiresAtMs: Number.isFinite(parsedExp) ? parsedExp : Date.now() + 6 * 60 * 60 * 1000,
+          });
+        }
         this.store.upsertSyncedUser({
           ...res.user,
           password,

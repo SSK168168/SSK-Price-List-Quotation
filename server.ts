@@ -31,9 +31,29 @@ import {
 } from './server/httpCompression.ts';
 import { GasMirrorService } from './server/gasMirror.ts';
 import { startSupabaseRealtimeListener } from './server/supabaseRealtimeListener.ts';
-import { store } from './server/store.ts';
+import { pathToFileURL } from 'node:url';
+import { store as defaultStore, DataStore } from './server/store.ts';
+import {
+  SESSION_TOKEN_HEADER,
+  resolveSessionSecret,
+  signSessionToken,
+  verifySessionToken,
+} from './server/sessionToken.ts';
 import { canAccessBackorders, canViewBackorderRecords } from './src/shared/backorderUtils.ts';
 import { canDeleteAuditLogs, canViewAuditLogs } from './src/shared/auditLog.ts';
+import {
+  canAssignCustomerOwners,
+  canDeleteNotificationsRole,
+  canViewBackorder,
+  canViewCustomer,
+  canViewNotification,
+  canViewQuotation,
+  filterAuditLogsForActor,
+  filterBackordersForActor,
+  filterCustomersForActor,
+  filterNotificationsForActor,
+  filterQuotationsForActor,
+} from './src/shared/ownershipRules.ts';
 import {
   buildExportFilename,
   buildSafeContentDisposition,
@@ -44,6 +64,9 @@ import { resolveTabMapping } from './src/shared/sheetsSchema.ts';
 import type {
   ActiveUserPresence,
   AuditLogEntry,
+  BackorderRecord,
+  Customer,
+  QuotationRecord,
   RealtimeNotification,
   ServerWsMessage,
   SheetsSyncConfig,
@@ -62,7 +85,19 @@ interface TrackedClient {
   connectedAt: string;
 }
 
-async function startServer() {
+export interface StartServerOptions {
+  store?: DataStore;
+  port?: number;
+  sessionSecret?: string;
+  disableVite?: boolean;
+  disableBackgroundSync?: boolean;
+  gasMirrorUrl?: string | null;
+}
+
+export async function startServer(options: StartServerOptions = {}) {
+  const store = options.store ?? defaultStore;
+  const sessionSecret = options.sessionSecret || resolveSessionSecret();
+  const listenPort = options.port ?? PORT;
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '25mb' }));
@@ -109,19 +144,79 @@ async function startServer() {
     }
   }
 
-  function broadcastToBackorderRoles(message: ServerWsMessage) {
-    const encoded = JSON.stringify(message);
+  function broadcastCustomersForClients(customers: readonly Customer[]) {
     for (const client of clients) {
-      if (client.ws.readyState === WebSocket.OPEN && canViewBackorderRecords(client.role)) {
-        client.ws.send(encoded);
-      }
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+      const filtered = filterCustomersForActor(client, customers);
+      client.ws.send(
+        JSON.stringify({ type: 'customers:updated', payload: filtered } satisfies ServerWsMessage)
+      );
     }
   }
 
-  function broadcastToAuditRoles(auditLogs: AuditLogEntry[]) {
-    const encoded = JSON.stringify({ type: 'auditLogs:updated', payload: auditLogs } satisfies ServerWsMessage);
+  function broadcastQuotationsForClients(
+    quotations: readonly QuotationRecord[],
+    customers: readonly Customer[]
+  ) {
     for (const client of clients) {
-      if (client.ws.readyState === WebSocket.OPEN && canViewAuditLogs(client.role)) {
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+      const filtered = filterQuotationsForActor(client, quotations, customers);
+      client.ws.send(
+        JSON.stringify({ type: 'quotations:updated', payload: filtered } satisfies ServerWsMessage)
+      );
+    }
+  }
+
+  function broadcastBackordersForClients(
+    backorders: readonly BackorderRecord[],
+    customers: readonly Customer[]
+  ) {
+    for (const client of clients) {
+      if (client.ws.readyState !== WebSocket.OPEN || !canViewBackorderRecords(client.role)) continue;
+      const filtered = filterBackordersForActor(client, backorders, customers);
+      client.ws.send(
+        JSON.stringify({ type: 'backorders:updated', payload: filtered } satisfies ServerWsMessage)
+      );
+    }
+  }
+
+  function broadcastNotificationsForClients(
+    notifications: readonly RealtimeNotification[],
+    snap = store.getSnapshot()
+  ) {
+    for (const client of clients) {
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+      const filtered = filterNotificationsForActor(client, notifications, snap);
+      client.ws.send(
+        JSON.stringify({
+          type: 'notifications:updated',
+          payload: filtered,
+        } satisfies ServerWsMessage)
+      );
+    }
+  }
+
+  function broadcastToAuditRoles(
+    auditLogs: readonly AuditLogEntry[],
+    snap = store.getSnapshot()
+  ) {
+    for (const client of clients) {
+      if (client.ws.readyState !== WebSocket.OPEN || !canViewAuditLogs(client.role)) continue;
+      const filtered = filterAuditLogsForActor(client, auditLogs, snap);
+      client.ws.send(
+        JSON.stringify({ type: 'auditLogs:updated', payload: filtered } satisfies ServerWsMessage)
+      );
+    }
+  }
+
+  function broadcastAssignableUsers() {
+    const assignable = store.getAssignableUsers();
+    const encoded = JSON.stringify({
+      type: 'assignableUsers:updated',
+      payload: assignable,
+    } satisfies ServerWsMessage);
+    for (const client of clients) {
+      if (client.ws.readyState === WebSocket.OPEN && canAssignCustomerOwners(client.role)) {
         client.ws.send(encoded);
       }
     }
@@ -133,24 +228,35 @@ async function startServer() {
       .map((u) => u.username.trim().toLowerCase())
       .sort()
       .join(',');
-    const { backorders, auditLogs, ...restSnap } = store.getSnapshot();
+    const snap = store.getSnapshot();
+    const visibleCustomers = filterCustomersForActor(actor, snap.customers);
+    const visibleQuotations = filterQuotationsForActor(actor, snap.quotations, snap.customers);
+    const visibleNotifications = filterNotificationsForActor(actor, snap.notifications, snap);
     const payload: Record<string, unknown> = {
       success: true,
-      ...restSnap,
+      products: snap.products,
+      customers: visibleCustomers,
+      quotations: visibleQuotations,
+      categoryRules: snap.categoryRules,
+      notifications: visibleNotifications,
+      sheetsConfig: snap.sheetsConfig,
       serviceAccount: serviceAccountProvider.getPublicStatus(),
       currentUser: store.getSafeUserByUsername(actor.username),
       onlineUsers,
     };
     if (canViewBackorderRecords(actor.role)) {
-      payload.backorders = backorders;
+      payload.backorders = filterBackordersForActor(actor, snap.backorders, snap.customers);
     }
     if (canViewAuditLogs(actor.role)) {
-      payload.auditLogs = auditLogs;
+      payload.auditLogs = filterAuditLogsForActor(actor, snap.auditLogs, snap);
+    }
+    if (canAssignCustomerOwners(actor.role)) {
+      payload.assignableUsers = store.getAssignableUsers();
     }
     if (actor.role === 'Super Admin') {
       payload.users = store.getUsersForAdmin();
     }
-    const cacheKey = `sync:v1:rev=${store.getRevision()}:user=${actor.username.toLowerCase()}:role=${actor.role}:sa=${serviceAccountProvider.getPublicStatus().configured ? 1 : 0}:online=${onlineKey}`;
+    const cacheKey = `sync:v2:rev=${store.getRevision()}:user=${actor.username.toLowerCase()}:role=${actor.role}:sa=${serviceAccountProvider.getPublicStatus().configured ? 1 : 0}:online=${onlineKey}`;
     return { payload, cacheKey };
   }
 
@@ -178,6 +284,7 @@ async function startServer() {
   }
 
   const gasMirror = new GasMirrorService({
+    gasUrl: options.gasMirrorUrl,
     store,
     isServiceAccountConfigured: () => serviceAccountProvider.getPublicStatus().configured,
     onSnapshotApplied: (applied) => {
@@ -186,16 +293,13 @@ async function startServer() {
         broadcast({ type: 'products:updated', payload: nextSnap.products });
       }
       if (applied.customersUpdated) {
-        broadcast({ type: 'customers:updated', payload: nextSnap.customers });
+        broadcastCustomersForClients(nextSnap.customers);
       }
       if (applied.quotationsUpdated) {
-        broadcast({ type: 'quotations:updated', payload: nextSnap.quotations });
+        broadcastQuotationsForClients(nextSnap.quotations, nextSnap.customers);
       }
       if (applied.backordersUpdated) {
-        broadcastToBackorderRoles({
-          type: 'backorders:updated',
-          payload: nextSnap.backorders,
-        });
+        broadcastBackordersForClients(nextSnap.backorders, nextSnap.customers);
       }
       if (applied.categoryRulesUpdated) {
         broadcast({
@@ -205,12 +309,13 @@ async function startServer() {
       }
       if (applied.usersUpdated) {
         broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+        broadcastAssignableUsers();
       }
       if (applied.notificationsUpdated) {
-        broadcast({ type: 'notifications:updated', payload: nextSnap.notifications });
+        broadcastNotificationsForClients(nextSnap.notifications, nextSnap);
       }
       if (applied.auditLogsUpdated) {
-        broadcastToAuditRoles(nextSnap.auditLogs);
+        broadcastToAuditRoles(nextSnap.auditLogs, nextSnap);
       }
       if (applied.sheetsConfigUpdated) {
         broadcast({ type: 'sheets:status', payload: nextSnap.sheetsConfig });
@@ -272,13 +377,19 @@ async function startServer() {
       targetId: raw.targetId,
     });
 
-    if (raw.category === 'backorder') {
-      broadcastToBackorderRoles({ type: 'notification:new', payload: savedNotif });
-    } else {
-      broadcast({ type: 'notification:new', payload: savedNotif });
+    const snap = store.getSnapshot();
+    const newMsg = JSON.stringify({
+      type: 'notification:new',
+      payload: savedNotif,
+    } satisfies ServerWsMessage);
+    for (const client of clients) {
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+      if (raw.category === 'backorder' && !canViewBackorderRecords(client.role)) continue;
+      if (!canViewNotification(client, savedNotif, snap)) continue;
+      client.ws.send(newMsg);
     }
 
-    const allNotifications = store.getSnapshot().notifications;
+    const allNotifications = snap.notifications;
     const rawActorKey = String(raw.actor || '').trim().toLowerCase();
     const matchedActorUser = store
       .getUsersForAdmin()
@@ -293,53 +404,74 @@ async function startServer() {
       backorderOnly: raw.category === 'backorder',
       getUserRole: (username) =>
         store.getUserRole(username) || (isValidPushUsername(username) ? 'Sale' : null),
-      getUnreadCount: (username) => computeUnreadCount(allNotifications, username),
+      canReceive: (username, role) =>
+        canViewNotification({ username, role }, savedNotif, snap),
+      getUnreadCount: (username) => {
+        const userRole = store.getUserRole(username) || 'Sale';
+        return computeUnreadCount(
+          filterNotificationsForActor({ username, role: userRole }, allNotifications, snap),
+          username
+        );
+      },
     });
 
     return { notification: savedNotif, duplicate: false, ...pushResult };
   }
 
-  const supabaseListener = startSupabaseRealtimeListener({
-    lookupPreviousPrice: (idOrCode) => {
-      const needle = String(idOrCode || '').trim();
-      if (!needle) return null;
-      const found = store
-        .getSnapshot()
-        .products.find((p) => p.id === needle || p.code === needle);
-      return found && typeof found.price === 'number' && Number.isFinite(found.price)
-        ? found.price
-        : null;
-    },
-    onAlert: async (notif) => {
-      await processExternalGoogleSheetsAlert({
-        id: notif.id,
-        createdAt: notif.createdAt,
-        category: notif.category,
-        action: notif.action,
-        title: notif.title,
-        message: notif.message,
-        actor: notif.actor || 'Google Sheets',
-        targetId: notif.targetId,
+  const supabaseListener = options.disableBackgroundSync
+    ? {
+        markHandledId: () => undefined,
+        markHandledTarget: () => undefined,
+        getStatus: () => ({ enabled: false }),
+      }
+    : startSupabaseRealtimeListener({
+        lookupPreviousPrice: (idOrCode) => {
+          const needle = String(idOrCode || '').trim();
+          if (!needle) return null;
+          const found = store
+            .getSnapshot()
+            .products.find((p) => p.id === needle || p.code === needle);
+          return found && typeof found.price === 'number' && Number.isFinite(found.price)
+            ? found.price
+            : null;
+        },
+        onAlert: async (notif) => {
+          await processExternalGoogleSheetsAlert({
+            id: notif.id,
+            createdAt: notif.createdAt,
+            category: notif.category,
+            action: notif.action,
+            title: notif.title,
+            message: notif.message,
+            actor: notif.actor || 'Google Sheets',
+            targetId: notif.targetId,
+          });
+        },
       });
-    },
-  });
 
   function emitRealtimeNotification(
     notification: RealtimeNotification | undefined,
-    options?: { excludeUsername?: string; backorderOnly?: boolean }
+    optionsParam?: { excludeUsername?: string; backorderOnly?: boolean }
   ) {
     if (!notification) return;
     supabaseListener.markHandledId(notification.id);
     if (notification.targetId) {
       supabaseListener.markHandledTarget(notification.targetId);
     }
-    if (options?.backorderOnly) {
-      broadcastToBackorderRoles({ type: 'notification:new', payload: notification });
-    } else {
-      broadcast({ type: 'notification:new', payload: notification });
+    const snap = store.getSnapshot();
+    const encoded = JSON.stringify({
+      type: 'notification:new',
+      payload: notification,
+    } satisfies ServerWsMessage);
+    for (const client of clients) {
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+      if (optionsParam?.backorderOnly && !canViewBackorderRecords(client.role)) continue;
+      if (!canViewNotification(client, notification, snap)) continue;
+      client.ws.send(encoded);
     }
-    const allNotifications = store.getSnapshot().notifications;
-    const rawActor = String(options?.excludeUsername ?? notification.actor ?? '').trim().toLowerCase();
+
+    const allNotifications = snap.notifications;
+    const rawActor = String(optionsParam?.excludeUsername ?? notification.actor ?? '').trim().toLowerCase();
     const matchedActorUser = store
       .getUsersForAdmin()
       .find(
@@ -348,37 +480,61 @@ async function startServer() {
           u.name.trim().toLowerCase() === rawActor
       );
     void pushService.sendNotification(notification, {
-      excludeUsername: matchedActorUser?.username || options?.excludeUsername || notification.actor,
-      backorderOnly: options?.backorderOnly,
+      excludeUsername: matchedActorUser?.username || optionsParam?.excludeUsername || notification.actor,
+      backorderOnly: optionsParam?.backorderOnly,
       getUserRole: (username) => store.getUserRole(username) || (isValidPushUsername(username) ? 'Sale' : null),
-      getUnreadCount: (username) => computeUnreadCount(allNotifications, username),
+      canReceive: (username, role) =>
+        canViewNotification({ username, role }, notification, snap),
+      getUnreadCount: (username) => {
+        const userRole = store.getUserRole(username) || 'Sale';
+        return computeUnreadCount(
+          filterNotificationsForActor({ username, role: userRole }, allNotifications, snap),
+          username
+        );
+      },
     });
   }
 
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/ws', `http://${req.headers.host || 'localhost'}`);
-    const username = url.searchParams.get('username') || '';
-    const storeUser = store.getSafeUserByUsername(username);
-    const name = storeUser?.name || url.searchParams.get('name') || username || 'Guest';
-    const role: UserRole = storeUser?.role || 'Sale';
+    const token = String(url.searchParams.get('token') || '').trim();
+    const verified = verifySessionToken(token, { secret: sessionSecret });
+    const storeUser = verified.valid ? store.getSafeUserByUsername(verified.username) : null;
+    if (!verified.valid || !storeUser) {
+      ws.close(4001, 'Unauthorized session token');
+      return;
+    }
 
     const tracked: TrackedClient = {
       ws,
-      username,
-      name,
-      role,
+      username: storeUser.username,
+      name: storeUser.name,
+      role: storeUser.role,
       connectedAt: new Date().toISOString(),
     };
     clients.add(tracked);
 
     if (url.searchParams.get('skipSnapshot') !== '1') {
-      const { backorders, auditLogs, ...restSnapshot } = store.getSnapshot();
+      const snap = store.getSnapshot();
+      const actor = { username: storeUser.username, role: storeUser.role };
       const initMsg: ServerWsMessage = {
         type: 'snapshot',
         payload: {
-          ...restSnapshot,
-          ...(canViewBackorderRecords(role) ? { backorders } : {}),
-          ...(canViewAuditLogs(role) ? { auditLogs } : {}),
+          products: snap.products,
+          customers: filterCustomersForActor(actor, snap.customers),
+          quotations: filterQuotationsForActor(actor, snap.quotations, snap.customers),
+          categoryRules: snap.categoryRules,
+          notifications: filterNotificationsForActor(actor, snap.notifications, snap),
+          sheetsConfig: snap.sheetsConfig,
+          ...(canViewBackorderRecords(actor.role)
+            ? { backorders: filterBackordersForActor(actor, snap.backorders, snap.customers) }
+            : {}),
+          ...(canViewAuditLogs(actor.role)
+            ? { auditLogs: filterAuditLogsForActor(actor, snap.auditLogs, snap) }
+            : {}),
+          ...(canAssignCustomerOwners(actor.role)
+            ? { assignableUsers: store.getAssignableUsers() }
+            : {}),
           onlineUsers: getOnlineUsers(),
         },
       };
@@ -398,11 +554,13 @@ async function startServer() {
   });
 
   function getActor(req: express.Request): { username: string; role: UserRole } | null {
-    const username = String(req.header('x-username') || '').trim();
-    if (!username) return null;
-    const role = store.getUserRole(username);
-    if (!role) return null;
-    return { username, role };
+    const token = String(req.header(SESSION_TOKEN_HEADER) || '').trim();
+    if (!token) return null;
+    const verified = verifySessionToken(token, { secret: sessionSecret });
+    if (!verified.valid) return null;
+    const activeUser = store.getSafeUserByUsername(verified.username);
+    if (!activeUser) return null;
+    return { username: activeUser.username, role: activeUser.role };
   }
 
   // Health check
@@ -427,8 +585,15 @@ async function startServer() {
       res.status(401).json(result);
       return;
     }
+    const signed = signSessionToken({
+      username: result.user.username,
+      role: result.user.role,
+      secret: sessionSecret,
+    });
     res.json({
       ...result,
+      sessionToken: signed.token,
+      sessionExpiresAt: signed.expiresAt,
       onlineUsers: getOnlineUsers(),
     });
   });
@@ -499,9 +664,10 @@ async function startServer() {
       });
       return;
     }
+    const snap = store.getSnapshot();
     await sendJsonWithOptionalGzip(req, res, {
       success: true,
-      auditLogs: store.getAuditLogs(),
+      auditLogs: filterAuditLogsForActor(actor, store.getAuditLogs(), snap),
     });
   });
 
@@ -695,6 +861,30 @@ async function startServer() {
   });
 
   // Customers
+  app.get('/api/customers/:id', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const key = String(req.params.id || '').trim().toLowerCase();
+    const target = store
+      .getSnapshot()
+      .customers.find((c) => c.id.toLowerCase() === key || c.code.toLowerCase() === key);
+    if (!target) {
+      res.status(404).json({ success: false, message: 'ไม่พบข้อมูลลูกค้า' });
+      return;
+    }
+    if (!canViewCustomer(actor, target)) {
+      res.status(403).json({
+        success: false,
+        message: 'ไม่มีสิทธิ์เข้าถึงข้อมูลลูกค้าของพนักงานขายท่านอื่น',
+      });
+      return;
+    }
+    res.json({ success: true, customer: target });
+  });
+
   app.post('/api/customers', async (req, res) => {
     const actor = getActor(req);
     if (!actor) {
@@ -704,27 +894,69 @@ async function startServer() {
     const prevTopAuditId = store.getAuditLogs()[0]?.id;
     const result = store.upsertCustomer(req.body || {}, actor.username, false);
     if (!result.success) {
-      res.status(400).json(result);
+      res.status(result.forbidden ? 403 : 400).json(result);
       return;
     }
     const snap = store.getSnapshot();
-    broadcast({ type: 'customers:updated', payload: snap.customers });
+    broadcastCustomersForClients(snap.customers);
     if (snap.auditLogs[0]?.id && snap.auditLogs[0].id !== prevTopAuditId) {
-      broadcastToAuditRoles(snap.auditLogs);
+      broadcastToAuditRoles(snap.auditLogs, snap);
     }
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['customers'], actor.role);
     gasMirror.enqueueMutation({
       method: 'POST',
       path: '/api/customers',
-      body: { ...(req.body || {}), compactResponse: true },
+      body: { ...(req.body || {}), ownerUsername: result.customer.ownerUsername, compactResponse: true },
       username: actor.username,
       label: `upsertCustomer:${result.customer.code}`,
     });
     await sendJsonWithOptionalGzip(req, res, {
       ...result,
-      ...(canViewAuditLogs(actor.role) ? { auditLogs: snap.auditLogs } : {}),
+      ...(canViewAuditLogs(actor.role)
+        ? { auditLogs: filterAuditLogsForActor(actor, snap.auditLogs, snap) }
+        : {}),
     });
+  });
+
+  app.post('/api/customers/bulk-assign-owner', async (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    if (!canAssignCustomerOwners(actor.role)) {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่กำหนดผู้รับผิดชอบลูกค้าได้',
+      });
+      return;
+    }
+    const customerIds = Array.isArray(req.body?.customerIds) ? req.body.customerIds : [];
+    const ownerUsername = String(req.body?.ownerUsername || '').trim();
+    const result = store.bulkAssignCustomerOwners({
+      customerIds,
+      ownerUsername,
+      actorUsername: actor.username,
+    });
+    if (!result.success) {
+      res.status(result.forbidden ? 403 : 400).json(result);
+      return;
+    }
+    const snap = store.getSnapshot();
+    broadcastCustomersForClients(snap.customers);
+    broadcastQuotationsForClients(snap.quotations, snap.customers);
+    broadcastBackordersForClients(snap.backorders, snap.customers);
+    emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
+    queueServerAutoPush(['customers', 'quotations', 'backorders'], actor.role);
+    gasMirror.enqueueMutation({
+      method: 'POST',
+      path: '/api/customers/bulk-assign-owner',
+      body: { customerIds, ownerUsername: result.ownerUsername },
+      username: actor.username,
+      label: `bulkAssignOwner:${result.assignedCount}`,
+    });
+    await sendJsonWithOptionalGzip(req, res, result);
   });
 
   app.delete('/api/customers/:id', async (req, res) => {
@@ -740,7 +972,7 @@ async function startServer() {
       return;
     }
     const snap = store.getSnapshot();
-    broadcast({ type: 'customers:updated', payload: snap.customers });
+    broadcastCustomersForClients(snap.customers);
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['customers'], actor.role);
     gasMirror.enqueueMutation({
@@ -763,6 +995,28 @@ async function startServer() {
     res.json({ success: true, quoteNumber: store.getNextQuoteNumber() });
   });
 
+  app.get('/api/quotations/:quoteNumber', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const snap = store.getSnapshot();
+    const target = snap.quotations.find((q) => q.quoteNumber === req.params.quoteNumber);
+    if (!target) {
+      res.status(404).json({ success: false, message: `ไม่พบใบเสนอราคาเลขที่ ${req.params.quoteNumber}` });
+      return;
+    }
+    if (!canViewQuotation(actor, target, snap.customers)) {
+      res.status(403).json({
+        success: false,
+        message: 'ไม่มีสิทธิ์เข้าถึงใบเสนอราคาของพนักงานขายท่านอื่น',
+      });
+      return;
+    }
+    res.json({ success: true, quotation: target });
+  });
+
   app.post('/api/quotations', async (req, res) => {
     const actor = getActor(req);
     if (!actor) {
@@ -775,49 +1029,56 @@ async function startServer() {
       expectNew: Boolean(expectNew),
     });
     if (!result.success) {
-      res.status(result.conflict ? 409 : 400).json(result);
+      const status = result.forbidden ? 403 : result.conflict ? 409 : 400;
+      res.status(status).json(result);
       return;
     }
     const snap = store.getSnapshot();
-    broadcast({ type: 'quotations:updated', payload: snap.quotations });
-    broadcast({ type: 'customers:updated', payload: snap.customers });
+    broadcastQuotationsForClients(snap.quotations, snap.customers);
+    broadcastCustomersForClients(snap.customers);
     if (snap.auditLogs[0]?.id && snap.auditLogs[0].id !== prevTopAuditId) {
-      broadcastToAuditRoles(snap.auditLogs);
+      broadcastToAuditRoles(snap.auditLogs, snap);
     }
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['quotations', 'customers'], actor.role);
     gasMirror.enqueueMutation({
       method: 'POST',
       path: '/api/quotations',
-      body: { ...quotePayload, expectNew: Boolean(expectNew), compactResponse: true },
+      body: {
+        ...quotePayload,
+        ownerUsername: result.quotation.ownerUsername,
+        createdBy: result.quotation.createdBy,
+        expectNew: Boolean(expectNew),
+        compactResponse: true,
+      },
       username: actor.username,
       label: `saveQuotation:${result.quotation.quoteNumber}`,
     });
     await sendJsonWithOptionalGzip(req, res, {
       success: true,
       quotation: result.quotation,
-      quotations: snap.quotations,
-      customers: snap.customers,
-      ...(canViewAuditLogs(actor.role) ? { auditLogs: snap.auditLogs } : {}),
+      quotations: filterQuotationsForActor(actor, snap.quotations, snap.customers),
+      customers: filterCustomersForActor(actor, snap.customers),
+      ...(canViewAuditLogs(actor.role)
+        ? { auditLogs: filterAuditLogsForActor(actor, snap.auditLogs, snap) }
+        : {}),
     });
   });
 
   app.delete('/api/quotations/:quoteNumber', async (req, res) => {
     const actor = getActor(req);
-    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
-      res
-        .status(403)
-        .json({ success: false, message: 'สิทธิ์ Users ไม่สามารถลบประวัติใบเสนอราคาได้' });
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
       return;
     }
     const result = store.deleteQuotation(req.params.quoteNumber, actor.username);
     if (!result.success) {
-      res.status(404).json(result);
+      res.status(result.forbidden ? 403 : 404).json(result);
       return;
     }
     const snap = store.getSnapshot();
-    broadcast({ type: 'quotations:updated', payload: snap.quotations });
-    broadcastToAuditRoles(snap.auditLogs);
+    broadcastQuotationsForClients(snap.quotations, snap.customers);
+    broadcastToAuditRoles(snap.auditLogs, snap);
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['quotations'], actor.role);
     gasMirror.enqueueMutation({
@@ -829,11 +1090,35 @@ async function startServer() {
     });
     await sendJsonWithOptionalGzip(req, res, {
       ...result,
-      auditLogs: snap.auditLogs,
+      ...(canViewAuditLogs(actor.role)
+        ? { auditLogs: filterAuditLogsForActor(actor, snap.auditLogs, snap) }
+        : {}),
     });
   });
 
-  // Backorders (Super Admin & Admin only)
+  // Backorders (Super Admin & Admin mutate; Sale views only own customer backorders)
+  app.get('/api/backorders/:id', (req, res) => {
+    const actor = getActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    const snap = store.getSnapshot();
+    const target = snap.backorders.find((b) => b.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ success: false, message: `ไม่พบรายการค้างส่งรหัส ${req.params.id}` });
+      return;
+    }
+    if (!canViewBackorder(actor, target, snap.customers)) {
+      res.status(403).json({
+        success: false,
+        message: 'ไม่มีสิทธิ์เข้าถึงรายการค้างส่งของลูกค้ารายอื่น',
+      });
+      return;
+    }
+    res.json({ success: true, backorder: target });
+  });
+
   app.post('/api/backorders', async (req, res) => {
     const actor = getActor(req);
     if (!actor || !canAccessBackorders(actor.role)) {
@@ -849,7 +1134,7 @@ async function startServer() {
       return;
     }
     const snap = store.getSnapshot();
-    broadcastToBackorderRoles({ type: 'backorders:updated', payload: snap.backorders });
+    broadcastBackordersForClients(snap.backorders, snap.customers);
     emitRealtimeNotification(snap.notifications[0], {
       excludeUsername: actor.username,
       backorderOnly: true,
@@ -858,14 +1143,19 @@ async function startServer() {
     gasMirror.enqueueMutation({
       method: 'POST',
       path: '/api/backorders',
-      body: { ...(req.body || {}), id: result.backorder.id, compactResponse: true },
+      body: {
+        ...(req.body || {}),
+        id: result.backorder.id,
+        ownerUsername: result.backorder.ownerUsername,
+        compactResponse: true,
+      },
       username: actor.username,
       label: `saveBackorder:${result.backorder.id}`,
     });
     await sendJsonWithOptionalGzip(req, res, {
       success: true,
       backorder: result.backorder,
-      backorders: snap.backorders,
+      backorders: filterBackordersForActor(actor, snap.backorders, snap.customers),
     });
   });
 
@@ -884,8 +1174,8 @@ async function startServer() {
       return;
     }
     const snap = store.getSnapshot();
-    broadcastToBackorderRoles({ type: 'backorders:updated', payload: snap.backorders });
-    broadcastToAuditRoles(snap.auditLogs);
+    broadcastBackordersForClients(snap.backorders, snap.customers);
+    broadcastToAuditRoles(snap.auditLogs, snap);
     emitRealtimeNotification(snap.notifications[0], {
       excludeUsername: actor.username,
       backorderOnly: true,
@@ -900,8 +1190,8 @@ async function startServer() {
     });
     await sendJsonWithOptionalGzip(req, res, {
       success: true,
-      backorders: snap.backorders,
-      auditLogs: snap.auditLogs,
+      backorders: filterBackordersForActor(actor, snap.backorders, snap.customers),
+      auditLogs: filterAuditLogsForActor(actor, snap.auditLogs, snap),
     });
   });
 
@@ -934,6 +1224,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+    broadcastAssignableUsers();
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['users'], actor.role);
     gasMirror.enqueueMutation({
@@ -963,6 +1254,7 @@ async function startServer() {
     }
     const snap = store.getSnapshot();
     broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+    broadcastAssignableUsers();
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['users'], actor.role);
     gasMirror.enqueueMutation({
@@ -983,8 +1275,9 @@ async function startServer() {
       return;
     }
     const notifications = store.markAllNotificationsRead(actor.username);
+    const snap = store.getSnapshot();
     pushService.syncUserUnreadState(actor.username, { markAllRead: true, unreadCount: 0 });
-    broadcast({ type: 'notifications:updated', payload: notifications });
+    broadcastNotificationsForClients(notifications, snap);
     gasMirror.enqueueMutation({
       method: 'POST',
       path: '/api/notifications/read-all',
@@ -992,7 +1285,10 @@ async function startServer() {
       username: actor.username,
       label: 'readAllNotifications',
     });
-    res.json({ success: true, notifications });
+    res.json({
+      success: true,
+      notifications: filterNotificationsForActor(actor, notifications, snap),
+    });
   });
 
   app.post('/api/notifications/:id/read', (req, res) => {
@@ -1002,11 +1298,13 @@ async function startServer() {
       return;
     }
     const notifications = store.markNotificationRead(req.params.id, actor.username);
+    const snap = store.getSnapshot();
+    const visibleForActor = filterNotificationsForActor(actor, notifications, snap);
     pushService.syncUserUnreadState(actor.username, {
       readNotificationId: req.params.id,
-      unreadCount: computeUnreadCount(notifications, actor.username),
+      unreadCount: computeUnreadCount(visibleForActor, actor.username),
     });
-    broadcast({ type: 'notifications:updated', payload: notifications });
+    broadcastNotificationsForClients(notifications, snap);
     gasMirror.enqueueMutation({
       method: 'POST',
       path: `/api/notifications/${encodeURIComponent(req.params.id)}/read`,
@@ -1014,7 +1312,7 @@ async function startServer() {
       username: actor.username,
       label: `readNotification:${req.params.id}`,
     });
-    res.json({ success: true, notifications });
+    res.json({ success: true, notifications: visibleForActor });
   });
 
   app.delete('/api/notifications/:id', (req, res) => {
@@ -1023,17 +1321,25 @@ async function startServer() {
       res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
       return;
     }
+    if (!canDeleteNotificationsRole(actor.role)) {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Super Admin เท่านั้นที่ลบรายการแจ้งเตือนได้',
+      });
+      return;
+    }
     const targetId = String(req.params.id || '').trim();
     if (!targetId) {
       res.status(400).json({ success: false, message: 'ไม่พบรหัสรายการแจ้งเตือน' });
       return;
     }
     const notifications = store.deleteNotification(targetId);
+    const snap = store.getSnapshot();
     pushService.syncUserUnreadState(actor.username, {
       readNotificationId: targetId,
       unreadCount: computeUnreadCount(notifications, actor.username),
     });
-    broadcast({ type: 'notifications:updated', payload: notifications });
+    broadcastNotificationsForClients(notifications, snap);
     gasMirror.enqueueMutation({
       method: 'DELETE',
       path: `/api/notifications/${encodeURIComponent(targetId)}`,
@@ -1046,13 +1352,21 @@ async function startServer() {
 
   app.delete('/api/notifications', (req, res) => {
     const actor = getActor(req);
-    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
-      res.status(403).json({ success: false, message: 'ไม่มีสิทธิ์ล้างการแจ้งเตือน' });
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+    if (!canDeleteNotificationsRole(actor.role)) {
+      res.status(403).json({
+        success: false,
+        message: 'เฉพาะ Super Admin เท่านั้นที่ล้างการแจ้งเตือนทั้งหมดได้',
+      });
       return;
     }
     const notifications = store.clearNotifications();
+    const snap = store.getSnapshot();
     pushService.syncUserUnreadState(actor.username, { cleared: true });
-    broadcast({ type: 'notifications:updated', payload: notifications });
+    broadcastNotificationsForClients(notifications, snap);
     gasMirror.enqueueMutation({
       method: 'DELETE',
       path: '/api/notifications',
@@ -1066,17 +1380,13 @@ async function startServer() {
   // Web Push (VAPID) for closed-app notifications & accurate unread badge counts
   const pushDispatchTimestamps = new Map<string, number[]>();
   const resolvePushActor = (req: express.Request): { username: string; role: UserRole; trustedStoreUser: boolean } | null => {
-    const username = String(req.header('x-username') || '').trim();
-    if (!username) return null;
-    const storeRole = store.getUserRole(username);
-    if (storeRole) {
-      return { username, role: storeRole, trustedStoreUser: true };
-    }
-    if (isValidPushUsername(username)) {
-      // Allow GAS-only sheet accounts with least-privilege role for push subscriptions/relays
-      return { username, role: 'Sale', trustedStoreUser: false };
-    }
-    return null;
+    const token = String(req.header(SESSION_TOKEN_HEADER) || '').trim();
+    if (!token) return null;
+    const verified = verifySessionToken(token, { secret: sessionSecret });
+    if (!verified.valid) return null;
+    const activeUser = store.getSafeUserByUsername(verified.username);
+    if (!activeUser) return null;
+    return { username: activeUser.username, role: activeUser.role, trustedStoreUser: true };
   };
 
   const CLIENT_PUSH_CORS_PATHS = [
@@ -1154,7 +1464,7 @@ async function startServer() {
     const allowClear =
       Boolean(body.cleared) &&
       actor.trustedStoreUser &&
-      (actor.role === 'Super Admin' || actor.role === 'Admin');
+      canDeleteNotificationsRole(actor.role);
     pushService.syncUserUnreadState(actor.username, {
       unreadCount:
         typeof body.unreadCount === 'number' && Number.isFinite(body.unreadCount)
@@ -1206,6 +1516,13 @@ async function startServer() {
       title,
       message,
       actor: String(raw.actor || actor.username).trim().slice(0, 80),
+      ...(raw.targetId ? { targetId: String(raw.targetId).trim().slice(0, 160) } : {}),
+      ...(raw.targetOwnerUsername
+        ? { targetOwnerUsername: String(raw.targetOwnerUsername).trim().slice(0, 80) }
+        : {}),
+      ...(raw.targetCreatedBy
+        ? { targetCreatedBy: String(raw.targetCreatedBy).trim().slice(0, 80) }
+        : {}),
       createdAt:
         typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))
           ? raw.createdAt
@@ -1218,12 +1535,21 @@ async function startServer() {
       supabaseListener.markHandledTarget(String(raw.targetId));
     }
 
+    const snap = store.getSnapshot();
     const result = await pushService.sendNotification(notification, {
       excludeUsername: actor.username,
       backorderOnly: category === 'backorder',
       getUserRole: (username) =>
         store.getUserRole(username) || (isValidPushUsername(username) ? 'Sale' : null),
-      getUnreadCount: (username) => computeUnreadCount(store.getSnapshot().notifications, username),
+      canReceive: (username, role) =>
+        canViewNotification({ username, role }, notification, snap),
+      getUnreadCount: (username) => {
+        const userRole = store.getUserRole(username) || 'Sale';
+        return computeUnreadCount(
+          filterNotificationsForActor({ username, role: userRole }, snap.notifications, snap),
+          username
+        );
+      },
     });
 
     res.json({ success: true, ...result });
@@ -1481,16 +1807,13 @@ async function startServer() {
           broadcast({ type: 'products:updated', payload: nextSnap.products });
         }
         if (applied.customersUpdated) {
-          broadcast({ type: 'customers:updated', payload: nextSnap.customers });
+          broadcastCustomersForClients(nextSnap.customers);
         }
         if (applied.quotationsUpdated) {
-          broadcast({ type: 'quotations:updated', payload: nextSnap.quotations });
+          broadcastQuotationsForClients(nextSnap.quotations, nextSnap.customers);
         }
         if (applied.backordersUpdated) {
-          broadcastToBackorderRoles({
-            type: 'backorders:updated',
-            payload: nextSnap.backorders,
-          });
+          broadcastBackordersForClients(nextSnap.backorders, nextSnap.customers);
         }
         if (applied.categoryRulesUpdated) {
           broadcast({
@@ -1500,9 +1823,10 @@ async function startServer() {
         }
         if (applied.usersUpdated) {
           broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+          broadcastAssignableUsers();
         }
         if (applied.auditLogsUpdated) {
-          broadcastToAuditRoles(nextSnap.auditLogs);
+          broadcastToAuditRoles(nextSnap.auditLogs, nextSnap);
         }
         emitRealtimeNotification(applied.notification);
       }
@@ -1773,16 +2097,13 @@ async function startServer() {
           broadcast({ type: 'products:updated', payload: nextSnap.products });
         }
         if (applied.customersUpdated) {
-          broadcast({ type: 'customers:updated', payload: nextSnap.customers });
+          broadcastCustomersForClients(nextSnap.customers);
         }
         if (applied.quotationsUpdated) {
-          broadcast({ type: 'quotations:updated', payload: nextSnap.quotations });
+          broadcastQuotationsForClients(nextSnap.quotations, nextSnap.customers);
         }
         if (applied.backordersUpdated) {
-          broadcastToBackorderRoles({
-            type: 'backorders:updated',
-            payload: nextSnap.backorders,
-          });
+          broadcastBackordersForClients(nextSnap.backorders, nextSnap.customers);
         }
         if (applied.categoryRulesUpdated) {
           broadcast({
@@ -1792,9 +2113,10 @@ async function startServer() {
         }
         if (applied.usersUpdated) {
           broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+          broadcastAssignableUsers();
         }
         if (applied.auditLogsUpdated) {
-          broadcastToAuditRoles(nextSnap.auditLogs);
+          broadcastToAuditRoles(nextSnap.auditLogs, nextSnap);
         }
         emitRealtimeNotification(applied.notification, { excludeUsername: actor.username });
       }
@@ -1925,16 +2247,13 @@ async function startServer() {
           broadcast({ type: 'products:updated', payload: nextSnap.products });
         }
         if (applied.customersUpdated) {
-          broadcast({ type: 'customers:updated', payload: nextSnap.customers });
+          broadcastCustomersForClients(nextSnap.customers);
         }
         if (applied.quotationsUpdated) {
-          broadcast({ type: 'quotations:updated', payload: nextSnap.quotations });
+          broadcastQuotationsForClients(nextSnap.quotations, nextSnap.customers);
         }
         if (applied.backordersUpdated) {
-          broadcastToBackorderRoles({
-            type: 'backorders:updated',
-            payload: nextSnap.backorders,
-          });
+          broadcastBackordersForClients(nextSnap.backorders, nextSnap.customers);
         }
         if (applied.categoryRulesUpdated) {
           broadcast({
@@ -1944,9 +2263,10 @@ async function startServer() {
         }
         if (applied.usersUpdated) {
           broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+          broadcastAssignableUsers();
         }
         if (applied.auditLogsUpdated) {
-          broadcastToAuditRoles(nextSnap.auditLogs);
+          broadcastToAuditRoles(nextSnap.auditLogs, nextSnap);
         }
         emitRealtimeNotification(applied.notification, { excludeUsername: actor.username });
       }
@@ -2081,37 +2401,39 @@ async function startServer() {
   });
 
   // Vite or static serving
-  if (!isProd) {
-    const { createServer: createViteServer } = await import('vite');
-    const hmrDisabled = process.env.DISABLE_HMR === 'true';
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        allowedHosts: true,
-        hmr: hmrDisabled ? false : { server, path: '/vite-ws' },
-        ws: { server, path: '/vite-ws' },
-      },
-      appType: 'spa',
-    });
-    if (hmrDisabled) {
-      app.get('/@vite-plugin-pwa/pwa-entry-point-loaded', (_req, res) => {
-        res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-store');
-        res.send('export default function registerDevSW() {}\n');
+  if (!options.disableVite) {
+    if (!isProd) {
+      const { createServer: createViteServer } = await import('vite');
+      const hmrDisabled = process.env.DISABLE_HMR === 'true';
+      const vite = await createViteServer({
+        server: {
+          middlewareMode: true,
+          allowedHosts: true,
+          hmr: hmrDisabled ? false : { server, path: '/vite-ws' },
+          ws: { server, path: '/vite-ws' },
+        },
+        appType: 'spa',
+      });
+      if (hmrDisabled) {
+        app.get('/@vite-plugin-pwa/pwa-entry-point-loaded', (_req, res) => {
+          res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.send('export default function registerDevSW() {}\n');
+        });
+      }
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(process.cwd(), 'dist');
+      app.use(createStaticGzipMiddleware(distDir));
+      app.use(express.static(distDir));
+      app.get('*', (req, res, next) => {
+        if (req.path.startsWith('/api')) {
+          next();
+          return;
+        }
+        res.sendFile(path.join(distDir, 'index.html'));
       });
     }
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(createStaticGzipMiddleware(distDir));
-    app.use(express.static(distDir));
-    app.get('*', (req, res, next) => {
-      if (req.path.startsWith('/api')) {
-        next();
-        return;
-      }
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
   }
 
   async function bootstrapServiceAccountSync() {
@@ -2161,38 +2483,72 @@ async function startServer() {
     }
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on http://0.0.0.0:${PORT}`);
-    setTimeout(() => {
-      void prewarmSyncGzipCache();
-    }, 25);
-    if (serviceAccountProvider.getPublicStatus().configured) {
-      void bootstrapServiceAccountSync();
-    } else if (gasMirror.isEnabled()) {
-      void gasMirror.pullNow(undefined, false);
-    }
+  await new Promise<void>((resolve) => {
+    server.listen(listenPort, '0.0.0.0', () => {
+      const addr = server.address();
+      const boundPort = typeof addr === 'object' && addr ? addr.port : listenPort;
+      if (!options.disableBackgroundSync) {
+        console.log(`Server listening on http://0.0.0.0:${boundPort}`);
+        setTimeout(() => {
+          void prewarmSyncGzipCache();
+        }, 25);
+        if (serviceAccountProvider.getPublicStatus().configured) {
+          void bootstrapServiceAccountSync();
+        } else if (gasMirror.isEnabled()) {
+          void gasMirror.pullNow(undefined, false);
+        }
+      }
+      resolve();
+    });
   });
 
-  if (serviceAccountProvider.getPublicStatus().configured) {
-    const syncIntervalMs = Math.max(
-      5000,
-      Number(process.env.GOOGLE_SHEETS_POLL_INTERVAL_MS) || 12000
-    );
-    setInterval(() => {
-      void runServerSheetsPullCycle('System Auto-Sync', false);
-    }, syncIntervalMs);
-  } else if (gasMirror.isEnabled()) {
-    const gasPollMs = Math.max(
-      8000,
-      Number(process.env.GAS_MIRROR_POLL_INTERVAL_MS) || 15000
-    );
-    setInterval(() => {
-      void gasMirror.pullNow(undefined, false);
-    }, gasPollMs);
+  if (!options.disableBackgroundSync) {
+    if (serviceAccountProvider.getPublicStatus().configured) {
+      const syncIntervalMs = Math.max(
+        5000,
+        Number(process.env.GOOGLE_SHEETS_POLL_INTERVAL_MS) || 12000
+      );
+      setInterval(() => {
+        void runServerSheetsPullCycle('System Auto-Sync', false);
+      }, syncIntervalMs);
+    } else if (gasMirror.isEnabled()) {
+      const gasPollMs = Math.max(
+        8000,
+        Number(process.env.GAS_MIRROR_POLL_INTERVAL_MS) || 15000
+      );
+      setInterval(() => {
+        void gasMirror.pullNow(undefined, false);
+      }, gasPollMs);
+    }
   }
+
+  return {
+    app,
+    server,
+    wss,
+    close: async () => {
+      for (const c of clients) {
+        try {
+          c.ws.close();
+        } catch {
+          // ignore
+        }
+      }
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+const isEntrypoint =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isEntrypoint) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

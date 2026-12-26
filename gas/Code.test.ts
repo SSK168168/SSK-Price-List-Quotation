@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import crypto from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -294,7 +295,21 @@ function createMockGasEnvironment(
       },
     },
     Utilities: {
+      Charset: { UTF_8: 'UTF_8' },
+      getUuid: () => crypto.randomUUID(),
+      base64Encode: (input: string | Buffer | number[]) =>
+        (typeof input === 'string'
+          ? Buffer.from(input, 'utf8')
+          : Buffer.from(input as Uint8Array)
+        ).toString('base64'),
+      base64EncodeWebSafe: (input: string | Buffer | number[]) =>
+        (typeof input === 'string'
+          ? Buffer.from(input, 'utf8')
+          : Buffer.from(input as Uint8Array)
+        ).toString('base64url'),
       base64Decode: (b64: string) => Buffer.from(b64, 'base64'),
+      computeHmacSha256Signature: (value: string, key: string) =>
+        crypto.createHmac('sha256', String(key)).update(String(value), 'utf8').digest(),
       newBlob: (bytes: Buffer, mime: string, name: string) => ({
         bytes,
         mime,
@@ -468,6 +483,24 @@ function createMockGasEnvironment(
   };
 }
 
+function loginToken(
+  gas: ReturnType<typeof createMockGasEnvironment>['gas'],
+  username: string,
+  password: string,
+  clientId?: string
+): string {
+  const res = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/auth/login',
+    clientId,
+    body: { username, password, clientId },
+  });
+  assert.equal(res.success, true, `Expected login success for ${username}`);
+  const token = String(res.sessionToken || '');
+  assert.ok(token.startsWith('ssk1.'), `Expected signed sessionToken for ${username}`);
+  return token;
+}
+
 test('GAS Code.gs doGet configures HtmlService Web App meta tags, Drive-hosted app logo favicon, and ?manifest=1 JSON endpoint', () => {
   const { gas, driveApp } = createMockGasEnvironment({
     'Price list': [['รหัสสินค้า', 'ชื่อสินค้า']],
@@ -480,14 +513,14 @@ test('GAS Code.gs doGet configures HtmlService Web App meta tags, Drive-hosted a
   assert.ok((htmlBefore.meta || []).some((m) => m.name === 'apple-mobile-web-app-capable' && m.content === 'yes'));
   assert.ok((htmlBefore.meta || []).some((m) => m.name === 'theme-color' && m.content === '#0F213A'));
 
-  assert.ok((htmlBefore.meta || []).some((m) => m.name === 'apple-mobile-web-app-title' && m.content === 'Price list'));
+  assert.ok((htmlBefore.meta || []).some((m) => m.name === 'apple-mobile-web-app-title' && m.content === 'SSK'));
 
   const logoRes = gas.installAppLogoOnDrive();
   assert.equal(logoRes.success, true);
-  assert.equal(logoRes.fileId, 'mock-drive-file-1');
+  assert.equal(logoRes.fileId, 'mock-drive-file-0001');
   assert.equal(
     logoRes.faviconUrl,
-    'https://drive.google.com/uc?id=mock-drive-file-1&export=download&format=png'
+    'https://drive.google.com/uc?id=mock-drive-file-0001&export=download&format=png'
   );
   assert.equal(driveApp._files.length, 1);
   assert.equal(driveApp._files[0].access, 'ANYONE_WITH_LINK');
@@ -511,9 +544,9 @@ test('GAS Code.gs doGet configures HtmlService Web App meta tags, Drive-hosted a
     start_url?: string;
     icons?: Array<{ src: string; type: string }>;
   };
-  assert.equal(manifestJson.name, 'Price list');
-  assert.equal(manifestJson.short_name, 'Price list');
-  assert.equal(manifestJson.description, 'Price list');
+  assert.equal(manifestJson.name, 'SSK');
+  assert.equal(manifestJson.short_name, 'SSK');
+  assert.equal(manifestJson.description, 'SSK Price List & Quotation');
   assert.equal(manifestJson.display, 'standalone');
   assert.equal(manifestJson.start_url, 'https://script.google.com/macros/s/AKfycbMockDeployment/exec');
   assert.equal(manifestJson.icons?.[0]?.src, logoRes.faviconUrl);
@@ -543,12 +576,20 @@ test('GAS Code.gs login, auto tab resolution, sync, quotation save, and RBAC mat
   });
   assert.equal(loginRes.success, true);
   assert.equal((loginRes.user as { role: string }).role, 'Sale');
+  const user1Token = String(loginRes.sessionToken || '');
+  assert.ok(user1Token.startsWith('ssk1.'));
+
+  // Raw username without sessionToken is rejected with 401
+  assert.equal(
+    gas.gasApiDispatch({ method: 'GET', path: '/api/sync', username: 'user1' }).status,
+    401
+  );
 
   // 2. Sync resolves all 4 tabs including QuotationHistory and omits user passwords
   const syncRes = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync',
-    username: 'user1',
+    sessionToken: user1Token,
   });
   assert.equal(syncRes.success, true);
   assert.equal((syncRes.products as unknown[]).length, 1);
@@ -560,14 +601,14 @@ test('GAS Code.gs login, auto tab resolution, sync, quotation save, and RBAC mat
 
   // 3. RBAC blocks Users from /api/users, /api/products POST, DELETE customer, and /api/sheets/connect
   assert.equal(
-    gas.gasApiDispatch({ method: 'GET', path: '/api/users', username: 'user1' }).status,
+    gas.gasApiDispatch({ method: 'GET', path: '/api/users', sessionToken: user1Token }).status,
     403
   );
   assert.equal(
     gas.gasApiDispatch({
       method: 'POST',
       path: '/api/products',
-      username: 'user1',
+      sessionToken: user1Token,
       body: { code: '01-99', name: 'Test' },
     }).status,
     403
@@ -576,7 +617,7 @@ test('GAS Code.gs login, auto tab resolution, sync, quotation save, and RBAC mat
     gas.gasApiDispatch({
       method: 'POST',
       path: '/api/sheets/connect',
-      username: 'user1',
+      sessionToken: user1Token,
       body: { spreadsheetInput: 'mock' },
     }).status,
     403
@@ -586,7 +627,7 @@ test('GAS Code.gs login, auto tab resolution, sync, quotation save, and RBAC mat
   const saveQuote = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/quotations',
-    username: 'user1',
+    sessionToken: user1Token,
     body: {
       expectNew: true,
       quoteNumber: 'QT6912001',
@@ -604,7 +645,7 @@ test('GAS Code.gs login, auto tab resolution, sync, quotation save, and RBAC mat
   const conflictSave = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/quotations',
-    username: 'user1',
+    sessionToken: user1Token,
     body: {
       expectNew: true,
       quoteNumber: 'QT6912001',
@@ -639,11 +680,14 @@ test('GAS Code.gs pulls reordered/aliased headers across all 4 tabs, respects RB
     ],
   });
 
+  const staffToken = loginToken(gas, 'staffadmin', '2222');
+  const superToken = loginToken(gas, 'superadmin', '9999');
+
   // Admin sync: sees products, quotations, customers, but NEVER users
   const adminSync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync?fresh=1',
-    username: 'staffadmin',
+    sessionToken: staffToken,
   });
   assert.equal(adminSync.success, true);
   assert.equal(adminSync.users, undefined);
@@ -658,7 +702,7 @@ test('GAS Code.gs pulls reordered/aliased headers across all 4 tabs, respects RB
   const superSync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync?fresh=1',
-    username: 'superadmin',
+    sessionToken: superToken,
   });
   assert.equal(superSync.success, true);
   const pulledUsers = superSync.users as Array<{ username: string; role: string; status: string }>;
@@ -682,7 +726,7 @@ test('GAS Code.gs pulls reordered/aliased headers across all 4 tabs, respects RB
   const pullRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/sheets/pull',
-    username: 'superadmin',
+    sessionToken: superToken,
   });
   assert.equal(pullRes.success, true);
   assert.ok(String(pullRes.summary).includes('สินค้า 2 รายการ'));
@@ -691,7 +735,7 @@ test('GAS Code.gs pulls reordered/aliased headers across all 4 tabs, respects RB
   const freshSync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync?fresh=1',
-    username: 'superadmin',
+    sessionToken: superToken,
   });
   assert.equal((freshSync.products as unknown[]).length, 2);
 });
@@ -704,8 +748,8 @@ test('GAS Code.gs enforces 9KB notification limit, aligned product writes, prese
     ],
     QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
     ลูกค้า: [
-      ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ'],
-      ['CUST-001', 'ร้านเดิมมั่นคง', '123 กทม', '0105550001112', '081-111-1111', 'เอกชน', '30'],
+      ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ', 'เจ้าของข้อมูล (Username)'],
+      ['CUST-001', 'ร้านเดิมมั่นคง', '123 กทม', '0105550001112', '081-111-1111', 'เอกชน', '30', 'user1'],
     ],
     Users: [
       ['Username', 'Password', 'Role', 'Name', 'Status'],
@@ -714,11 +758,14 @@ test('GAS Code.gs enforces 9KB notification limit, aligned product writes, prese
     ],
   });
 
+  const adminToken = loginToken(gas, 'admin', '1234');
+  const user1Token = loginToken(gas, 'user1', '123');
+
   // 1. Add and update product on reordered columns preserves column positions and extra custom column
   const added = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/products',
-    username: 'admin',
+    sessionToken: adminToken,
     body: { code: '01-01-002', name: 'แหวนอีแปะ', price: 85, unit: 'ถุง' },
   });
   assert.equal(added.success, true);
@@ -730,7 +777,7 @@ test('GAS Code.gs enforces 9KB notification limit, aligned product writes, prese
   const updated = gas.gasApiDispatch({
     method: 'PUT',
     path: '/api/products/prod-row-2',
-    username: 'admin',
+    sessionToken: adminToken,
     body: { price: 150 },
   });
   assert.equal(updated.success, true);
@@ -742,7 +789,7 @@ test('GAS Code.gs enforces 9KB notification limit, aligned product writes, prese
   const saveExistingCustQuote = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/quotations',
-    username: 'user1',
+    sessionToken: user1Token,
     body: {
       quoteNumber: 'QT6912555',
       customerName: 'ร้านเดิมมั่นคง',
@@ -758,7 +805,7 @@ test('GAS Code.gs enforces 9KB notification limit, aligned product writes, prese
   const demoteRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/users',
-    username: 'admin',
+    sessionToken: adminToken,
     body: { id: 'user-row-2', username: 'admin', role: 'Admin', name: 'ผู้ดูแลสูงสุด', status: 'Active' },
   });
   assert.equal(demoteRes.success, false);
@@ -767,7 +814,7 @@ test('GAS Code.gs enforces 9KB notification limit, aligned product writes, prese
   const dupRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/users',
-    username: 'admin',
+    sessionToken: adminToken,
     body: { id: 'user-row-3', username: 'admin', role: 'Users', name: 'ซ้ำ' },
   });
   assert.equal(dupRes.success, false);
@@ -778,7 +825,7 @@ test('GAS Code.gs enforces 9KB notification limit, aligned product writes, prese
     const res = gas.gasApiDispatch({
       method: 'POST',
       path: '/api/quotations',
-      username: 'user1',
+      sessionToken: user1Token,
       body: {
         quoteNumber: 'QT6912' + String(600 + i),
         customerName: 'ร้านเดิมมั่นคง',
@@ -820,11 +867,12 @@ test('GAS Code.gs delta-hash sync skips unchanged arrays and tracks real multi-u
   });
   assert.equal(loginAdmin.success, true);
   assert.equal((loginAdmin.onlineUsers as unknown[]).length, 1);
+  const adminToken = String(loginAdmin.sessionToken || '');
 
   const firstSync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'tab-a',
   });
   assert.equal(firstSync.success, true);
@@ -833,11 +881,12 @@ test('GAS Code.gs delta-hash sync skips unchanged arrays and tracks real multi-u
   const hashes = firstSync.hashes as Record<string, string>;
   assert.ok(hashes.products && hashes.customers && hashes.quotations && hashes.users);
 
-  // 2. Second user syncs -> onlineUsers count rises to 2, and matching knownHashes omits large arrays
+  // 2. Second user logs in & syncs -> onlineUsers count rises to 2, and matching knownHashes omits large arrays
+  const staffToken = loginToken(gas, 'staff1', '123', 'tab-b');
   const staffSync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync',
-    username: 'staff1',
+    sessionToken: staffToken,
     clientId: 'tab-b',
     body: { knownHashes: hashes },
   });
@@ -852,7 +901,7 @@ test('GAS Code.gs delta-hash sync skips unchanged arrays and tracks real multi-u
   const editQuote = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/quotations',
-    username: 'staff1',
+    sessionToken: staffToken,
     clientId: 'tab-b',
     body: {
       quoteNumber: 'QT6912001',
@@ -870,7 +919,7 @@ test('GAS Code.gs delta-hash sync skips unchanged arrays and tracks real multi-u
   const deltaAfterQuote = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'tab-a',
     body: { knownHashes: hashes },
   });
@@ -884,7 +933,7 @@ test('GAS Code.gs delta-hash sync skips unchanged arrays and tracks real multi-u
   const deltaAfterSheetEdit = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'tab-a',
     body: { knownHashes: deltaAfterQuote.hashes },
   });
@@ -895,7 +944,7 @@ test('GAS Code.gs delta-hash sync skips unchanged arrays and tracks real multi-u
   const logoutRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/auth/logout',
-    username: 'staff1',
+    sessionToken: staffToken,
     clientId: 'tab-b',
   });
   assert.equal(logoutRes.success, true);
@@ -913,7 +962,7 @@ test('GAS Code.gs delta-hash sync skips unchanged arrays and tracks real multi-u
   const pingAfterExpire = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/presence/ping',
-    username: 'staff1',
+    sessionToken: staffToken,
     clientId: 'tab-b',
   });
   assert.equal(pingAfterExpire.success, true);
@@ -946,8 +995,10 @@ test('GAS Code.gs installSyncTriggers installs idempotent onEdit/onChange trigge
     ['onSheetEditTrigger:onEdit', 'onSheetChangeTrigger:onChange']
   );
 
+  const adminToken = loginToken(gas, 'admin', '1234', 't1');
+
   // Prime cache via sync
-  const snap1 = gas.gasApiDispatch({ method: 'GET', path: '/api/sync', username: 'admin', clientId: 't1' });
+  const snap1 = gas.gasApiDispatch({ method: 'GET', path: '/api/sync', sessionToken: adminToken, clientId: 't1' });
   const hashes1 = snap1.hashes as Record<string, string>;
 
   // Simulate structural INSERT_ROW change in Customers sheet via onSheetChangeTrigger
@@ -957,7 +1008,7 @@ test('GAS Code.gs installSyncTriggers installs idempotent onEdit/onChange trigge
   const snap2 = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 't1',
     body: { knownHashes: hashes1 },
   });
@@ -990,7 +1041,8 @@ test('GAS Code.gs appends quotations in O(1), orders newest-first on read, and u
     ],
   });
 
-  const syncRes = gas.gasApiDispatch({ method: 'GET', path: '/api/sync', username: 'admin', clientId: 'c1' });
+  const adminToken = loginToken(gas, 'admin', '1234', 'c1');
+  const syncRes = gas.gasApiDispatch({ method: 'GET', path: '/api/sync', sessionToken: adminToken, clientId: 'c1' });
   assert.equal(
     (syncRes.serviceAccount as { webAppUrl?: string }).webAppUrl,
     'https://script.google.com/macros/s/AKfycbMockDeployment/exec'
@@ -1000,7 +1052,7 @@ test('GAS Code.gs appends quotations in O(1), orders newest-first on read, and u
   const saveRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/quotations',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c1',
     body: {
       expectNew: true,
@@ -1027,7 +1079,7 @@ test('GAS Code.gs appends quotations in O(1), orders newest-first on read, and u
   assert.equal(sheetRows[2][0], 'QT6912002');
 
   // Fresh read returns newest-first (QT6912002 at index 0)
-  const freshSync = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', username: 'admin', clientId: 'c1' });
+  const freshSync = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: adminToken, clientId: 'c1' });
   const freshQuotes = freshSync.quotations as Array<{ quoteNumber: string }>;
   assert.equal(freshQuotes[0].quoteNumber, 'QT6912002');
   assert.equal(freshQuotes[1].quoteNumber, 'QT6912001');
@@ -1155,8 +1207,11 @@ test('GAS Code.gs preserves 90-day & cash terms, aliased QuotationHistory header
     ],
   });
 
-  const syncRes = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', username: 'staff', clientId: 's1' });
-  const quotes = syncRes.quotations as Array<{
+  const adminToken = loginToken(gas, 'admin', '1234', 'a1');
+  const staffToken = loginToken(gas, 'staff', '1234', 's1');
+
+  const adminSyncRes = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: adminToken, clientId: 'a1' });
+  const quotes = adminSyncRes.quotations as Array<{
     quoteNumber: string;
     validDays: string;
     paymentTerm: string;
@@ -1177,17 +1232,22 @@ test('GAS Code.gs preserves 90-day & cash terms, aliased QuotationHistory header
   assert.equal(qCash.paymentTerm, 'เงินสด');
   assert.equal(qCash.validDays, '60');
 
-  // Admin creates quotation -> creates unread notification for staff -> staff marks single notification read
+  // Sale role does NOT see unowned legacy quotations on /api/sync
+  const staffSyncRes = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: staffToken, clientId: 's1' });
+  assert.equal((staffSyncRes.quotations as unknown[]).length, 0);
+
+  // Admin creates quotation -> creates unread notification for staff's customer -> staff marks single notification read
   const saveRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/quotations',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'a1',
     body: {
       expectNew: true,
       quoteNumber: 'QT6912022',
       date: '14 ธ.ค. 2569',
       customerName: 'ร้านทดสอบแจ้งเตือน',
+      ownerUsername: 'staff',
       paymentTerm: '90',
       validDays: '45',
       grandTotal: 100,
@@ -1201,7 +1261,7 @@ test('GAS Code.gs preserves 90-day & cash terms, aliased QuotationHistory header
   const markOneRes = gas.gasApiDispatch({
     method: 'POST',
     path: `/api/notifications/${encodeURIComponent(notifs[0].id)}/read`,
-    username: 'staff',
+    sessionToken: staffToken,
     clientId: 's1',
   });
   const updatedNotifs = markOneRes.notifications as Array<{ id: string; readBy: string[] }>;
@@ -1252,11 +1312,13 @@ test('GAS Code.gs handles API-only doGet fallback, ?health=1, comma-formatted pr
   });
   assert.equal(JSON.parse(paramPost.getContent()).success, true);
 
+  const adminToken = loginToken(gas, 'admin', '1234');
+
   // 3. Updating prod-row-3 when multiple rows share code '-' updates row 3 specifically, not row 2
   const updateSecondDash = gas.gasApiDispatch({
     method: 'PUT',
     path: '/api/products/prod-row-3',
-    username: 'admin',
+    sessionToken: adminToken,
     body: { code: '-', price: '1,250.50' },
   });
   assert.equal(updateSecondDash.success, true);
@@ -1269,7 +1331,7 @@ test('GAS Code.gs handles API-only doGet fallback, ?health=1, comma-formatted pr
   const addCommaProd = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/products',
-    username: 'admin',
+    sessionToken: adminToken,
     body: { code: '01-99-001', name: 'สินค้าทดสอบตัวเลข', price: '฿3,450.75' },
   });
   assert.equal(addCommaProd.success, true);
@@ -1278,7 +1340,7 @@ test('GAS Code.gs handles API-only doGet fallback, ?health=1, comma-formatted pr
   const saveCommaQuote = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/quotations',
-    username: 'admin',
+    sessionToken: adminToken,
     body: {
       expectNew: true,
       quoteNumber: 'QT6912901',
@@ -1294,7 +1356,7 @@ test('GAS Code.gs handles API-only doGet fallback, ?health=1, comma-formatted pr
   const csvRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/products/import-csv',
-    username: 'admin',
+    sessionToken: adminToken,
     body: {
       csvText: 'รหัสสินค้า,ชื่อสินค้า,ราคา,หน่วยนับ\n02-01-001,รายการจากCSV,"2,500.00",กล่อง',
     },
@@ -1307,7 +1369,7 @@ test('GAS Code.gs handles API-only doGet fallback, ?health=1, comma-formatted pr
   const cachedSync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'cache-check',
   });
   assert.equal((cachedSync.products as Array<{ code: string; price: number }>)[0].code, '02-01-001');
@@ -1317,7 +1379,7 @@ test('GAS Code.gs handles API-only doGet fallback, ?health=1, comma-formatted pr
   const custRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/customers',
-    username: 'admin',
+    sessionToken: adminToken,
     body: { id: 'cust-row-3', code: 'CUST-002', name: 'ร้านสองอัปเดต', phone: '089-111-2222' },
   });
   assert.equal(custRes.success, true);
@@ -1348,11 +1410,15 @@ test('GAS Code.gs enforces Super Admin & Admin RBAC for backorders CRUD and sync
     ],
   });
 
+  const superToken = loginToken(gas, 'super', '1234', 's1');
+  const adminToken = loginToken(gas, 'admin1', '1234', 'a1');
+  const saleToken = loginToken(gas, 'staff1', '1234', 'u1');
+
   // 1. Admin creates backorder -> succeeds and keeps deliveryDate
   const saveRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/backorders',
-    username: 'admin1',
+    sessionToken: adminToken,
     clientId: 'a1',
     body: {
       date: '2026-12-20',
@@ -1380,19 +1446,32 @@ test('GAS Code.gs enforces Super Admin & Admin RBAC for backorders CRUD and sync
   assert.equal(savedBo.poNumber, 'PO-2026-01');
   assert.equal(savedBo.items[0].deliveryDate, '2026-12-18');
 
-  // 2. Super Admin and Admin receive backorders on /api/sync; Users role does NOT
-  const syncAdmin = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', username: 'admin1', clientId: 'a1' });
+  // 2. Admin sees unowned backorder; Sale receives ONLY backorders belonging to Sale's own customers
+  const syncAdmin = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: adminToken, clientId: 'a1' });
   assert.equal(Array.isArray(syncAdmin.backorders), true);
   assert.equal((syncAdmin.backorders as unknown[]).length, 1);
 
-  const syncUser = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', username: 'staff1', clientId: 'u1' });
-  assert.equal(syncUser.backorders, undefined);
+  const syncUserBeforeOwn = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: saleToken, clientId: 'u1' });
+  assert.equal(Array.isArray(syncUserBeforeOwn.backorders), true);
+  assert.equal((syncUserBeforeOwn.backorders as unknown[]).length, 0);
+
+  // When customer CUST-009 is assigned to staff1 (Sale), staff1 sees that backorder in /api/sync (read-only)
+  const saleCustRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers',
+    sessionToken: saleToken,
+    clientId: 'u1',
+    body: { code: 'CUST-009', name: 'ร้านทดสอบค้างส่ง' },
+  });
+  assert.equal(saleCustRes.success, true);
+  const syncUserAfterOwn = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: saleToken, clientId: 'u1' });
+  assert.equal((syncUserAfterOwn.backorders as unknown[]).length, 1);
 
   // 3. Users role cannot save or delete backorders (403)
   const forbiddenSave = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/backorders',
-    username: 'staff1',
+    sessionToken: saleToken,
     body: { customerName: 'ร้านทดสอบ', items: [{ id: 'x', name: 'A', qty: 1 }] },
   });
   assert.equal(forbiddenSave.status, 403);
@@ -1400,7 +1479,7 @@ test('GAS Code.gs enforces Super Admin & Admin RBAC for backorders CRUD and sync
   const forbiddenDel = gas.gasApiDispatch({
     method: 'DELETE',
     path: `/api/backorders/${encodeURIComponent(savedBo.id)}`,
-    username: 'staff1',
+    sessionToken: saleToken,
   });
   assert.equal(forbiddenDel.status, 403);
 
@@ -1408,7 +1487,7 @@ test('GAS Code.gs enforces Super Admin & Admin RBAC for backorders CRUD and sync
   const delRes = gas.gasApiDispatch({
     method: 'DELETE',
     path: `/api/backorders/${encodeURIComponent(savedBo.id)}`,
-    username: 'super',
+    sessionToken: superToken,
     clientId: 's1',
   });
   assert.equal(delRes.success, true);
@@ -1427,11 +1506,13 @@ test('GAS Code.gs writes and syncs cleanly with custom 7-column backorders tab (
     ],
   });
 
+  const adminToken = loginToken(gas, 'admin1', '1234', 'browser-1');
+
   // Browser 1 saves a backorder
   const saveRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/backorders',
-    username: 'admin1',
+    sessionToken: adminToken,
     clientId: 'browser-1',
     body: {
       date: '2026-12-16',
@@ -1472,7 +1553,7 @@ test('GAS Code.gs writes and syncs cleanly with custom 7-column backorders tab (
   const browser2Sync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync?fresh=1',
-    username: 'admin1',
+    sessionToken: adminToken,
     clientId: 'browser-2',
   });
   const syncedList = browser2Sync.backorders as Array<{
@@ -1493,7 +1574,7 @@ test('GAS Code.gs writes and syncs cleanly with custom 7-column backorders tab (
   const editRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/backorders',
-    username: 'admin1',
+    sessionToken: adminToken,
     clientId: 'browser-2',
     body: {
       id: 'BO-ROW-2',
@@ -1536,23 +1617,25 @@ test('GAS Code.gs permanently deletes and clears audit logs with tombstones', ()
     ],
   });
 
+  const adminToken = loginToken(gas, 'admin', '1234');
+
   gas.gasApiDispatch({
     method: 'PUT',
     path: '/api/products/prod-row-2',
-    username: 'admin',
+    sessionToken: adminToken,
     body: { price: 110 },
   });
   gas.gasApiDispatch({
     method: 'PUT',
     path: '/api/products/prod-row-2',
-    username: 'admin',
+    sessionToken: adminToken,
     body: { price: 120 },
   });
 
   const beforeRes = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/audit-logs',
-    username: 'admin',
+    sessionToken: adminToken,
   });
   const beforeLogs = beforeRes.auditLogs as Array<{ id: string }>;
   assert.equal(beforeLogs.length, 2);
@@ -1560,7 +1643,7 @@ test('GAS Code.gs permanently deletes and clears audit logs with tombstones', ()
   const delOneRes = gas.gasApiDispatch({
     method: 'DELETE',
     path: `/api/audit-logs/${encodeURIComponent(beforeLogs[1].id)}`,
-    username: 'admin',
+    sessionToken: adminToken,
   });
   assert.equal(delOneRes.success, true);
   assert.equal((delOneRes.auditLogs as Array<{ id: string }>).length, 1);
@@ -1568,7 +1651,7 @@ test('GAS Code.gs permanently deletes and clears audit logs with tombstones', ()
   const afterOneRes = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/audit-logs',
-    username: 'admin',
+    sessionToken: adminToken,
   });
   assert.deepEqual(
     Array.from(afterOneRes.auditLogs as Array<{ id: string }>, (x) => x.id),
@@ -1578,7 +1661,7 @@ test('GAS Code.gs permanently deletes and clears audit logs with tombstones', ()
   const clearRes = gas.gasApiDispatch({
     method: 'DELETE',
     path: '/api/audit-logs',
-    username: 'admin',
+    sessionToken: adminToken,
   });
   assert.equal(clearRes.success, true);
   assert.equal((clearRes.auditLogs as unknown[]).length, 0);
@@ -1586,7 +1669,7 @@ test('GAS Code.gs permanently deletes and clears audit logs with tombstones', ()
   const afterClearRes = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/audit-logs',
-    username: 'admin',
+    sessionToken: adminToken,
   });
   assert.equal((afterClearRes.auditLogs as unknown[]).length, 0);
 });
@@ -1608,10 +1691,11 @@ test('GAS Web Push Relay fires on Price list edits without Supabase and exposes 
   scriptProps.set('PUSH_SERVER_URL', 'https://ssk-push.onrender.com/api/push');
   scriptProps.set('GAS_PUSH_SECRET', 'super-secret-token-1234');
 
+  const adminToken = loginToken(gas, 'admin', '1234');
   const syncRes = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync',
-    username: 'admin',
+    sessionToken: adminToken,
   }) as { pushServerUrl?: string; [k: string]: unknown };
   assert.equal(syncRes.pushServerUrl, 'https://ssk-push.onrender.com');
   assert.equal(JSON.stringify(syncRes).includes('super-secret-token-1234'), false);
@@ -1653,8 +1737,9 @@ test('GAS Price list edits on ราคา, ส่วนลด, เงินส�
     ],
   });
 
+  const adminToken = loginToken(gas, 'admin', '1234');
   // Prime product cache via /api/sync so multi-cell diffs have before snapshots
-  gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', username: 'admin' });
+  gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: adminToken });
 
   const productSheet = ss.getSheetByName('Price list');
   const rawRows = sheets.get('Price list')!.rows;
@@ -1724,7 +1809,7 @@ test('GAS Price list edits on ราคา, ส่วนลด, เงินส�
   const logsRes = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/audit-logs',
-    username: 'admin',
+    sessionToken: adminToken,
   }) as { auditLogs: Array<{ category: string; targetLabel: string; summary: string; actorName: string; actorRole: string; before: Record<string, unknown>; after: Record<string, unknown> }> };
 
   assert.equal(logsRes.auditLogs.length, 3);
@@ -1789,11 +1874,13 @@ test('GAS AuditLogs sheet tab persists over 10,000 entries without PropertiesSer
     ])
   );
 
+  const adminToken = loginToken(gas, 'admin', '1234');
+
   // Reading audit logs automatically migrates legacy entry into AuditLogs sheet tab and clears legacy property
   const migratedRes = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/audit-logs',
-    username: 'admin',
+    sessionToken: adminToken,
   }) as { auditLogs: Array<{ id: string }> };
   assert.equal(migratedRes.auditLogs.length, 1);
   assert.equal(migratedRes.auditLogs[0].id, 'audit-legacy-1');
@@ -1825,7 +1912,7 @@ test('GAS AuditLogs sheet tab persists over 10,000 entries without PropertiesSer
   const bulkRes = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/audit-logs',
-    username: 'admin',
+    sessionToken: adminToken,
   }) as { auditLogs: Array<{ id: string }> };
   assert.equal(bulkRes.auditLogs.length, 10051);
   assert.equal(bulkRes.auditLogs[0].id, 'audit-bulk-10049');
@@ -1859,11 +1946,13 @@ test('GAS Code.gs persists, updates, clears, hashes internalNote and omits it fo
     ],
   });
 
+  const adminToken = loginToken(gas, 'admin', '1234', 'c1');
+
   // 1) Legacy sheet WITHOUT 'หมายเหตุภายใน' column must omit internalNote property
   const legacySync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync?fresh=1',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c1',
   });
   const legacyQuote = (legacySync.quotations as Array<Record<string, unknown>>).find(
@@ -1876,7 +1965,7 @@ test('GAS Code.gs persists, updates, clears, hashes internalNote and omits it fo
   const saveRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/quotations',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c1',
     body: {
       expectNew: true,
@@ -1902,7 +1991,7 @@ test('GAS Code.gs persists, updates, clears, hashes internalNote and omits it fo
   const afterSaveSync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync?fresh=1',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c2',
   });
   const fetchedQuote = (afterSaveSync.quotations as Array<Record<string, unknown>>).find(
@@ -1915,7 +2004,7 @@ test('GAS Code.gs persists, updates, clears, hashes internalNote and omits it fo
   const updateRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/quotations',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c1',
     body: {
       expectNew: false,
@@ -1935,7 +2024,7 @@ test('GAS Code.gs persists, updates, clears, hashes internalNote and omits it fo
   const clearRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/quotations',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c1',
     body: {
       expectNew: false,
@@ -1952,7 +2041,7 @@ test('GAS Code.gs persists, updates, clears, hashes internalNote and omits it fo
   const afterClearSync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync?fresh=1',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c2',
   });
   const clearedQuote = (afterClearSync.quotations as Array<Record<string, unknown>>).find(
@@ -2005,11 +2094,13 @@ test('GAS backorder Drive image sync uploads multiple images, omits images on le
     ],
   });
 
+  const adminToken = loginToken(gas, 'admin', '1234', 'c1');
+
   // 1) Legacy sheet without 'รูปภาพ' column omits `images` key so client images are never wiped
   const initialSync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync?fresh=1',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c1',
   });
   const legacyBo = (initialSync.backorders as Array<Record<string, unknown>>).find(
@@ -2030,7 +2121,7 @@ test('GAS backorder Drive image sync uploads multiple images, omits images on le
   const saveRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/backorders',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c1',
     body: {
       id: 'BO-DRIVE-1',
@@ -2059,7 +2150,7 @@ test('GAS backorder Drive image sync uploads multiple images, omits images on le
   const afterSaveSync = gas.gasApiDispatch({
     method: 'GET',
     path: '/api/sync?fresh=1',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c2',
   });
   const syncedBo = (afterSaveSync.backorders as Array<{ id: string; images: string[] }>).find(
@@ -2072,7 +2163,7 @@ test('GAS backorder Drive image sync uploads multiple images, omits images on le
   const updateRes = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/backorders',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c1',
     body: {
       id: 'BO-DRIVE-1',
@@ -2093,13 +2184,264 @@ test('GAS backorder Drive image sync uploads multiple images, omits images on le
   const delRes = gas.gasApiDispatch({
     method: 'DELETE',
     path: '/api/backorders/BO-DRIVE-1',
-    username: 'admin',
+    sessionToken: adminToken,
     clientId: 'c1',
   });
   assert.equal(delRes.success, true);
   assert.equal(delRes.trashedDriveFiles, 1);
   assert.equal(driveApp._files[0].trashed, true);
   assert.equal(driveApp._files[1].trashed, true);
+});
+
+test('GAS Code.gs enforces signed session tokens, per-Sale data isolation, cascade owner reassignment, and Super Admin-only notification deletion', () => {
+  const { gas } = createMockGasEnvironment({
+    'Price list': [
+      ['รหัสสินค้า', 'ชื่อสินค้า', 'ราคา'],
+      ['P-1', 'ค้อน', '100'],
+    ],
+    QuotationHistory: [
+      [
+        'เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ยอดสุทธิ',
+        'ข้อมูลสินค้า(JSON)', 'เจ้าของข้อมูล (Username)', 'ผู้สร้าง (Username)',
+      ],
+      ['QT-LEGACY', '10 ธ.ค. 2569', 'CUST-OLD', 'ร้านเก่าไม่มีเจ้าของ', '500', '[]', '', ''],
+    ],
+    ลูกค้า: [
+      ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เบอร์โทร', 'เจ้าของข้อมูล (Username)'],
+      ['CUST-OLD', 'ร้านเก่าไม่มีเจ้าของ', 'กทม.', '02-000-0000', ''],
+    ],
+    รายการค้างส่ง: [
+      [
+        'รหัสอ้างอิง', 'วันที่', 'เลขที่ PO', 'รหัสลูกค้า', 'ชื่อลูกค้า',
+        'ยอดรวม', 'ข้อมูลสินค้า(JSON)', 'สถานะ', 'เจ้าของข้อมูล (Username)',
+      ],
+      ['BO-OLD', '2026-12-10', 'PO-OLD', 'CUST-OLD', 'ร้านเก่าไม่มีเจ้าของ', '500', '[]', 'ค้างส่ง', ''],
+    ],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['super1', '1234', 'Super Admin', 'ซูเปอร์แอดมิน', 'Active'],
+      ['admin1', '1234', 'Admin', 'แอดมิน', 'Active'],
+      ['saleA', '123', 'Sale', 'เซลล์เอ', 'Active'],
+      ['saleB', '123', 'Sale', 'เซลล์บี', 'Active'],
+    ],
+  });
+
+  // 1) Unsigned / tampered session tokens fail with 401
+  assert.equal(gas.gasApiDispatch({ method: 'GET', path: '/api/sync', username: 'saleA' }).status, 401);
+  assert.equal(gas.gasApiDispatch({ method: 'GET', path: '/api/sync', sessionToken: 'ssk1.bad.token' }).status, 401);
+
+  const superToken = loginToken(gas, 'super1', '1234', 's1');
+  const adminToken = loginToken(gas, 'admin1', '1234', 'a1');
+  const saleAToken = loginToken(gas, 'saleA', '123', 'sa1');
+  const saleBToken = loginToken(gas, 'saleB', '123', 'sb1');
+
+  // 2) Legacy unowned data visible ONLY to Admin / Super Admin, hidden from Sale A & Sale B
+  const adminSync0 = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: adminToken });
+  assert.equal((adminSync0.customers as unknown[]).length, 1);
+  assert.equal((adminSync0.quotations as unknown[]).length, 1);
+  assert.equal((adminSync0.backorders as unknown[]).length, 1);
+
+  const saleASync0 = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: saleAToken });
+  assert.equal((saleASync0.customers as unknown[]).length, 0);
+  assert.equal((saleASync0.quotations as unknown[]).length, 0);
+  assert.equal((saleASync0.backorders as unknown[]).length, 0);
+  assert.equal(
+    gas.gasApiDispatch({ method: 'GET', path: '/api/quotations/QT-LEGACY', sessionToken: saleAToken }).status,
+    403
+  );
+  assert.equal(
+    gas.gasApiDispatch({ method: 'GET', path: '/api/backorders/BO-OLD', sessionToken: saleAToken }).status,
+    403
+  );
+
+  // 3) Sale A creates a customer & quotation -> auto-owned by saleA; createdBy stays saleA forever
+  const createCustA = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers',
+    sessionToken: saleAToken,
+    body: { code: 'CUST-A1', name: 'ร้านเอหนึ่ง' },
+  });
+  assert.equal(createCustA.success, true);
+  const custA = createCustA.customer as { id: string; code: string; ownerUsername?: string };
+  assert.equal(custA.ownerUsername, 'saleA');
+
+  const createQuoteA = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    sessionToken: saleAToken,
+    body: {
+      expectNew: true,
+      quoteNumber: 'QT-A001',
+      customerId: custA.id,
+      customerName: custA.code ? 'ร้านเอหนึ่ง' : 'ร้านเอหนึ่ง',
+      grandTotal: 1000,
+      items: [{ id: '1', code: 'P-1', name: 'ค้อน', qty: 10, customPrice: 100 }],
+    },
+  });
+  assert.equal(createQuoteA.success, true);
+  const quoteA = createQuoteA.quotation as { quoteNumber: string; ownerUsername?: string; createdBy?: string };
+  assert.equal(quoteA.ownerUsername, 'saleA');
+  assert.equal(quoteA.createdBy, 'saleA');
+
+  // Admin creates a backorder for CUST-A1 -> Sale A sees it, Sale B does NOT
+  const createBoA = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/backorders',
+    sessionToken: adminToken,
+    body: {
+      id: 'BO-A1',
+      poNumber: 'PO-A1',
+      customerId: custA.id,
+      customerName: 'ร้านเอหนึ่ง',
+      grandTotal: 500,
+      items: [{ id: '1', code: 'P-1', name: 'ค้อน', qty: 5 }],
+    },
+  });
+  assert.equal(createBoA.success, true);
+
+  // Admin edits QT-A001 trying to tamper createdBy -> createdBy stays 'saleA'
+  const editQuoteAByAdmin = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    sessionToken: adminToken,
+    body: {
+      expectNew: false,
+      quoteNumber: 'QT-A001',
+      customerId: custA.id,
+      customerName: 'ร้านเอหนึ่ง',
+      createdBy: 'admin1',
+      grandTotal: 1200,
+      items: [{ id: '1', code: 'P-1', name: 'ค้อน', qty: 12, customPrice: 100 }],
+    },
+  });
+  assert.equal(editQuoteAByAdmin.success, true);
+  assert.equal((editQuoteAByAdmin.quotation as { createdBy?: string }).createdBy, 'saleA');
+
+  // 4) Sale B cannot see or access Sale A's customer, quotation, or backorder
+  const saleBSync = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: saleBToken });
+  assert.equal((saleBSync.customers as unknown[]).length, 0);
+  assert.equal((saleBSync.quotations as unknown[]).length, 0);
+  assert.equal((saleBSync.backorders as unknown[]).length, 0);
+  assert.equal(
+    gas.gasApiDispatch({ method: 'GET', path: `/api/customers/${encodeURIComponent(custA.id)}`, sessionToken: saleBToken }).status,
+    403
+  );
+  assert.equal(
+    gas.gasApiDispatch({ method: 'GET', path: '/api/quotations/QT-A001', sessionToken: saleBToken }).status,
+    403
+  );
+  assert.equal(
+    gas.gasApiDispatch({ method: 'GET', path: '/api/backorders/BO-A1', sessionToken: saleBToken }).status,
+    403
+  );
+  assert.equal(
+    gas.gasApiDispatch({ method: 'DELETE', path: '/api/quotations/QT-A001', sessionToken: saleBToken }).status,
+    403
+  );
+
+  // 5) Sale cannot call bulk-assign-owner (403); Admin CAN and cascades customer/quotation/backorder
+  assert.equal(
+    gas.gasApiDispatch({
+      method: 'POST',
+      path: '/api/customers/bulk-assign-owner',
+      sessionToken: saleAToken,
+      body: { customerIds: ['cust-row-2'], ownerUsername: 'saleB' },
+    }).status,
+    403
+  );
+  const bulkMove = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers/bulk-assign-owner',
+    sessionToken: adminToken,
+    body: { customerIds: ['cust-row-2', custA.id], ownerUsername: 'saleB' },
+  });
+  assert.equal(bulkMove.success, true);
+  assert.equal(bulkMove.assignedCount, 2);
+
+  // Sale B now sees both moved customers, QT-LEGACY, QT-A001, BO-OLD, and BO-A1
+  const saleBSyncAfter = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: saleBToken });
+  assert.equal((saleBSyncAfter.customers as unknown[]).length, 2);
+  assert.equal((saleBSyncAfter.quotations as unknown[]).length, 2);
+  assert.equal((saleBSyncAfter.backorders as unknown[]).length, 2);
+
+  // Sale A still sees QT-A001 (createdBy === 'saleA') and can delete own created quotation with audit log
+  const saleASyncAfterMove = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: saleAToken });
+  assert.equal((saleASyncAfterMove.customers as unknown[]).length, 0);
+  assert.equal((saleASyncAfterMove.quotations as Array<{ quoteNumber: string }>).map((q) => q.quoteNumber).includes('QT-A001'), true);
+  assert.equal((saleASyncAfterMove.backorders as unknown[]).length, 0);
+
+  const saleADelOwn = gas.gasApiDispatch({
+    method: 'DELETE',
+    path: '/api/quotations/QT-A001',
+    sessionToken: saleAToken,
+  });
+  assert.equal(saleADelOwn.success, true);
+
+  // 6) Notification deletion restricted strictly to Super Admin (403 for Admin and Sale); all can mark read
+  const saleASyncNotifs = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: saleAToken });
+  const saleANotifs = saleASyncNotifs.notifications as Array<{ id: string }>;
+  assert.ok(saleANotifs.length >= 1);
+  // Sale A should NOT see admin/user notifications about saleB's move or another user's private records
+  assert.equal(
+    gas.gasApiDispatch({
+      method: 'POST',
+      path: `/api/notifications/${encodeURIComponent(saleANotifs[0].id)}/read`,
+      sessionToken: saleAToken,
+    }).success,
+    true
+  );
+
+  const adminSyncNotifs = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: adminToken });
+  const firstNotifId = (adminSyncNotifs.notifications as Array<{ id: string }>)[0].id;
+
+  assert.equal(
+    gas.gasApiDispatch({
+      method: 'DELETE',
+      path: `/api/notifications/${encodeURIComponent(firstNotifId)}`,
+      sessionToken: adminToken,
+    }).status,
+    403
+  );
+  assert.equal(
+    gas.gasApiDispatch({
+      method: 'DELETE',
+      path: '/api/notifications',
+      sessionToken: adminToken,
+    }).status,
+    403
+  );
+  assert.equal(
+    gas.gasApiDispatch({
+      method: 'DELETE',
+      path: `/api/notifications/${encodeURIComponent(firstNotifId)}`,
+      sessionToken: saleAToken,
+    }).status,
+    403
+  );
+  assert.equal(
+    gas.gasApiDispatch({
+      method: 'DELETE',
+      path: '/api/notifications',
+      sessionToken: saleAToken,
+    }).status,
+    403
+  );
+
+  // Super Admin deletes one, then clears all
+  const superDelOne = gas.gasApiDispatch({
+    method: 'DELETE',
+    path: `/api/notifications/${encodeURIComponent(firstNotifId)}`,
+    sessionToken: superToken,
+  });
+  assert.equal(superDelOne.success, true);
+
+  const superClearAll = gas.gasApiDispatch({
+    method: 'DELETE',
+    path: '/api/notifications',
+    sessionToken: superToken,
+  });
+  assert.equal(superClearAll.success, true);
+  assert.equal((superClearAll.notifications as unknown[]).length, 0);
 });
 
 

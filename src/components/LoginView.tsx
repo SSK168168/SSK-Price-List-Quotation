@@ -11,7 +11,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 interface LoginViewProps {
   isDark: boolean;
   onToggleTheme: () => void;
-  onLoginSuccess: (user: UserAccount) => void;
+  onLoginSuccess: (user: UserAccount, sessionToken?: string) => void;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
@@ -54,7 +54,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     try {
       const res = await loginRequest(username.trim(), password.trim());
       if (res.success && res.user) {
-        onLoginSuccess(res.user);
+        onLoginSuccess(res.user, res.sessionToken);
       } else {
         setError(res.message || t('ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง', 'Invalid username or password'));
       }

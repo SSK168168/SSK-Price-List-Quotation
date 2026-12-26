@@ -27,8 +27,9 @@ import { paginateItems } from '../shared/pagination';
 import type { SelectedCopyItem } from '../shared/quotationHistoryHelpers';
 import { formatPrice } from '../shared/quotationMath';
 import { sortQuotationsForHistory } from '../shared/quotationSort';
+import { canDeleteQuotation } from '../shared/ownershipRules';
 import type { NotificationFocusTarget } from '../shared/notificationHelpers';
-import type { QuotationRecord, UserRole } from '../shared/types';
+import type { Customer, QuotationRecord, UserRole } from '../shared/types';
 import { PaginationBar } from './PaginationBar';
 import { QuotationA4Sheet } from './QuotationA4Sheet';
 import { QuoteCopySelectModal } from './QuoteCopySelectModal';
@@ -39,6 +40,8 @@ import { useBackHandler } from '../hooks/useBackHandler';
 
 interface HistoryPageProps {
   quotations: QuotationRecord[];
+  customers?: Customer[];
+  currentUsername?: string;
   userRole: UserRole;
   canConvertToBackorder?: boolean;
   focusTarget?: NotificationFocusTarget | null;
@@ -58,6 +61,8 @@ interface HistoryPageProps {
 
 export const HistoryPage: React.FC<HistoryPageProps> = ({
   quotations,
+  customers = [],
+  currentUsername = '',
   userRole,
   canConvertToBackorder = false,
   focusTarget = null,
@@ -104,7 +109,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([]);
   const previewDialogRef = useRef<HTMLDivElement | null>(null);
   const exportRef = useRef<HTMLDivElement | null>(null);
-  const canDelete = userRole === 'Super Admin' || userRole === 'Admin';
+  const canDeleteRecord = (q: QuotationRecord) => {
+    if (userRole === 'Super Admin' || userRole === 'Admin') return true;
+    return canDeleteQuotation({ username: currentUsername, role: userRole }, q, customers);
+  };
 
   const sortedQuotations = useMemo(
     () => sortQuotationsForHistory(quotations, 'newest'),
@@ -420,7 +428,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                               <PackagePlus className="w-4 h-4" />
                             </button>
                           )}
-                          {canDelete && (
+                          {canDeleteRecord(q) && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -476,7 +484,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                           },
                         ]
                       : []),
-                    ...(canDelete
+                    ...(canDeleteRecord(q)
                       ? [
                           {
                             label: t('ลบ', 'Delete'),

@@ -34,7 +34,9 @@ var QUOTATION_HEADERS = [
   'ผู้ดูแล',
   'เบอร์โทรผู้ดูแล',
   'สาขา',
-  'หมายเหตุภายใน'
+  'หมายเหตุภายใน',
+  'เจ้าของข้อมูล (Username)',
+  'ผู้สร้าง (Username)'
 ];
 
 var CUSTOMER_HEADERS = [
@@ -45,7 +47,8 @@ var CUSTOMER_HEADERS = [
   'เบอร์โทร',
   'การขนส่ง',
   'เงื่อนไขชำระ',
-  'สาขา'
+  'สาขา',
+  'เจ้าของข้อมูล (Username)'
 ];
 
 var USER_HEADERS = ['Username', 'Password', 'Role', 'Name', 'Status', 'เบอร์โทร'];
@@ -65,7 +68,8 @@ var BACKORDER_HEADERS = [
   'ผู้บันทึก',
   'อัปเดตล่าสุด',
   'สาขา',
-  'รูปภาพ'
+  'รูปภาพ',
+  'เจ้าของข้อมูล (Username)'
 ];
 
 var CATEGORY_RULES_HEADERS = [
@@ -120,6 +124,9 @@ var PROP_SUPABASE_URL = 'SUPABASE_URL';
 var PROP_SUPABASE_SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY';
 var PROP_PUSH_SERVER_URL = 'PUSH_SERVER_URL';
 var PROP_GAS_PUSH_SECRET = 'GAS_PUSH_SECRET';
+var PROP_SESSION_SECRET = 'SSK_SESSION_SECRET';
+var SESSION_TOKEN_PREFIX = 'ssk1';
+var SESSION_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 var SUPABASE_BATCH_SIZE = 500;
 
 var CACHE_PRODUCTS_PREFIX = 'SSK_PRODUCTS_V3';
@@ -696,6 +703,477 @@ function refreshAllSyncCaches() {
   }
 }
 
+function getGasSessionSecret_() {
+  if (REQ_MEMO_ && REQ_MEMO_.sessionSecret) return REQ_MEMO_.sessionSecret;
+  var rawProps = preloadScriptProps_();
+  var secret = String(
+    (rawProps && rawProps[PROP_SESSION_SECRET]) ||
+      PropertiesService.getScriptProperties().getProperty(PROP_SESSION_SECRET) ||
+      ''
+  ).trim();
+  if (secret.length < 16) {
+    secret = Utilities.getUuid() + '-' + Utilities.getUuid();
+    try {
+      PropertiesService.getScriptProperties().setProperty(PROP_SESSION_SECRET, secret);
+    } catch (e) {
+      // ignore ScriptProperties write errors
+    }
+    if (REQ_MEMO_ && REQ_MEMO_.rawProps) {
+      REQ_MEMO_.rawProps[PROP_SESSION_SECRET] = secret;
+    }
+  }
+  if (REQ_MEMO_) REQ_MEMO_.sessionSecret = secret;
+  return secret;
+}
+
+function utf8BytesToString_(bytes) {
+  if (!bytes || !bytes.length) return '';
+  var out = [];
+  var i = 0;
+  while (i < bytes.length) {
+    var b1 = bytes[i++] & 0xff;
+    if (b1 < 0x80) {
+      out.push(String.fromCharCode(b1));
+    } else if ((b1 & 0xe0) === 0xc0 && i < bytes.length) {
+      var b2 = bytes[i++] & 0xff;
+      out.push(String.fromCharCode(((b1 & 0x1f) << 6) | (b2 & 0x3f)));
+    } else if ((b1 & 0xf0) === 0xe0 && i + 1 < bytes.length) {
+      var b2e = bytes[i++] & 0xff;
+      var b3e = bytes[i++] & 0xff;
+      out.push(String.fromCharCode(((b1 & 0x0f) << 12) | ((b2e & 0x3f) << 6) | (b3e & 0x3f)));
+    } else if ((b1 & 0xf8) === 0xf0 && i + 2 < bytes.length) {
+      var b2f = bytes[i++] & 0xff;
+      var b3f = bytes[i++] & 0xff;
+      var b4f = bytes[i++] & 0xff;
+      var cp =
+        (((b1 & 0x07) << 18) | ((b2f & 0x3f) << 12) | ((b3f & 0x3f) << 6) | (b4f & 0x3f)) -
+        0x10000;
+      out.push(String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff)));
+    }
+  }
+  return out.join('');
+}
+
+function base64UrlEncodeStr_(str) {
+  var encoded =
+    typeof Utilities.base64EncodeWebSafe === 'function'
+      ? Utilities.base64EncodeWebSafe(String(str || ''), Utilities.Charset ? Utilities.Charset.UTF_8 : undefined)
+      : Utilities.base64Encode(String(str || ''))
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_');
+  return String(encoded || '').replace(/=+$/g, '');
+}
+
+function base64UrlEncodeBytes_(bytes) {
+  var encoded =
+    typeof Utilities.base64EncodeWebSafe === 'function'
+      ? Utilities.base64EncodeWebSafe(bytes)
+      : Utilities.base64Encode(bytes)
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_');
+  return String(encoded || '').replace(/=+$/g, '');
+}
+
+function base64UrlDecodeStr_(b64url) {
+  var clean = String(b64url || '').trim();
+  if (!clean || !/^[A-Za-z0-9\-_]+$/.test(clean)) return '';
+  var padLen = (4 - (clean.length % 4)) % 4;
+  var padded = clean.replace(/-/g, '+').replace(/_/g, '/') + new Array(padLen + 1).join('=');
+  try {
+    var decoded = Utilities.base64Decode(padded);
+    return utf8BytesToString_(decoded);
+  } catch (e) {
+    return '';
+  }
+}
+
+function constantTimeEqualStr_(a, b) {
+  var sa = String(a === undefined || a === null ? '' : a);
+  var sb = String(b === undefined || b === null ? '' : b);
+  var diff = sa.length ^ sb.length;
+  var maxLen = Math.max(sa.length, sb.length);
+  for (var i = 0; i < maxLen; i++) {
+    var ca = i < sa.length ? sa.charCodeAt(i) : 0;
+    var cb = i < sb.length ? sb.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
+
+function signGasSessionToken_(username, role, ttlMs) {
+  var cleanUser = String(username || '').trim();
+  var nowMs = new Date().getTime();
+  var effectiveTtl = typeof ttlMs === 'number' && ttlMs > 0 ? ttlMs : SESSION_TOKEN_TTL_MS;
+  var payload = {
+    sub: cleanUser,
+    role: normalizeRoleName_(role || 'Sale'),
+    iat: nowMs,
+    exp: nowMs + effectiveTtl,
+    iss: 'ssk-gas'
+  };
+  var payloadSegment = base64UrlEncodeStr_(JSON.stringify(payload));
+  var signingInput = SESSION_TOKEN_PREFIX + '.' + payloadSegment;
+  var sigBytes = Utilities.computeHmacSha256Signature(signingInput, getGasSessionSecret_());
+  var sigSegment = base64UrlEncodeBytes_(sigBytes);
+  return {
+    token: signingInput + '.' + sigSegment,
+    expiresAt: new Date(payload.exp).toISOString()
+  };
+}
+
+function verifyGasSessionToken_(rawToken) {
+  if (typeof rawToken !== 'string') return { valid: false, reason: 'missing' };
+  var token = rawToken.trim();
+  if (!token) return { valid: false, reason: 'missing' };
+  var parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== SESSION_TOKEN_PREFIX || !parts[1] || !parts[2]) {
+    return { valid: false, reason: 'malformed' };
+  }
+  var signingInput = parts[0] + '.' + parts[1];
+  var expectedSigBytes = Utilities.computeHmacSha256Signature(signingInput, getGasSessionSecret_());
+  var expectedSig = base64UrlEncodeBytes_(expectedSigBytes);
+  if (!constantTimeEqualStr_(parts[2], expectedSig)) {
+    return { valid: false, reason: 'signature' };
+  }
+  var payloadText = base64UrlDecodeStr_(parts[1]);
+  if (!payloadText) return { valid: false, reason: 'malformed' };
+  var parsed = null;
+  try {
+    parsed = JSON.parse(payloadText);
+  } catch (e) {
+    return { valid: false, reason: 'malformed' };
+  }
+  if (
+    !parsed ||
+    typeof parsed.sub !== 'string' ||
+    !parsed.sub.trim() ||
+    parsed.iss !== 'ssk-gas' ||
+    typeof parsed.exp !== 'number' ||
+    !isFinite(parsed.exp)
+  ) {
+    return { valid: false, reason: 'invalid-claims' };
+  }
+  if (new Date().getTime() >= parsed.exp) {
+    return { valid: false, reason: 'expired' };
+  }
+  return {
+    valid: true,
+    username: parsed.sub.trim(),
+    role: normalizeRoleName_(parsed.role || 'Sale'),
+    exp: parsed.exp
+  };
+}
+
+function isValidGasMirrorSecret_(providedSecret) {
+  var supplied = String(providedSecret || '').trim();
+  if (!supplied) return false;
+  var rawProps = preloadScriptProps_();
+  var configured = String(
+    (rawProps && rawProps[PROP_GAS_PUSH_SECRET]) ||
+      PropertiesService.getScriptProperties().getProperty(PROP_GAS_PUSH_SECRET) ||
+      ''
+  ).trim();
+  if (!configured || configured.length < 8) return false;
+  return constantTimeEqualStr_(configured, supplied);
+}
+
+function normalizeOwnerKey_(value) {
+  return String(value === undefined || value === null ? '' : value).trim().toLowerCase();
+}
+
+function isPrivilegedRoleGas_(role) {
+  var norm = normalizeRoleName_(role);
+  return norm === 'Super Admin' || norm === 'Admin';
+}
+
+function canDeleteNotificationsGas_(role) {
+  return normalizeRoleName_(role) === 'Super Admin';
+}
+
+function canAssignCustomerOwnersGas_(role) {
+  return isPrivilegedRoleGas_(role);
+}
+
+function resolveCustomerByRefGas_(customers, customerId, customerName) {
+  var list = Array.isArray(customers) ? customers : [];
+  var cid = normalizeOwnerKey_(customerId);
+  if (cid) {
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (!c) continue;
+      if (normalizeOwnerKey_(c.id) === cid || normalizeOwnerKey_(c.code) === cid) {
+        return c;
+      }
+    }
+  }
+  var cname = normalizeOwnerKey_(customerName);
+  if (cname) {
+    for (var j = 0; j < list.length; j++) {
+      var c2 = list[j];
+      if (c2 && normalizeOwnerKey_(c2.name) === cname) {
+        return c2;
+      }
+    }
+  }
+  return null;
+}
+
+function canViewCustomerGas_(actor, customer) {
+  if (!actor || !normalizeOwnerKey_(actor.username) || !customer) return false;
+  if (isPrivilegedRoleGas_(actor.role)) return true;
+  var ownerKey = normalizeOwnerKey_(customer.ownerUsername);
+  return Boolean(ownerKey) && ownerKey === normalizeOwnerKey_(actor.username);
+}
+
+function resolveEffectiveQuotationOwnerGas_(quotation, customers) {
+  if (!quotation) return '';
+  var explicit = String(quotation.ownerUsername || '').trim();
+  if (explicit) return explicit;
+  var linked = resolveCustomerByRefGas_(customers, quotation.customerId, quotation.customerName);
+  return linked && linked.ownerUsername ? String(linked.ownerUsername).trim() : '';
+}
+
+function canViewQuotationGas_(actor, quotation, customers) {
+  if (!actor || !normalizeOwnerKey_(actor.username) || !quotation) return false;
+  if (isPrivilegedRoleGas_(actor.role)) return true;
+  var actorKey = normalizeOwnerKey_(actor.username);
+  var creatorKey = normalizeOwnerKey_(quotation.createdBy);
+  if (creatorKey && creatorKey === actorKey) return true;
+  var ownerKey = normalizeOwnerKey_(resolveEffectiveQuotationOwnerGas_(quotation, customers));
+  return Boolean(ownerKey) && ownerKey === actorKey;
+}
+
+function canDeleteQuotationGas_(actor, quotation, customers) {
+  return canViewQuotationGas_(actor, quotation, customers);
+}
+
+function resolveEffectiveBackorderOwnerGas_(backorder, customers) {
+  if (!backorder) return '';
+  var explicit = String(backorder.ownerUsername || '').trim();
+  if (explicit) return explicit;
+  var linked = resolveCustomerByRefGas_(customers, backorder.customerId, backorder.customerName);
+  return linked && linked.ownerUsername ? String(linked.ownerUsername).trim() : '';
+}
+
+function canViewBackorderGas_(actor, backorder, customers) {
+  if (!actor || !normalizeOwnerKey_(actor.username) || !backorder) return false;
+  var normRole = normalizeRoleName_(actor.role);
+  if (normRole !== 'Super Admin' && normRole !== 'Admin' && normRole !== 'Sale') return false;
+  if (isPrivilegedRoleGas_(normRole)) return true;
+  var actorKey = normalizeOwnerKey_(actor.username);
+  var ownerKey = normalizeOwnerKey_(resolveEffectiveBackorderOwnerGas_(backorder, customers));
+  return Boolean(ownerKey) && ownerKey === actorKey;
+}
+
+function doesRecordBelongToCustomerGas_(record, customer) {
+  if (!record || !customer) return false;
+  var recCid = normalizeOwnerKey_(record.customerId);
+  var custCode = normalizeOwnerKey_(customer.code);
+  var custId = normalizeOwnerKey_(customer.id);
+  if (recCid && ((custCode && recCid === custCode) || (custId && recCid === custId))) {
+    return true;
+  }
+  if (!recCid) {
+    var recCname = normalizeOwnerKey_(record.customerName);
+    var custName = normalizeOwnerKey_(customer.name);
+    if (recCname && custName && recCname === custName) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractBracketTokensGas_(text) {
+  var tokens = [];
+  var str = String(text || '');
+  var regex = /\[([^\]]{1,60})\]/g;
+  var m;
+  while ((m = regex.exec(str)) !== null) {
+    var clean = String(m[1] || '').trim();
+    if (clean) tokens.push(clean);
+  }
+  return tokens;
+}
+
+function canViewNotificationGas_(actor, notification, context) {
+  if (!actor || !normalizeOwnerKey_(actor.username) || !notification) return false;
+  if (isPrivilegedRoleGas_(actor.role)) return true;
+  var cat = String(notification.category || '').trim();
+  if (cat === 'system' || cat === 'product') return true;
+  if (cat === 'user') return false;
+
+  var actorKey = normalizeOwnerKey_(actor.username);
+  var targetIdKey = normalizeOwnerKey_(notification.targetId);
+  var explicitOwnerKey = normalizeOwnerKey_(notification.targetOwnerUsername);
+  var explicitCreatorKey = normalizeOwnerKey_(notification.targetCreatedBy);
+  var customers = context && Array.isArray(context.customers) ? context.customers : [];
+  var quotations = context && Array.isArray(context.quotations) ? context.quotations : [];
+  var backorders = context && Array.isArray(context.backorders) ? context.backorders : [];
+
+  if (cat === 'customer') {
+    var bracketCodes = extractBracketTokensGas_(notification.message);
+    for (var ci = 0; ci < customers.length; ci++) {
+      var c = customers[ci];
+      if (!c) continue;
+      var cCodeKey = normalizeOwnerKey_(c.code);
+      var cIdKey = normalizeOwnerKey_(c.id);
+      var codeMatch = false;
+      for (var bi = 0; bi < bracketCodes.length; bi++) {
+        if (normalizeOwnerKey_(bracketCodes[bi]) === cCodeKey) {
+          codeMatch = true;
+          break;
+        }
+      }
+      if ((targetIdKey && (cIdKey === targetIdKey || cCodeKey === targetIdKey)) || codeMatch) {
+        return canViewCustomerGas_(actor, c);
+      }
+    }
+    return Boolean(explicitOwnerKey) && explicitOwnerKey === actorKey;
+  }
+
+  if (cat === 'quotation') {
+    for (var qi = 0; qi < quotations.length; qi++) {
+      var q = quotations[qi];
+      if (q && targetIdKey && normalizeOwnerKey_(q.quoteNumber) === targetIdKey) {
+        return canViewQuotationGas_(actor, q, customers);
+      }
+    }
+    return (
+      (Boolean(explicitOwnerKey) && explicitOwnerKey === actorKey) ||
+      (Boolean(explicitCreatorKey) && explicitCreatorKey === actorKey)
+    );
+  }
+
+  if (cat === 'backorder') {
+    for (var boi = 0; boi < backorders.length; boi++) {
+      var b = backorders[boi];
+      if (b && targetIdKey && normalizeOwnerKey_(b.id) === targetIdKey) {
+        return canViewBackorderGas_(actor, b, customers);
+      }
+    }
+    return Boolean(explicitOwnerKey) && explicitOwnerKey === actorKey;
+  }
+
+  return false;
+}
+
+function canViewAuditLogEntryGas_(actor, entry, context) {
+  if (!actor || !normalizeOwnerKey_(actor.username) || !entry) return false;
+  if (isPrivilegedRoleGas_(actor.role)) return true;
+  if (entry.category === 'product_price') return true;
+
+  var actorKey = normalizeOwnerKey_(actor.username);
+  var customers = context && Array.isArray(context.customers) ? context.customers : [];
+  var quotations = context && Array.isArray(context.quotations) ? context.quotations : [];
+  var beforeObj = entry.before && typeof entry.before === 'object' ? entry.before : {};
+
+  if (entry.category === 'backorder_delete') {
+    var boBeforeOwner = normalizeOwnerKey_(beforeObj.ownerUsername);
+    if (boBeforeOwner) return boBeforeOwner === actorKey;
+    var boMatchedCust = resolveCustomerByRefGas_(customers, beforeObj.customerId, beforeObj.customerName);
+    return boMatchedCust ? canViewCustomerGas_(actor, boMatchedCust) : false;
+  }
+
+  if (entry.category === 'payment_term' && entry.targetType === 'customer') {
+    var custTargetKey = normalizeOwnerKey_(entry.targetId);
+    for (var ci = 0; ci < customers.length; ci++) {
+      var c = customers[ci];
+      if (c && (normalizeOwnerKey_(c.code) === custTargetKey || normalizeOwnerKey_(c.id) === custTargetKey)) {
+        return canViewCustomerGas_(actor, c);
+      }
+    }
+    var custBeforeOwner = normalizeOwnerKey_(beforeObj.ownerUsername);
+    return Boolean(custBeforeOwner) && custBeforeOwner === actorKey;
+  }
+
+  if (entry.targetType === 'quotation' || entry.category === 'quotation_delete') {
+    var qTargetKey = normalizeOwnerKey_(entry.targetId);
+    for (var qi = 0; qi < quotations.length; qi++) {
+      var q = quotations[qi];
+      if (q && normalizeOwnerKey_(q.quoteNumber) === qTargetKey) {
+        return canViewQuotationGas_(actor, q, customers);
+      }
+    }
+    var qBeforeOwner = normalizeOwnerKey_(beforeObj.ownerUsername);
+    var qBeforeCreator = normalizeOwnerKey_(beforeObj.createdBy);
+    if (qBeforeOwner || qBeforeCreator) {
+      return qBeforeOwner === actorKey || qBeforeCreator === actorKey;
+    }
+    var qMatchedCust = resolveCustomerByRefGas_(customers, beforeObj.customerId, beforeObj.customerName);
+    if (qMatchedCust) return canViewCustomerGas_(actor, qMatchedCust);
+    return normalizeOwnerKey_(entry.actorUsername) === actorKey;
+  }
+
+  return false;
+}
+
+function filterCustomersForActorGas_(actor, customers) {
+  var list = Array.isArray(customers) ? customers : [];
+  if (!actor) return [];
+  if (isPrivilegedRoleGas_(actor.role)) return list.slice();
+  return list.filter(function (c) { return canViewCustomerGas_(actor, c); });
+}
+
+function filterQuotationsForActorGas_(actor, quotations, customers) {
+  var list = Array.isArray(quotations) ? quotations : [];
+  if (!actor) return [];
+  if (isPrivilegedRoleGas_(actor.role)) return list.slice();
+  return list.filter(function (q) { return canViewQuotationGas_(actor, q, customers); });
+}
+
+function filterBackordersForActorGas_(actor, backorders, customers) {
+  var list = Array.isArray(backorders) ? backorders : [];
+  if (!actor) return [];
+  var normRole = normalizeRoleName_(actor.role);
+  if (normRole !== 'Super Admin' && normRole !== 'Admin' && normRole !== 'Sale') return [];
+  if (isPrivilegedRoleGas_(normRole)) return list.slice();
+  return list.filter(function (b) { return canViewBackorderGas_(actor, b, customers); });
+}
+
+function filterNotificationsForActorGas_(actor, notifications, context) {
+  var list = Array.isArray(notifications) ? notifications : [];
+  if (!actor) return [];
+  if (isPrivilegedRoleGas_(actor.role)) return list.slice();
+  return list.filter(function (n) { return canViewNotificationGas_(actor, n, context); });
+}
+
+function filterAuditLogsForActorGas_(actor, auditLogs, context) {
+  var list = Array.isArray(auditLogs) ? auditLogs : [];
+  if (!actor) return [];
+  if (isPrivilegedRoleGas_(actor.role)) return list.slice();
+  return list.filter(function (entry) { return canViewAuditLogEntryGas_(actor, entry, context); });
+}
+
+function resolveCanonicalOwnerUsernameGas_(ss, mapping, requestedOwner) {
+  var clean = String(requestedOwner === undefined || requestedOwner === null ? '' : requestedOwner).trim();
+  if (!clean) return '';
+  var users = readUsers_(ss, mapping.users);
+  var key = clean.toLowerCase();
+  for (var i = 0; i < users.length; i++) {
+    if (String(users[i].username || '').trim().toLowerCase() === key) {
+      return users[i].username;
+    }
+  }
+  return '';
+}
+
+function getAssignableUsersGas_(ss, mapping) {
+  var users = readUsers_(ss, mapping.users);
+  var out = [];
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    if (!u || !u.username) continue;
+    out.push({
+      id: u.id,
+      username: u.username,
+      name: u.name || u.username,
+      role: normalizeRoleName_(u.role),
+      status: u.status || 'Active'
+    });
+  }
+  return out;
+}
+
 /**
  * Main RPC entry point invoked from React via google.script.run.gasApiDispatch(req)
  */
@@ -707,8 +1185,10 @@ function gasApiDispatch(request) {
     var rawPath = String(req.path || '/api/health');
     var path = rawPath.split('?')[0];
     var body = req.body && typeof req.body === 'object' ? req.body : {};
-    var username = String(req.username || body.username || '').trim();
+    var reqUsername = String(req.username || body.username || '').trim();
     var clientId = String(req.clientId || body.clientId || '').trim();
+    var sessionToken = String(req.sessionToken || body.sessionToken || '').trim();
+    var mirrorSecret = String(req.mirrorSecret || body.mirrorSecret || '').trim();
 
     if (method === 'GET' && path === '/api/health') {
       return { success: true, status: 200, mode: 'gas' };
@@ -718,9 +1198,24 @@ function gasApiDispatch(request) {
       return handleLogin_(body, clientId);
     }
 
+    var tokenVerification = sessionToken ? verifyGasSessionToken_(sessionToken) : { valid: false };
+    var isTrustedMirror =
+      clientId === 'express-mirror' && isValidGasMirrorSecret_(mirrorSecret) && Boolean(reqUsername);
+
     if (method === 'POST' && path === '/api/auth/logout') {
-      var remainingOnline = removePresence_(username || body.username, clientId);
+      var verifiedLogoutUser = tokenVerification.valid
+        ? tokenVerification.username
+        : isTrustedMirror
+          ? reqUsername
+          : '';
+      var remainingOnline = verifiedLogoutUser
+        ? removePresence_(verifiedLogoutUser, clientId)
+        : getOnlineUsersList_();
       return { success: true, status: 200, onlineUsers: remainingOnline };
+    }
+
+    if (!tokenVerification.valid && !isTrustedMirror) {
+      return errRes_(401, 'กรุณาเข้าสู่ระบบ (Session หมดอายุหรือไม่ถูกต้อง)');
     }
 
     var ss = getTargetSpreadsheet_();
@@ -732,7 +1227,8 @@ function gasApiDispatch(request) {
     }
 
     var mapping = getResolvedMapping_(ss);
-    var actor = getActor_(ss, mapping, username);
+    var authedUsername = tokenVerification.valid ? tokenVerification.username : reqUsername;
+    var actor = getActor_(ss, mapping, authedUsername);
     if (!actor) {
       return errRes_(401, 'กรุณาเข้าสู่ระบบ');
     }
@@ -771,6 +1267,25 @@ function gasApiDispatch(request) {
     }
 
     // Customers
+    if (method === 'POST' && path === '/api/customers/bulk-assign-owner') {
+      return handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body);
+    }
+    if (method === 'GET' && path.indexOf('/api/customers/') === 0) {
+      var reqCustId = decodeURIComponent(path.slice('/api/customers/'.length));
+      var allCusts = readCustomers_(ss, mapping.customers);
+      var foundCust = null;
+      for (var ci = 0; ci < allCusts.length; ci++) {
+        if (allCusts[ci].id === reqCustId || allCusts[ci].code === reqCustId) {
+          foundCust = allCusts[ci];
+          break;
+        }
+      }
+      if (!foundCust) return errRes_(404, 'ไม่พบข้อมูลลูกค้า');
+      if (!canViewCustomerGas_(actor, foundCust)) {
+        return errRes_(403, 'ไม่มีสิทธิ์เข้าถึงข้อมูลลูกค้ารายนี้');
+      }
+      return { success: true, status: 200, customer: foundCust };
+    }
     if (method === 'POST' && path === '/api/customers') {
       return handleUpsertCustomer_(ss, mapping, actor, clientId, body);
     }
@@ -788,6 +1303,23 @@ function gasApiDispatch(request) {
         quoteNumber: getNextQuoteNumber_(quotations)
       };
     }
+    if (method === 'GET' && path.indexOf('/api/quotations/') === 0) {
+      var reqQNum = decodeURIComponent(path.slice('/api/quotations/'.length));
+      var allQuotes = readQuotations_(ss, mapping.quotations);
+      var allCustsForQ = readCustomers_(ss, mapping.customers);
+      var foundQ = null;
+      for (var qi = 0; qi < allQuotes.length; qi++) {
+        if (allQuotes[qi].quoteNumber === reqQNum) {
+          foundQ = allQuotes[qi];
+          break;
+        }
+      }
+      if (!foundQ) return errRes_(404, 'ไม่พบใบเสนอราคา');
+      if (!canViewQuotationGas_(actor, foundQ, allCustsForQ)) {
+        return errRes_(403, 'ไม่มีสิทธิ์เข้าถึงใบเสนอราคานี้');
+      }
+      return { success: true, status: 200, quotation: foundQ };
+    }
     if (method === 'POST' && path === '/api/quotations') {
       return handleSaveQuotation_(ss, mapping, actor, clientId, body);
     }
@@ -796,7 +1328,24 @@ function gasApiDispatch(request) {
       return handleDeleteQuotation_(ss, mapping, actor, clientId, qNum);
     }
 
-    // Backorders (Super Admin & Admin only)
+    // Backorders (Super Admin & Admin manage; Sale read-only for own customers)
+    if (method === 'GET' && path.indexOf('/api/backorders/') === 0) {
+      var reqBoId = decodeURIComponent(path.slice('/api/backorders/'.length));
+      var allBos = readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders);
+      var allCustsForBo = readCustomers_(ss, mapping.customers);
+      var foundBo = null;
+      for (var boi = 0; boi < allBos.length; boi++) {
+        if (allBos[boi].id === reqBoId) {
+          foundBo = allBos[boi];
+          break;
+        }
+      }
+      if (!foundBo) return errRes_(404, 'ไม่พบรายการค้างส่ง');
+      if (!canViewBackorderGas_(actor, foundBo, allCustsForBo)) {
+        return errRes_(403, 'ไม่มีสิทธิ์เข้าถึงรายการค้างส่งนี้');
+      }
+      return { success: true, status: 200, backorder: foundBo };
+    }
     if (method === 'POST' && path === '/api/backorders') {
       return handleSaveBackorder_(ss, mapping, actor, clientId, body);
     }
@@ -824,15 +1373,20 @@ function gasApiDispatch(request) {
       return handleDeleteUser_(ss, mapping, actor, clientId, targetUserId);
     }
 
-    // Audit Logs (All roles can view, Super Admin only can delete)
+    // Audit Logs (All roles can view scoped entries, Super Admin only can delete)
     if (method === 'GET' && path === '/api/audit-logs') {
       if (!canViewAuditLogsGas_(actor.role)) {
         return errRes_(403, 'ไม่มีสิทธิ์เข้าถึงประวัติการแก้ไข');
       }
+      var logCtx = {
+        customers: readCustomers_(ss, mapping.customers),
+        quotations: readQuotations_(ss, mapping.quotations),
+        backorders: readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders)
+      };
       return {
         success: true,
         status: 200,
-        auditLogs: getAuditLogs_()
+        auditLogs: filterAuditLogsForActorGas_(actor, getAuditLogs_(), logCtx)
       };
     }
     if (method === 'DELETE' && path.indexOf('/api/audit-logs/') === 0) {
@@ -857,25 +1411,46 @@ function gasApiDispatch(request) {
       };
     }
 
-    // Notifications
+    // Notifications (Read is allowed for all users; deletion strictly Super Admin only)
     if (method === 'POST' && path === '/api/notifications/read-all') {
+      var notifCtxAll = {
+        customers: readCustomers_(ss, mapping.customers),
+        quotations: readQuotations_(ss, mapping.quotations),
+        backorders: readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders)
+      };
       return {
         success: true,
         status: 200,
-        notifications: markNotificationsRead_(actor.username),
+        notifications: filterNotificationsForActorGas_(
+          actor,
+          markNotificationsRead_(actor.username),
+          notifCtxAll
+        ),
         onlineUsers: touchPresence_(actor, clientId)
       };
     }
     if (method === 'POST' && path.indexOf('/api/notifications/') === 0 && path.slice(-5) === '/read') {
       var notifId = decodeURIComponent(path.slice('/api/notifications/'.length, -5));
+      var notifCtxOne = {
+        customers: readCustomers_(ss, mapping.customers),
+        quotations: readQuotations_(ss, mapping.quotations),
+        backorders: readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders)
+      };
       return {
         success: true,
         status: 200,
-        notifications: markSingleNotificationRead_(actor.username, notifId),
+        notifications: filterNotificationsForActorGas_(
+          actor,
+          markSingleNotificationRead_(actor.username, notifId),
+          notifCtxOne
+        ),
         onlineUsers: touchPresence_(actor, clientId)
       };
     }
     if (method === 'DELETE' && path.indexOf('/api/notifications/') === 0) {
+      if (!canDeleteNotificationsGas_(actor.role)) {
+        return errRes_(403, 'เฉพาะ Super Admin เท่านั้นที่สามารถลบการแจ้งเตือนได้');
+      }
       var delNotifId = decodeURIComponent(path.slice('/api/notifications/'.length));
       return {
         success: true,
@@ -885,8 +1460,8 @@ function gasApiDispatch(request) {
       };
     }
     if (method === 'DELETE' && path === '/api/notifications') {
-      if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
-        return errRes_(403, 'ไม่มีสิทธิ์ล้างการแจ้งเตือน');
+      if (!canDeleteNotificationsGas_(actor.role)) {
+        return errRes_(403, 'เฉพาะ Super Admin เท่านั้นที่สามารถล้างการแจ้งเตือนทั้งหมดได้');
       }
       saveNotifications_([]);
       return {
@@ -943,15 +1518,20 @@ function gasApiDispatch(request) {
     if (method === 'POST' && path === '/api/sheets/pull') {
       invalidateAllCaches_(ss, mapping);
       var pulledProducts = readProducts_(ss, mapping.products);
-      var pulledCustomers = readCustomers_(ss, mapping.customers);
-      var pulledQuotations = readQuotations_(ss, mapping.quotations);
+      var allPulledCusts = readCustomers_(ss, mapping.customers);
+      var pulledCustomers = filterCustomersForActorGas_(actor, allPulledCusts);
+      var pulledQuotations = filterQuotationsForActorGas_(actor, readQuotations_(ss, mapping.quotations), allPulledCusts);
       var summaryParts = [
         'สินค้า ' + pulledProducts.length + ' รายการ',
         'ลูกค้า ' + pulledCustomers.length + ' รายการ',
         'ใบเสนอราคา ' + pulledQuotations.length + ' ใบ'
       ];
       if (actor.role === 'Super Admin' || actor.role === 'Admin' || actor.role === 'Sale') {
-        var pulledBackorders = readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders);
+        var pulledBackorders = filterBackordersForActorGas_(
+          actor,
+          readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders),
+          allPulledCusts
+        );
         summaryParts.push('รายการค้างส่ง ' + pulledBackorders.length + ' รายการ');
       }
       if (actor.role === 'Super Admin') {
@@ -1629,10 +2209,11 @@ var CUSTOMER_ALIASES_ = {
     'terms',
     'term'
   ],
-  branch: ['สาขา', 'ชื่อสาขา', 'สาขาลูกค้า', 'branch', 'customerbranch', 'branchname']
+  branch: ['สาขา', 'ชื่อสาขา', 'สาขาลูกค้า', 'branch', 'customerbranch', 'branchname'],
+  ownerUsername: ['เจ้าของข้อมูล (Username)', 'เจ้าของข้อมูล', 'ผู้รับผิดชอบ', 'ownerusername', 'owner', 'salesowner']
 };
 
-var CUSTOMER_ORDER_ = ['code', 'name', 'address', 'taxId', 'phone', 'shipping', 'paymentTerm', 'branch'];
+var CUSTOMER_ORDER_ = ['code', 'name', 'address', 'taxId', 'phone', 'shipping', 'paymentTerm', 'branch', 'ownerUsername'];
 
 var QUOTATION_ALIASES_ = {
   quoteNumber: ['เลขที่ใบเสนอราคา', 'เลขที่เอกสาร', 'เลขที่', 'quotenumber', 'quotationno', 'quoteno'],
@@ -1674,13 +2255,15 @@ var QUOTATION_ALIASES_ = {
   salesContact: ['ผู้ดูแล', 'ผู้ติดต่อ', 'ชื่อผู้ติดต่อ', 'พนักงานขาย', 'ผู้เสนอราคา', 'salescontact', 'contactperson', 'salesperson'],
   salesPhone: ['เบอร์โทรผู้ดูแล', 'เบอร์ผู้ดูแล', 'เบอร์โทรผู้ติดต่อ', 'เบอร์ผู้ติดต่อ', 'salesphone', 'sales_phone', 'caretakerphone'],
   customerBranch: ['สาขา', 'ชื่อสาขา', 'สาขาลูกค้า', 'branch', 'customerbranch', 'branchname'],
-  internalNote: ['หมายเหตุภายใน', 'โน้ตภายใน', 'บันทึกภายใน', 'internalnote', 'internal_note', 'internalremarks', 'privatenote']
+  internalNote: ['หมายเหตุภายใน', 'โน้ตภายใน', 'บันทึกภายใน', 'internalnote', 'internal_note', 'internalremarks', 'privatenote'],
+  ownerUsername: ['เจ้าของข้อมูล (Username)', 'เจ้าของข้อมูล', 'ผู้รับผิดชอบ', 'ownerusername', 'owner'],
+  createdBy: ['ผู้สร้าง (Username)', 'ผู้สร้าง', 'createdby', 'creator']
 };
 
 var QUOTATION_ORDER_ = [
   'quoteNumber', 'date', 'customerId', 'customerName', 'customerAddress',
   'customerContact', 'customerShipping', 'grandTotal', 'items',
-  'customerTaxId', 'includeVat', 'validDays', 'paymentTerm', 'note', 'salesContact', 'salesPhone', 'customerBranch', 'internalNote'
+  'customerTaxId', 'includeVat', 'validDays', 'paymentTerm', 'note', 'salesContact', 'salesPhone', 'customerBranch', 'internalNote', 'ownerUsername', 'createdBy'
 ];
 
 var USER_ALIASES_ = {
@@ -1709,12 +2292,13 @@ var BACKORDER_ALIASES_ = {
   updatedBy: ['updatedby', 'ผู้บันทึก'],
   updatedAt: ['updatedat', 'อัปเดตล่าสุด'],
   customerBranch: ['สาขา', 'ชื่อสาขา', 'สาขาลูกค้า', 'branch', 'customerbranch', 'branchname'],
-  images: ['รูปภาพ', 'รูปภาพค้างส่ง', 'รูปประกอบ', 'images', 'photos', 'attachments', 'imageurls']
+  images: ['รูปภาพ', 'รูปภาพค้างส่ง', 'รูปประกอบ', 'images', 'photos', 'attachments', 'imageurls'],
+  ownerUsername: ['เจ้าของข้อมูล (Username)', 'เจ้าของข้อมูล', 'ผู้รับผิดชอบ', 'ownerusername', 'owner']
 };
 
 var BACKORDER_ORDER_ = [
   'id', 'date', 'poNumber', 'customerId', 'customerName', 'customerAddress',
-  'customerShipping', 'grandTotal', 'items', 'note', 'status', 'updatedBy', 'updatedAt', 'customerBranch', 'images'
+  'customerShipping', 'grandTotal', 'items', 'note', 'status', 'updatedBy', 'updatedAt', 'customerBranch', 'images', 'ownerUsername'
 ];
 
 var CATEGORY_RULE_ALIASES_ = {
@@ -1960,7 +2544,7 @@ function computeCustomersHash_(customers) {
   var parts = [String(customers.length)];
   for (var i = 0; i < customers.length; i++) {
     var c = customers[i];
-    parts.push(c.id + '|' + c.code + '|' + c.name + '|' + (c.branch || '') + '|' + c.address + '|' + c.taxId + '|' + c.phone + '|' + c.shipping + '|' + c.paymentTerm);
+    parts.push(c.id + '|' + c.code + '|' + c.name + '|' + (c.branch || '') + '|' + c.address + '|' + c.taxId + '|' + c.phone + '|' + c.shipping + '|' + c.paymentTerm + '|' + (c.ownerUsername || ''));
   }
   return customers.length + ':' + fnv1aHash_(parts.join('\n'));
 }
@@ -1973,7 +2557,7 @@ function computeQuotationsHash_(quotations) {
       q.quoteNumber + '|' + q.date + '|' + q.customerId + '|' + q.customerName + '|' + (q.customerBranch || '') + '|' +
       q.customerAddress + '|' + q.customerTaxId + '|' + q.customerContact + '|' +
       q.customerShipping + '|' + q.grandTotal + '|' + (q.includeVat ? '1' : '0') + '|' +
-      q.validDays + '|' + q.paymentTerm + '|' + (q.note || '') + '|' + (q.internalNote || '') + '|' + (q.salesContact || '') + '|' + (q.salesPhone || '') + '|' + JSON.stringify(q.items || [])
+      q.validDays + '|' + q.paymentTerm + '|' + (q.note || '') + '|' + (q.internalNote || '') + '|' + (q.salesContact || '') + '|' + (q.salesPhone || '') + '|' + (q.ownerUsername || '') + '|' + (q.createdBy || '') + '|' + JSON.stringify(q.items || [])
     );
   }
   return quotations.length + ':' + fnv1aHash_(parts.join('\n'));
@@ -1995,7 +2579,7 @@ function computeBackordersHash_(backorders) {
     parts.push(
       b.id + '|' + b.date + '|' + (b.poNumber || '') + '|' + (b.customerId || '') + '|' +
       b.customerName + '|' + (b.customerBranch || '') + '|' + (b.customerAddress || '') + '|' + (b.customerShipping || '') + '|' +
-      b.grandTotal + '|' + (b.note || '') + '|' + (b.status || '') + '|' + JSON.stringify(b.items || []) + '|' + JSON.stringify(b.images || [])
+      b.grandTotal + '|' + (b.note || '') + '|' + (b.status || '') + '|' + (b.ownerUsername || '') + '|' + JSON.stringify(b.items || []) + '|' + JSON.stringify(b.images || [])
     );
   }
   return backorders.length + ':' + fnv1aHash_(parts.join('\n'));
@@ -2252,7 +2836,8 @@ function readCustomersWithMeta_(ss, tabName) {
     var name = indices.name >= 0 && r[indices.name] !== undefined ? String(r[indices.name]).trim() : '';
     if (!code && !name) continue;
     var rawCustPaymentTerm = indices.paymentTerm >= 0 && r[indices.paymentTerm] !== undefined ? String(r[indices.paymentTerm]).trim() : '';
-    out.push({
+    var rawCustOwner = indices.ownerUsername >= 0 && r[indices.ownerUsername] !== undefined ? String(r[indices.ownerUsername]).trim() : '';
+    var custRec = {
       id: 'cust-row-' + (i + 1),
       code: code || 'CUST-' + String(out.length + 1).padStart(3, '0'),
       name: name || code,
@@ -2263,7 +2848,11 @@ function readCustomersWithMeta_(ss, tabName) {
       shipping: indices.shipping >= 0 && r[indices.shipping] !== undefined ? String(r[indices.shipping]).trim() : '',
       paymentTerm: normalizePaymentTerm_(rawCustPaymentTerm !== '' ? rawCustPaymentTerm : '30'),
       updatedAt: nowIso
-    });
+    };
+    if (rawCustOwner) {
+      custRec.ownerUsername = rawCustOwner;
+    }
+    out.push(custRec);
   }
   var hash = computeCustomersHash_(out);
   setCachedEntity_(ss.getId(), 'customers', tabName, out, hash);
@@ -2463,6 +3052,14 @@ function readQuotationsWithMeta_(ss, tabName) {
     if (rawSalesPhone) {
       quoteRec.salesPhone = rawSalesPhone;
     }
+    var rawQuoteOwner = indices.ownerUsername >= 0 && r[indices.ownerUsername] !== undefined ? String(r[indices.ownerUsername]).trim() : '';
+    var rawQuoteCreator = indices.createdBy >= 0 && r[indices.createdBy] !== undefined ? String(r[indices.createdBy]).trim() : '';
+    if (rawQuoteOwner) {
+      quoteRec.ownerUsername = rawQuoteOwner;
+    }
+    if (rawQuoteCreator) {
+      quoteRec.createdBy = rawQuoteCreator;
+    }
     out.push(quoteRec);
   }
   out.reverse();
@@ -2596,6 +3193,10 @@ function readBackordersWithMeta_(ss, tabName) {
     };
     if (hasImagesCol) {
       boRec.images = parseBackorderImagesCell_(r[indices.images]);
+    }
+    var rawBoOwner = getVal('ownerUsername');
+    if (rawBoOwner) {
+      boRec.ownerUsername = rawBoOwner;
     }
     out.push(boRec);
   }
@@ -2968,7 +3569,7 @@ function saveNotifications_(list) {
   return trimmed;
 }
 
-function buildNotifItem_(category, action, title, message, actorUsername, targetId, customId, customCreatedAt) {
+function buildNotifItem_(category, action, title, message, actorUsername, targetId, customId, customCreatedAt, targetOwnerUsername, targetCreatedBy) {
   var rawActor = String(actorUsername || '').trim();
   var displayActor = rawActor;
   if (rawActor && REQ_MEMO_ && Array.isArray(REQ_MEMO_.users)) {
@@ -2996,7 +3597,7 @@ function buildNotifItem_(category, action, title, message, actorUsername, target
       displayMessage = displayActor + after;
     }
   }
-  return {
+  var out = {
     id: customId || ('notif-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000)),
     category: category,
     action: action,
@@ -3007,6 +3608,9 @@ function buildNotifItem_(category, action, title, message, actorUsername, target
     createdAt: customCreatedAt || new Date().toISOString(),
     readBy: [rawActor.toLowerCase()]
   };
+  if (targetOwnerUsername) out.targetOwnerUsername = String(targetOwnerUsername).trim();
+  if (targetCreatedBy) out.targetCreatedBy = String(targetCreatedBy).trim();
+  return out;
 }
 
 function addNotification_(category, action, title, message, actorUsername, targetId, options) {
@@ -3020,7 +3624,9 @@ function addNotification_(category, action, title, message, actorUsername, targe
     actorUsername,
     targetId,
     opts.id,
-    opts.createdAt
+    opts.createdAt,
+    opts.targetOwnerUsername,
+    opts.targetCreatedBy
   );
   list.unshift(item);
   var saved = saveNotifications_(list);
@@ -3037,9 +3643,9 @@ function addNotification_(category, action, title, message, actorUsername, targe
 /**
  * Persists both notification history and sheetsConfig metadata in ONE single PropertiesService RPC.
  */
-function saveMetaBatch_(ss, mapping, direction, summary, category, action, title, message, actorUsername, targetId) {
+function saveMetaBatch_(ss, mapping, direction, summary, category, action, title, message, actorUsername, targetId, targetOwnerUsername, targetCreatedBy) {
   var list = getNotifications_().slice();
-  list.unshift(buildNotifItem_(category, action, title, message, actorUsername, targetId));
+  list.unshift(buildNotifItem_(category, action, title, message, actorUsername, targetId, undefined, undefined, targetOwnerUsername, targetCreatedBy));
   var trimmed = trimNotificationsForQuota_(list);
 
   var cfg = buildSheetsConfig_(ss, mapping);
@@ -3727,7 +4333,9 @@ function buildQuotationDeleteAuditGas_(q, actor) {
       paymentTermLabel: formatPaymentTermGas_(q.paymentTerm),
       grandTotal: q.grandTotal,
       itemsCount: Array.isArray(q.items) ? q.items.length : 0,
-      note: q.note || ''
+      note: q.note || '',
+      ownerUsername: q.ownerUsername || '',
+      createdBy: q.createdBy || ''
     },
     itemsPreview: sanitizeAuditItemsGas_(q.items),
     createdAt: new Date().toISOString()
@@ -3756,7 +4364,8 @@ function buildBackorderDeleteAuditGas_(b, actor) {
       grandTotal: b.grandTotal,
       itemsCount: Array.isArray(b.items) ? b.items.length : 0,
       status: b.status || 'ค้างส่ง',
-      note: b.note || ''
+      note: b.note || '',
+      ownerUsername: b.ownerUsername || ''
     },
     itemsPreview: sanitizeAuditItemsGas_(b.items),
     createdAt: new Date().toISOString()
@@ -3838,11 +4447,14 @@ function handleLogin_(body, clientId) {
         return errRes_(401, 'บัญชีผู้ใช้งานนี้ถูกระงับการใช้งาน');
       }
       var safeUser = stripPassword_(users[i]);
+      var session = signGasSessionToken_(safeUser.username, safeUser.role);
       var onlineUsers = touchPresence_(safeUser, clientId);
       return {
         success: true,
         status: 200,
         user: safeUser,
+        sessionToken: session.token,
+        sessionExpiresAt: session.expiresAt,
         onlineUsers: onlineUsers
       };
     }
@@ -3855,14 +4467,32 @@ function handleSync_(ss, mapping, actor, clientId, knownHashes) {
   var prodRes = readProductsWithMeta_(ss, mapping.products);
   var custRes = readCustomersWithMeta_(ss, mapping.customers);
   var quoteRes = readQuotationsWithMeta_(ss, mapping.quotations);
-  var notifications = getNotifications_();
-  var notifHash = computeNotificationsHash_(notifications);
+  var backRes = readBackordersWithMeta_(ss, mapping.backorders || DEFAULT_MAPPING.backorders);
+  var allNotifications = getNotifications_();
+  var fullContext = {
+    customers: custRes.items,
+    quotations: quoteRes.items,
+    backorders: backRes.items
+  };
+
+  var isPriv = isPrivilegedRoleGas_(actor.role);
+  var visibleCustomers = isPriv ? custRes.items : filterCustomersForActorGas_(actor, custRes.items);
+  var visibleQuotations = isPriv ? quoteRes.items : filterQuotationsForActorGas_(actor, quoteRes.items, custRes.items);
+  var visibleBackorders = isPriv ? backRes.items : filterBackordersForActorGas_(actor, backRes.items, custRes.items);
+  var visibleNotifications = isPriv
+    ? allNotifications
+    : filterNotificationsForActorGas_(actor, allNotifications, fullContext);
+
+  var custHash = isPriv ? custRes.hash : computeCustomersHash_(visibleCustomers);
+  var quoteHash = isPriv ? quoteRes.hash : computeQuotationsHash_(visibleQuotations);
+  var backHash = isPriv ? backRes.hash : computeBackordersHash_(visibleBackorders);
+  var notifHash = computeNotificationsHash_(visibleNotifications);
   var onlineUsers = touchPresence_(actor, clientId);
 
   var hashes = {
     products: prodRes.hash,
-    customers: custRes.hash,
-    quotations: quoteRes.hash,
+    customers: custHash,
+    quotations: quoteHash,
     notifications: notifHash
   };
 
@@ -3879,37 +4509,40 @@ function handleSync_(ss, mapping, actor, clientId, knownHashes) {
     onlineUsers: onlineUsers
   };
 
+  if (isPriv) {
+    payload.assignableUsers = getAssignableUsersGas_(ss, mapping);
+  }
+
   if (kh && kh.products === prodRes.hash) {
     payload.productsUnchanged = true;
   } else {
     payload.products = prodRes.items;
   }
 
-  if (kh && kh.customers === custRes.hash) {
+  if (kh && kh.customers === custHash) {
     payload.customersUnchanged = true;
   } else {
-    payload.customers = custRes.items;
+    payload.customers = visibleCustomers;
   }
 
-  if (kh && kh.quotations === quoteRes.hash) {
+  if (kh && kh.quotations === quoteHash) {
     payload.quotationsUnchanged = true;
   } else {
-    payload.quotations = quoteRes.items;
+    payload.quotations = visibleQuotations;
   }
 
   if (kh && kh.notifications === notifHash) {
     payload.notificationsUnchanged = true;
   } else {
-    payload.notifications = notifications;
+    payload.notifications = visibleNotifications;
   }
 
   if (actor.role === 'Super Admin' || actor.role === 'Admin' || actor.role === 'Sale') {
-    var backRes = readBackordersWithMeta_(ss, mapping.backorders || DEFAULT_MAPPING.backorders);
-    hashes.backorders = backRes.hash;
-    if (kh && kh.backorders === backRes.hash) {
+    hashes.backorders = backHash;
+    if (kh && kh.backorders === backHash) {
       payload.backordersUnchanged = true;
     } else {
-      payload.backorders = backRes.items;
+      payload.backorders = visibleBackorders;
     }
   }
 
@@ -3932,13 +4565,14 @@ function handleSync_(ss, mapping, actor, clientId, knownHashes) {
   }
 
   if (canViewAuditLogsGas_(actor.role)) {
-    var auditLogs = getAuditLogs_();
-    var auditHash = computeAuditLogsHash_(auditLogs);
+    var rawAuditLogs = getAuditLogs_();
+    var visibleAuditLogs = isPriv ? rawAuditLogs : filterAuditLogsForActorGas_(actor, rawAuditLogs, fullContext);
+    var auditHash = computeAuditLogsHash_(visibleAuditLogs);
     hashes.auditLogs = auditHash;
     if (kh && kh.auditLogs === auditHash) {
       payload.auditLogsUnchanged = true;
     } else {
-      payload.auditLogs = auditLogs;
+      payload.auditLogs = visibleAuditLogs;
     }
   }
 
@@ -4310,7 +4944,7 @@ function generateUniqueCustomerCode_(customers) {
 }
 
 function buildAlignedCustomerRow_(sheet, c, existingRowCells) {
-  var defaultCells = [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || ''];
+  var defaultCells = [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || '', c.ownerUsername || ''];
   return buildAlignedRowValues_(
     sheet,
     CUSTOMER_ORDER_,
@@ -4324,14 +4958,15 @@ function buildAlignedCustomerRow_(sheet, c, existingRowCells) {
       phone: c.phone,
       shipping: c.shipping,
       paymentTerm: c.paymentTerm,
-      branch: c.branch || ''
+      branch: c.branch || '',
+      ownerUsername: c.ownerUsername || ''
     },
     defaultCells,
     existingRowCells
   );
 }
 
-function upsertCustomerInternal_(ss, mapping, data) {
+function upsertCustomerInternal_(ss, mapping, data, actor) {
   var custMeta = readCustomersWithMeta_(ss, mapping.customers);
   var customers = custMeta.items.slice();
   var rawCode = String(data.code || '').trim();
@@ -4364,6 +4999,32 @@ function upsertCustomerInternal_(ss, mapping, data) {
     }
   }
   var base = idx !== -1 ? customers[idx] : null;
+  var actorIsSale = actor && !isPrivilegedRoleGas_(actor.role);
+  if (base && actorIsSale && !canViewCustomerGas_(actor, base)) {
+    return {
+      success: false,
+      status: 403,
+      message: 'ไม่มีสิทธิ์แก้ไขข้อมูลลูกค้าของพนักงานขายท่านอื่น หรือลูกค้าที่ยังไม่มีผู้รับผิดชอบ'
+    };
+  }
+
+  var nextOwner = '';
+  if (base) {
+    if (actorIsSale) {
+      nextOwner = base.ownerUsername || '';
+    } else if (data.ownerUsername !== undefined) {
+      nextOwner = resolveCanonicalOwnerUsernameGas_(ss, mapping, data.ownerUsername);
+    } else {
+      nextOwner = base.ownerUsername || '';
+    }
+  } else {
+    if (actorIsSale && actor && actor.username) {
+      nextOwner = actor.username;
+    } else if (data.ownerUsername !== undefined) {
+      nextOwner = resolveCanonicalOwnerUsernameGas_(ss, mapping, data.ownerUsername);
+    }
+  }
+
   var code = rawCode || (base && base.code) || generateUniqueCustomerCode_(customers);
   var record = {
     id: base ? base.id : 'cust-row-' + (customers.length + 2),
@@ -4377,6 +5038,9 @@ function upsertCustomerInternal_(ss, mapping, data) {
     paymentTerm: normalizePaymentTerm_(data.paymentTerm !== undefined && String(data.paymentTerm).trim() !== '' ? data.paymentTerm : (base ? base.paymentTerm : '30')),
     updatedAt: nowIso
   };
+  if (nextOwner) {
+    record.ownerUsername = nextOwner;
+  }
 
   if (
     base &&
@@ -4387,7 +5051,8 @@ function upsertCustomerInternal_(ss, mapping, data) {
     base.taxId === record.taxId &&
     base.phone === record.phone &&
     base.shipping === record.shipping &&
-    base.paymentTerm === record.paymentTerm
+    base.paymentTerm === record.paymentTerm &&
+    (base.ownerUsername || '') === (record.ownerUsername || '')
   ) {
     return {
       success: true,
@@ -4399,7 +5064,11 @@ function upsertCustomerInternal_(ss, mapping, data) {
   }
 
   var sheet = ensureSheetWithHeaders_(ss, mapping.customers, CUSTOMER_HEADERS);
-  ensureMissingHeaderColumns_(sheet, CUSTOMER_ORDER_, CUSTOMER_ALIASES_, CUSTOMER_HEADERS, ['paymentTerm', 'branch']);
+  var custColsToEnsure = ['paymentTerm', 'branch'];
+  if (record.ownerUsername || data.ownerUsername !== undefined) {
+    custColsToEnsure.push('ownerUsername');
+  }
+  ensureMissingHeaderColumns_(sheet, CUSTOMER_ORDER_, CUSTOMER_ALIASES_, CUSTOMER_HEADERS, custColsToEnsure);
   if (idx !== -1) {
     var rowNum = parseInt(base.id.replace('cust-row-', ''), 10);
     if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow()) {
@@ -4414,7 +5083,7 @@ function upsertCustomerInternal_(ss, mapping, data) {
         sheet,
         [CUSTOMER_HEADERS].concat(
           customers.map(function (c) {
-            return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || ''];
+            return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || '', c.ownerUsername || ''];
           })
         )
       );
@@ -4445,8 +5114,8 @@ function handleUpsertCustomer_(ss, mapping, actor, clientId, body) {
   var lock = acquireWriteLock_();
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
-    var res = upsertCustomerInternal_(ss, mapping, body);
-    if (!res.success) return errRes_(400, res.message);
+    var res = upsertCustomerInternal_(ss, mapping, body, actor);
+    if (!res.success) return errRes_(res.status || 400, res.message);
     var latestAuditLogs = null;
     if (res.previousPaymentTerm !== null && res.previousPaymentTerm !== undefined) {
       var termAudit = buildPaymentTermAuditGas_(
@@ -4460,6 +5129,10 @@ function handleUpsertCustomer_(ss, mapping, actor, clientId, body) {
         actor
       );
       if (termAudit) {
+        if (res.customer.ownerUsername) {
+          termAudit.before = Object.assign({}, termAudit.before, { ownerUsername: res.customer.ownerUsername });
+          termAudit.after = Object.assign({}, termAudit.after, { ownerUsername: res.customer.ownerUsername });
+        }
         latestAuditLogs = appendAuditLog_(termAudit);
       }
     }
@@ -4473,25 +5146,204 @@ function handleUpsertCustomer_(ss, mapping, actor, clientId, body) {
       'บันทึกข้อมูลลูกค้า',
       actor.username + ': ' + res.customer.name,
       actor.username,
-      res.customer.id
+      res.customer.id,
+      res.customer.ownerUsername || ''
     );
+    var visibleCustomers = filterCustomersForActorGas_(actor, res.customers);
+    var scopedCustHash = computeCustomersHash_(visibleCustomers);
+    var fullCtx = {
+      customers: res.customers,
+      quotations: readQuotations_(ss, mapping.quotations),
+      backorders: readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders)
+    };
+    var visibleNotifs = filterNotificationsForActorGas_(actor, meta.notifications, fullCtx);
     var out = {
       success: true,
       status: 200,
       customer: res.customer,
+      notifications: visibleNotifs,
+      sheetsConfig: meta.sheetsConfig,
+      onlineUsers: touchPresence_(actor, clientId),
+      hashes: { customers: scopedCustHash }
+    };
+    if (latestAuditLogs && canViewAuditLogsGas_(actor.role)) {
+      var visibleLogs = filterAuditLogsForActorGas_(actor, latestAuditLogs, fullCtx);
+      out.auditLogs = visibleLogs;
+      out.hashes.auditLogs = computeAuditLogsHash_(visibleLogs);
+    }
+    if (!body.compactResponse) {
+      out.customers = visibleCustomers;
+    }
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
+  if (!canAssignCustomerOwnersGas_(actor.role)) {
+    return errRes_(403, 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่กำหนดผู้รับผิดชอบลูกค้าได้');
+  }
+  var customerIds = Array.isArray(body.customerIds) ? body.customerIds : [];
+  var idMap = {};
+  var idCount = 0;
+  for (var i = 0; i < customerIds.length; i++) {
+    var cleanId = String(customerIds[i] || '').trim();
+    if (cleanId && !idMap[cleanId]) {
+      idMap[cleanId] = true;
+      idCount += 1;
+    }
+  }
+  if (idCount === 0) {
+    return errRes_(400, 'กรุณาเลือกลูกค้าอย่างน้อย 1 รายการ');
+  }
+  var requestedOwner = String(body.ownerUsername !== undefined ? body.ownerUsername : '').trim();
+  var canonicalOwner = '';
+  if (requestedOwner) {
+    canonicalOwner = resolveCanonicalOwnerUsernameGas_(ss, mapping, requestedOwner);
+    if (!canonicalOwner) {
+      return errRes_(400, 'ไม่พบบัญชีผู้ใช้งาน "' + requestedOwner + '" ในระบบ');
+    }
+  }
+
+  var lock = acquireWriteLock_();
+  if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
+  try {
+    var customers = readCustomers_(ss, mapping.customers).slice();
+    var quotations = readQuotations_(ss, mapping.quotations).slice();
+    var boTab = mapping.backorders || DEFAULT_MAPPING.backorders;
+    var backorders = readBackorders_(ss, boTab).slice();
+    var matchedCustomers = [];
+    var nowIso = new Date().toISOString();
+
+    var custSheet = ensureSheetWithHeaders_(ss, mapping.customers, CUSTOMER_HEADERS);
+    ensureMissingHeaderColumns_(custSheet, CUSTOMER_ORDER_, CUSTOMER_ALIASES_, CUSTOMER_HEADERS, ['paymentTerm', 'branch', 'ownerUsername']);
+    var custLastCol = Math.max(custSheet.getLastColumn(), CUSTOMER_HEADERS.length);
+
+    for (var ci = 0; ci < customers.length; ci++) {
+      var c = customers[ci];
+      if (!c || !idMap[c.id]) continue;
+      var updatedC = Object.assign({}, c, { updatedAt: nowIso });
+      if (canonicalOwner) updatedC.ownerUsername = canonicalOwner;
+      else delete updatedC.ownerUsername;
+      customers[ci] = updatedC;
+      matchedCustomers.push(updatedC);
+      var cRowNum = parseInt(String(updatedC.id || '').replace('cust-row-', ''), 10);
+      if (!isNaN(cRowNum) && cRowNum >= 2 && cRowNum <= custSheet.getLastRow()) {
+        var existingCustCells = custSheet.getRange(cRowNum, 1, 1, custLastCol).getDisplayValues()[0];
+        var alignedCustCells = buildAlignedCustomerRow_(custSheet, updatedC, existingCustCells);
+        custSheet.getRange(cRowNum, 1, 1, alignedCustCells.length).setValues([alignedCustCells]);
+      }
+    }
+
+    if (matchedCustomers.length === 0) {
+      return errRes_(400, 'ไม่พบลูกค้าที่เลือกในระบบ');
+    }
+
+    var updatedQuotationsCount = 0;
+    if (quotations.length > 0) {
+      var qSheet = ss.getSheetByName(mapping.quotations);
+      if (qSheet) {
+        ensureMissingHeaderColumns_(qSheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['ownerUsername', 'createdBy']);
+        var qLastCol = Math.max(qSheet.getLastColumn(), QUOTATION_HEADERS.length);
+        for (var qi = 0; qi < quotations.length; qi++) {
+          var q = quotations[qi];
+          var qMatches = matchedCustomers.some(function (mc) {
+            return doesRecordBelongToCustomerGas_(q, mc);
+          });
+          if (!qMatches) continue;
+          var nextQ = Object.assign({}, q, { updatedAt: nowIso });
+          if (canonicalOwner) nextQ.ownerUsername = canonicalOwner;
+          else delete nextQ.ownerUsername;
+          quotations[qi] = nextQ;
+          updatedQuotationsCount += 1;
+          var qRowNum = Number(nextQ._rowNum);
+          if (!isNaN(qRowNum) && qRowNum >= 2 && qRowNum <= qSheet.getLastRow()) {
+            var existingQCells = qSheet.getRange(qRowNum, 1, 1, qLastCol).getDisplayValues()[0];
+            var alignedQCells = buildAlignedQuotationRow_(qSheet, nextQ, existingQCells);
+            qSheet.getRange(qRowNum, 1, 1, alignedQCells.length).setValues([alignedQCells]);
+          }
+        }
+      }
+    }
+
+    var updatedBackordersCount = 0;
+    if (backorders.length > 0) {
+      var bSheet = ss.getSheetByName(boTab);
+      if (bSheet) {
+        ensureMissingHeaderColumns_(bSheet, BACKORDER_ORDER_, BACKORDER_ALIASES_, BACKORDER_HEADERS, ['ownerUsername']);
+        var bLastCol = Math.max(bSheet.getLastColumn(), 1);
+        for (var bi = 0; bi < backorders.length; bi++) {
+          var b = backorders[bi];
+          var bMatches = matchedCustomers.some(function (mc) {
+            return doesRecordBelongToCustomerGas_(b, mc);
+          });
+          if (!bMatches) continue;
+          var nextB = Object.assign({}, b, { updatedAt: nowIso });
+          if (canonicalOwner) nextB.ownerUsername = canonicalOwner;
+          else delete nextB.ownerUsername;
+          backorders[bi] = nextB;
+          updatedBackordersCount += 1;
+          var bRowNum = Number(nextB._rowNum);
+          if (!isNaN(bRowNum) && bRowNum >= 2 && bRowNum <= bSheet.getLastRow()) {
+            var existingBCells = bSheet.getRange(bRowNum, 1, 1, bLastCol).getDisplayValues()[0];
+            var alignedBCells = buildAlignedBackorderRow_(bSheet, nextB, existingBCells);
+            bSheet.getRange(bRowNum, 1, 1, alignedBCells.length).setValues([alignedBCells]);
+          }
+        }
+      }
+    }
+
+    var nextCustHash = computeCustomersHash_(customers);
+    setCachedEntity_(ss.getId(), 'customers', mapping.customers, customers, nextCustHash);
+    var nextQuoteHash = computeQuotationsHash_(quotations);
+    setCachedEntity_(ss.getId(), 'quotations', mapping.quotations, quotations, nextQuoteHash);
+    var nextBoHash = computeBackordersHash_(backorders);
+    setCachedEntity_(ss.getId(), 'backorders', boTab, backorders, nextBoHash);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.customers = customers;
+      REQ_MEMO_.customersHash = nextCustHash;
+      REQ_MEMO_.quotations = quotations;
+      REQ_MEMO_.quotationsHash = nextQuoteHash;
+      REQ_MEMO_.backorders = backorders;
+      REQ_MEMO_.backordersHash = nextBoHash;
+    }
+
+    var ownerLabel = canonicalOwner || 'ไม่ระบุเจ้าของ (เห็นเฉพาะ Admin)';
+    var meta = saveMetaBatch_(
+      ss,
+      mapping,
+      'app-to-sheets',
+      'ย้ายเจ้าของลูกค้า ' + matchedCustomers.length + ' ราย',
+      'customer',
+      'updated',
+      'กำหนดผู้รับผิดชอบลูกค้า',
+      actor.username + ' ย้ายลูกค้า ' + matchedCustomers.length + ' ราย (พร้อมใบเสนอราคา ' + updatedQuotationsCount + ' ใบ, ค้างส่ง ' + updatedBackordersCount + ' รายการ) ไปยัง ' + ownerLabel,
+      actor.username,
+      matchedCustomers[0].id,
+      canonicalOwner
+    );
+
+    return {
+      success: true,
+      status: 200,
+      assignedCount: matchedCustomers.length,
+      updatedQuotationsCount: updatedQuotationsCount,
+      updatedBackordersCount: updatedBackordersCount,
+      ownerUsername: canonicalOwner,
+      customers: customers,
+      quotations: quotations,
+      backorders: backorders,
       notifications: meta.notifications,
       sheetsConfig: meta.sheetsConfig,
       onlineUsers: touchPresence_(actor, clientId),
-      hashes: { customers: res.hash || computeCustomersHash_(res.customers) }
+      hashes: {
+        customers: nextCustHash,
+        quotations: nextQuoteHash,
+        backorders: nextBoHash,
+        notifications: computeNotificationsHash_(meta.notifications)
+      }
     };
-    if (latestAuditLogs && canViewAuditLogsGas_(actor.role)) {
-      out.auditLogs = latestAuditLogs;
-      out.hashes.auditLogs = computeAuditLogsHash_(latestAuditLogs);
-    }
-    if (!body.compactResponse) {
-      out.customers = res.customers;
-    }
-    return out;
   } finally {
     lock.releaseLock();
   }
@@ -4541,7 +5393,7 @@ function handleDeleteCustomer_(ss, mapping, actor, clientId, custId) {
         sheet,
         [CUSTOMER_HEADERS].concat(
           remaining.map(function (c) {
-            return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || ''];
+            return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || '', c.ownerUsername || ''];
           })
         )
       );
@@ -4565,7 +5417,8 @@ function handleDeleteCustomer_(ss, mapping, actor, clientId, custId) {
       'ลบข้อมูลลูกค้า',
       actor.username + ': ' + removed.name,
       actor.username,
-      custId
+      custId,
+      removed.ownerUsername || ''
     );
     return {
       success: true,
@@ -4600,7 +5453,9 @@ function quotationToDefaultRow_(q) {
     q.salesContact || '',
     q.salesPhone || '',
     q.customerBranch || '',
-    q.internalNote || ''
+    q.internalNote || '',
+    q.ownerUsername || '',
+    q.createdBy || ''
   ];
 }
 
@@ -4628,7 +5483,9 @@ function buildAlignedQuotationRow_(sheet, q, existingRowCells) {
       salesContact: q.salesContact || '',
       salesPhone: q.salesPhone || '',
       customerBranch: q.customerBranch || '',
-      internalNote: q.internalNote || ''
+      internalNote: q.internalNote || '',
+      ownerUsername: q.ownerUsername || '',
+      createdBy: q.createdBy || ''
     },
     quotationToDefaultRow_(q),
     existingRowCells
@@ -4652,6 +5509,7 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกใบเสนอราคาอื่นอยู่ กรุณากดบันทึกอีกครั้ง');
   try {
     var quotations = readQuotations_(ss, mapping.quotations).slice();
+    var allCustomersBefore = readCustomers_(ss, mapping.customers);
 
     var existingIdx = -1;
     for (var i = 0; i < quotations.length; i++) {
@@ -4670,9 +5528,40 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
       );
     }
 
-    // Auto-sync customer record alongside quotation (skips sheet read/write when warm & unchanged)
     var customerCode = String(body.customerId || '').trim();
-    var custResult = upsertCustomerInternal_(ss, mapping, {
+    var existingQuote = existingIdx !== -1 ? quotations[existingIdx] : null;
+    var existingCustBefore = resolveCustomerByRefGas_(allCustomersBefore, customerCode, customerName);
+
+    if (!isPrivilegedRoleGas_(actor.role)) {
+      if (existingQuote && !canViewQuotationGas_(actor, existingQuote, allCustomersBefore)) {
+        return errRes_(403, 'ไม่มีสิทธิ์แก้ไขใบเสนอราคาของพนักงานขายท่านอื่น');
+      }
+      if (existingCustBefore && !canViewCustomerGas_(actor, existingCustBefore)) {
+        return errRes_(403, 'ไม่มีสิทธิ์ใช้ข้อมูลลูกค้าของพนักงานขายท่านอื่น หรือลูกค้าที่ยังไม่มีผู้รับผิดชอบ');
+      }
+    }
+
+    // createdBy is recorded once on creation and never changed on edit
+    var resolvedCreatedBy = existingQuote
+      ? (existingQuote.createdBy ? String(existingQuote.createdBy).trim() : '')
+      : actor.username;
+
+    var resolvedOwnerUsername = '';
+    if (!isPrivilegedRoleGas_(actor.role)) {
+      resolvedOwnerUsername =
+        (existingCustBefore && existingCustBefore.ownerUsername) ||
+        (existingQuote && existingQuote.ownerUsername) ||
+        actor.username;
+    } else if (existingCustBefore && existingCustBefore.ownerUsername) {
+      resolvedOwnerUsername = existingCustBefore.ownerUsername;
+    } else if (body.ownerUsername !== undefined) {
+      resolvedOwnerUsername = resolveCanonicalOwnerUsernameGas_(ss, mapping, body.ownerUsername);
+    } else if (existingQuote && existingQuote.ownerUsername) {
+      resolvedOwnerUsername = existingQuote.ownerUsername;
+    }
+
+    // Auto-sync customer record alongside quotation (skips sheet read/write when warm & unchanged)
+    var custPayload = {
       code: customerCode,
       name: customerName,
       branch: body.customerBranch,
@@ -4681,9 +5570,12 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
       phone: body.customerContact,
       shipping: body.customerShipping,
       paymentTerm: body.paymentTerm
-    });
+    };
+    if (!existingCustBefore && resolvedOwnerUsername) {
+      custPayload.ownerUsername = resolvedOwnerUsername;
+    }
+    var custResult = upsertCustomerInternal_(ss, mapping, custPayload, actor);
 
-    var existingQuote = existingIdx !== -1 ? quotations[existingIdx] : null;
     var actorDisplayName =
       actor && actor.role !== 'Super Admin'
         ? String(actor.name || actor.username || '').trim()
@@ -4732,9 +5624,15 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
     if (resolvedSalesPhone) {
       record.salesPhone = resolvedSalesPhone;
     }
+    if (resolvedOwnerUsername) {
+      record.ownerUsername = resolvedOwnerUsername;
+    }
+    if (resolvedCreatedBy) {
+      record.createdBy = resolvedCreatedBy;
+    }
 
     var sheet = ensureSheetWithHeaders_(ss, mapping.quotations, QUOTATION_HEADERS);
-    ensureMissingHeaderColumns_(sheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['paymentTerm', 'salesContact', 'salesPhone', 'customerBranch', 'internalNote']);
+    ensureMissingHeaderColumns_(sheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['paymentTerm', 'salesContact', 'salesPhone', 'customerBranch', 'internalNote', 'ownerUsername', 'createdBy']);
     if (existingIdx !== -1) {
       var existingRowNum = Number(quotations[existingIdx]._rowNum);
       if (!isNaN(existingRowNum) && existingRowNum >= 2 && existingRowNum <= sheet.getLastRow()) {
@@ -4776,6 +5674,8 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
         actor
       );
       if (quoteTermAudit) {
+        quoteTermAudit.before = Object.assign({}, quoteTermAudit.before, { ownerUsername: existingQuote.ownerUsername || '', createdBy: existingQuote.createdBy || '' });
+        quoteTermAudit.after = Object.assign({}, quoteTermAudit.after, { ownerUsername: record.ownerUsername || '', createdBy: record.createdBy || '' });
         latestAuditLogs = appendAuditLog_(quoteTermAudit);
       }
     } else if (custResult.success && custResult.previousPaymentTerm !== null && custResult.previousPaymentTerm !== undefined) {
@@ -4790,6 +5690,8 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
         actor
       );
       if (custTermAudit) {
+        custTermAudit.before = Object.assign({}, custTermAudit.before, { ownerUsername: custResult.customer.ownerUsername || '' });
+        custTermAudit.after = Object.assign({}, custTermAudit.after, { ownerUsername: custResult.customer.ownerUsername || '' });
         latestAuditLogs = appendAuditLog_(custTermAudit);
       }
     }
@@ -4804,32 +5706,48 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
       existingIdx !== -1 ? 'แก้ไขใบเสนอราคา' : 'บันทึกใบเสนอราคาใหม่',
       actor.username + ': ' + record.quoteNumber + ' (' + record.customerName + ')',
       actor.username,
-      record.quoteNumber
+      record.quoteNumber,
+      record.ownerUsername || '',
+      record.createdBy || ''
     );
 
-    var custHash = custResult.success ? custResult.hash || computeCustomersHash_(custResult.customers) : undefined;
+    var allCustomersAfter = custResult.success ? custResult.customers : allCustomersBefore;
+    var visibleCustomersAfter = filterCustomersForActorGas_(actor, allCustomersAfter);
+    var visibleQuotationsAfter = filterQuotationsForActorGas_(actor, quotations, allCustomersAfter);
+    var scopedQuoteHash = isPrivilegedRoleGas_(actor.role) ? quoteHash : computeQuotationsHash_(visibleQuotationsAfter);
+    var scopedCustHash = custResult.success
+      ? (isPrivilegedRoleGas_(actor.role) ? (custResult.hash || computeCustomersHash_(allCustomersAfter)) : computeCustomersHash_(visibleCustomersAfter))
+      : undefined;
+    var fullCtxAfter = {
+      customers: allCustomersAfter,
+      quotations: quotations,
+      backorders: readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders)
+    };
+    var visibleNotifsAfter = filterNotificationsForActorGas_(actor, meta.notifications, fullCtxAfter);
+
     var response = {
       success: true,
       status: 200,
       quotation: record,
       nextQuoteNumber: getNextQuoteNumber_(quotations),
-      notifications: meta.notifications,
+      notifications: visibleNotifsAfter,
       sheetsConfig: meta.sheetsConfig,
       onlineUsers: touchPresence_(actor, clientId),
       hashes: {
-        quotations: quoteHash,
-        customers: custHash
+        quotations: scopedQuoteHash,
+        customers: scopedCustHash
       }
     };
     if (latestAuditLogs && canViewAuditLogsGas_(actor.role)) {
-      response.auditLogs = latestAuditLogs;
-      response.hashes.auditLogs = computeAuditLogsHash_(latestAuditLogs);
+      var visibleAuditAfter = filterAuditLogsForActorGas_(actor, latestAuditLogs, fullCtxAfter);
+      response.auditLogs = visibleAuditAfter;
+      response.hashes.auditLogs = computeAuditLogsHash_(visibleAuditAfter);
     }
     if (!body.compactResponse) {
-      response.quotations = quotations;
+      response.quotations = visibleQuotationsAfter;
     }
     if (custResult.success && custResult.changed) {
-      response.customers = custResult.customers;
+      response.customers = visibleCustomersAfter;
     }
     return response;
   } finally {
@@ -4838,13 +5756,11 @@ function handleSaveQuotation_(ss, mapping, actor, clientId, body) {
 }
 
 function handleDeleteQuotation_(ss, mapping, actor, clientId, quoteNumber) {
-  if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
-    return errRes_(403, 'สิทธิ์ Sale ไม่สามารถลบประวัติใบเสนอราคาได้');
-  }
   var lock = acquireWriteLock_();
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
     var quotations = readQuotations_(ss, mapping.quotations);
+    var allCustomers = readCustomers_(ss, mapping.customers);
     var remaining = [];
     var removed = null;
     for (var i = 0; i < quotations.length; i++) {
@@ -4855,6 +5771,9 @@ function handleDeleteQuotation_(ss, mapping, actor, clientId, quoteNumber) {
       }
     }
     if (!removed) return errRes_(404, 'ไม่พบใบเสนอราคา');
+    if (!canDeleteQuotationGas_(actor, removed, allCustomers)) {
+      return errRes_(403, 'ไม่มีสิทธิ์ลบใบเสนอราคาของพนักงานขายท่านอื่น');
+    }
     var sheet = ensureSheetWithHeaders_(ss, mapping.quotations, QUOTATION_HEADERS);
     var rowNum = Number(removed._rowNum);
     if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
@@ -4888,17 +5807,28 @@ function handleDeleteQuotation_(ss, mapping, actor, clientId, quoteNumber) {
       'ลบใบเสนอราคา',
       actor.username + ': ' + quoteNumber,
       actor.username,
-      quoteNumber
+      quoteNumber,
+      removed.ownerUsername || resolveEffectiveQuotationOwnerGas_(removed, allCustomers),
+      removed.createdBy || ''
     );
+    var visibleRemaining = filterQuotationsForActorGas_(actor, remaining, allCustomers);
+    var scopedQuoteHash = isPrivilegedRoleGas_(actor.role) ? quoteHash : computeQuotationsHash_(visibleRemaining);
+    var fullCtxDel = {
+      customers: allCustomers,
+      quotations: remaining,
+      backorders: readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders)
+    };
+    var visibleNotifsDel = filterNotificationsForActorGas_(actor, meta.notifications, fullCtxDel);
+    var visibleLogsDel = filterAuditLogsForActorGas_(actor, latestAuditLogs, fullCtxDel);
     return {
       success: true,
       status: 200,
-      quotations: remaining,
-      notifications: meta.notifications,
-      auditLogs: latestAuditLogs,
+      quotations: visibleRemaining,
+      notifications: visibleNotifsDel,
+      auditLogs: visibleLogsDel,
       sheetsConfig: meta.sheetsConfig,
       onlineUsers: touchPresence_(actor, clientId),
-      hashes: { quotations: quoteHash, auditLogs: computeAuditLogsHash_(latestAuditLogs) }
+      hashes: { quotations: scopedQuoteHash, auditLogs: computeAuditLogsHash_(visibleLogsDel) }
     };
   } finally {
     lock.releaseLock();
@@ -5144,7 +6074,8 @@ function backorderToDefaultRow_(b) {
     b.updatedBy || '',
     b.updatedAt || '',
     b.customerBranch || '',
-    JSON.stringify(Array.isArray(b.images) ? b.images : [])
+    JSON.stringify(Array.isArray(b.images) ? b.images : []),
+    b.ownerUsername || ''
   ];
 }
 
@@ -5169,7 +6100,8 @@ function buildAlignedBackorderRow_(sheet, b, existingRowCells) {
       updatedBy: b.updatedBy || '',
       updatedAt: b.updatedAt || '',
       customerBranch: b.customerBranch || '',
-      images: JSON.stringify(Array.isArray(b.images) ? b.images : [])
+      images: JSON.stringify(Array.isArray(b.images) ? b.images : []),
+      ownerUsername: b.ownerUsername || ''
     },
     backorderToDefaultRow_(b),
     existingRowCells
@@ -5195,6 +6127,7 @@ function handleSaveBackorder_(ss, mapping, actor, clientId, body) {
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
     var backorders = readBackorders_(ss, tabName).slice();
+    var allCustomers = readCustomers_(ss, mapping.customers);
     var requestedId = String(body.id || '').trim();
     var existingIdx = -1;
     if (requestedId) {
@@ -5205,6 +6138,18 @@ function handleSaveBackorder_(ss, mapping, actor, clientId, body) {
         }
       }
     }
+    var existingBo = existingIdx !== -1 ? backorders[existingIdx] : null;
+    var boCustId = String(body.customerId || '').trim();
+    var matchedCust = resolveCustomerByRefGas_(allCustomers, boCustId, customerName);
+    var resolvedBoOwner = '';
+    if (body.ownerUsername !== undefined) {
+      resolvedBoOwner = resolveCanonicalOwnerUsernameGas_(ss, mapping, body.ownerUsername);
+    } else if (matchedCust && matchedCust.ownerUsername) {
+      resolvedBoOwner = matchedCust.ownerUsername;
+    } else if (existingBo && existingBo.ownerUsername) {
+      resolvedBoOwner = existingBo.ownerUsername;
+    }
+
     var now = new Date();
     var todayIso = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
     var recordId = existingIdx !== -1
@@ -5224,7 +6169,7 @@ function handleSaveBackorder_(ss, mapping, actor, clientId, body) {
       id: recordId,
       date: dateVal,
       poNumber: String(body.poNumber || '').trim(),
-      customerId: String(body.customerId || '').trim(),
+      customerId: boCustId,
       customerName: customerName,
       customerBranch: String(body.customerBranch || '').trim(),
       customerAddress: String(body.customerAddress || '').trim(),
@@ -5237,9 +6182,18 @@ function handleSaveBackorder_(ss, mapping, actor, clientId, body) {
       updatedBy: actor.username,
       updatedAt: now.toISOString()
     };
+    if (resolvedBoOwner) {
+      record.ownerUsername = resolvedBoOwner;
+    }
 
     var sheet = ensureSheetWithHeaders_(ss, tabName, BACKORDER_HEADERS);
-    ensureMissingHeaderColumns_(sheet, BACKORDER_ORDER_, BACKORDER_ALIASES_, BACKORDER_HEADERS, ['customerBranch', 'images']);
+    var boColsToEnsure = [];
+    if (record.customerBranch) boColsToEnsure.push('customerBranch');
+    if (hasImagesInBody && Array.isArray(body.images) && body.images.length > 0) boColsToEnsure.push('images');
+    if (record.ownerUsername || body.ownerUsername !== undefined) boColsToEnsure.push('ownerUsername');
+    if (boColsToEnsure.length > 0) {
+      ensureMissingHeaderColumns_(sheet, BACKORDER_ORDER_, BACKORDER_ALIASES_, BACKORDER_HEADERS, boColsToEnsure);
+    }
     if (existingIdx !== -1) {
       var existingRowNum = Number(backorders[existingIdx]._rowNum);
       if (!isNaN(existingRowNum) && existingRowNum >= 2 && existingRowNum <= sheet.getLastRow()) {
@@ -5283,7 +6237,8 @@ function handleSaveBackorder_(ss, mapping, actor, clientId, body) {
       existingIdx !== -1 ? 'แก้ไขรายการค้างส่ง' : 'บันทึกรายการค้างส่งใหม่',
       actor.username + ': ' + record.customerName + (record.poNumber ? ' (PO: ' + record.poNumber + ')' : ''),
       actor.username,
-      record.id
+      record.id,
+      record.ownerUsername || ''
     );
 
     var response = {
@@ -5317,6 +6272,7 @@ function handleDeleteBackorder_(ss, mapping, actor, clientId, backorderId) {
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
     var backorders = readBackorders_(ss, tabName);
+    var allCustomers = readCustomers_(ss, mapping.customers);
     var remaining = [];
     var removed = null;
     for (var i = 0; i < backorders.length; i++) {
@@ -5359,7 +6315,10 @@ function handleDeleteBackorder_(ss, mapping, actor, clientId, backorderId) {
       REQ_MEMO_.backorders = remaining;
       REQ_MEMO_.backordersHash = boHash;
     }
-    var latestAuditLogs = appendAuditLog_(buildBackorderDeleteAuditGas_(removed, actor));
+    var removedWithOwner = Object.assign({}, removed, {
+      ownerUsername: resolveEffectiveBackorderOwnerGas_(removed, allCustomers)
+    });
+    var latestAuditLogs = appendAuditLog_(buildBackorderDeleteAuditGas_(removedWithOwner, actor));
     var meta = saveMetaBatch_(
       ss,
       mapping,
@@ -5370,7 +6329,8 @@ function handleDeleteBackorder_(ss, mapping, actor, clientId, backorderId) {
       'ลบรายการค้างส่ง',
       actor.username + ': ' + removed.customerName,
       actor.username,
-      backorderId
+      backorderId,
+      removedWithOwner.ownerUsername || ''
     );
     return {
       success: true,
@@ -5668,7 +6628,7 @@ function handleCreateSpreadsheet_(currentSs, currentMapping, actor, body) {
     cSheet,
     [CUSTOMER_HEADERS].concat(
       customers.map(function (c) {
-        return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || ''];
+        return [c.code, c.name, c.address, c.taxId, c.phone, c.shipping, c.paymentTerm, c.branch || '', c.ownerUsername || ''];
       })
     )
   );
@@ -5754,12 +6714,13 @@ function handleUpdateSheetsSettings_(ss, mapping, body) {
 }
 
 function filterAllowedTargets_(targets, role) {
+  var normRole = normalizeRoleName_(role);
   var allowed = {
     'Super Admin': ['products', 'customers', 'quotations', 'backorders', 'categoryRules', 'users'],
     Admin: ['products', 'customers', 'quotations', 'backorders', 'categoryRules'],
-    Users: ['customers', 'quotations', 'categoryRules']
+    Sale: ['customers', 'quotations', 'categoryRules']
   };
-  var list = allowed[role] || [];
+  var list = allowed[normRole] || [];
   var out = [];
   for (var i = 0; i < targets.length; i++) {
     if (list.indexOf(targets[i]) !== -1 && out.indexOf(targets[i]) === -1) {

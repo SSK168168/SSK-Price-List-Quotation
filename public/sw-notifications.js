@@ -276,17 +276,8 @@ self.addEventListener('pushsubscriptionchange', (event) => {
         });
         const nextSubJson = nextSub.toJSON();
 
-        // Directly re-register with server even when all app windows are completely closed
-        if (meta && meta.username) {
-          await fetch(apiUrl('/api/push/subscribe'), {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-username': meta.username,
-            },
-            body: JSON.stringify({ subscription: nextSubJson }),
-          }).catch(() => undefined);
-        }
+        // Open clients receive the updated subscription and re-register using their signed session token.
+        // If no window is open, the app refreshes the subscription automatically on the next launch.
 
         const clients = await self.clients.matchAll({
           type: 'window',

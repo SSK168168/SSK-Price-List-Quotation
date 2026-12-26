@@ -33,10 +33,23 @@ import {
   MAX_AUDIT_LOG_ENTRIES,
   mergeAuditLogs,
 } from '../src/shared/auditLog.ts';
+import {
+  canAssignCustomerOwners,
+  canDeleteQuotation,
+  canEditCustomer,
+  canEditQuotation,
+  canViewCustomer,
+  doesRecordBelongToCustomer,
+  isPrivilegedRole,
+  isSaleRole,
+  resolveCustomerByReference,
+} from '../src/shared/ownershipRules.ts';
 import type {
+  AssignableUserOption,
   AuditLogEntry,
   BackorderItem,
   BackorderRecord,
+  BulkAssignCustomerOwnerResult,
   CategoryRuleItem,
   Customer,
   DatabaseState,
@@ -530,6 +543,49 @@ export class DataStore {
     return this.state.users.map((u) => ({ ...u }));
   }
 
+  public getAssignableUsers(): AssignableUserOption[] {
+    return this.state.users.map((u) => ({
+      id: u.id,
+      username: u.username,
+      name: u.name,
+      role: normalizeRoleName(u.role),
+      status: u.status,
+    }));
+  }
+
+  private resolveActorIdentity(actorUsername: string): {
+    username: string;
+    name: string;
+    role: UserRole;
+  } {
+    const clean = String(actorUsername || '').trim();
+    const safeUser = clean ? this.getSafeUserByUsername(clean) : null;
+    if (safeUser) {
+      return {
+        username: safeUser.username,
+        name: safeUser.name,
+        role: safeUser.role,
+      };
+    }
+    const rawUser = clean
+      ? this.state.users.find((u) => u.username.trim().toLowerCase() === clean.toLowerCase())
+      : undefined;
+    return {
+      username: rawUser?.username || clean || 'system',
+      name: rawUser?.name || clean || 'system',
+      role: rawUser ? normalizeRoleName(rawUser.role) : ('Sale' as UserRole),
+    };
+  }
+
+  private resolveCanonicalOwnerUsername(rawOwner: unknown): string | undefined {
+    const clean = String(rawOwner ?? '').trim();
+    if (!clean) return undefined;
+    const matched = this.state.users.find(
+      (u) => u.username.trim().toLowerCase() === clean.toLowerCase()
+    );
+    return matched ? matched.username : clean;
+  }
+
   public getUserRole(username: string): UserRole | null {
     const target = String(username || '').trim().toLowerCase();
     if (!target) return null;
@@ -877,6 +933,8 @@ export class DataStore {
     message: string;
     actor: string;
     targetId?: string;
+    targetOwnerUsername?: string;
+    targetCreatedBy?: string;
   }): RealtimeNotification {
     const rawActor = String(params.actor || '').trim();
     const matchedUser = rawActor
@@ -908,6 +966,9 @@ export class DataStore {
       return existing;
     }
 
+    const cleanTargetOwner = String(params.targetOwnerUsername || '').trim();
+    const cleanTargetCreator = String(params.targetCreatedBy || '').trim();
+
     const notif: RealtimeNotification = {
       id: explicitId || `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       category: params.category,
@@ -916,6 +977,8 @@ export class DataStore {
       message: displayMessage,
       actor: displayActor,
       targetId: params.targetId,
+      ...(cleanTargetOwner ? { targetOwnerUsername: cleanTargetOwner } : {}),
+      ...(cleanTargetCreator ? { targetCreatedBy: cleanTargetCreator } : {}),
       createdAt:
         typeof params.createdAt === 'string' && !Number.isNaN(Date.parse(params.createdAt))
           ? params.createdAt
@@ -1110,13 +1173,16 @@ export class DataStore {
     input: Partial<Customer>,
     actorUsername: string,
     silentNotification = false
-  ): { success: true; customer: Customer } | { success: false; message: string } {
+  ):
+    | { success: true; customer: Customer }
+    | { success: false; message: string; forbidden?: boolean } {
     const code = String(input.code || '').trim();
     const name = String(input.name || '').trim();
     if (!name && !code) {
       return { success: false, message: 'กรุณาระบุชื่อลูกค้าหรือรหัสลูกค้า' };
     }
 
+    const actor = this.resolveActorIdentity(actorUsername);
     const existingIdx = this.state.customers.findIndex((c) => {
       if (input.id && c.id === input.id) return true;
       if (code && c.code.toLowerCase() === code.toLowerCase()) return true;
@@ -1126,6 +1192,31 @@ export class DataStore {
 
     const isUpdate = existingIdx >= 0;
     const base = isUpdate ? this.state.customers[existingIdx] : null;
+    if (isUpdate && base && isSaleRole(actor.role) && !canEditCustomer(actor, base)) {
+      return {
+        success: false,
+        forbidden: true,
+        message: 'ไม่มีสิทธิ์แก้ไขข้อมูลลูกค้าของพนักงานขายท่านอื่น หรือลูกค้าที่ยังไม่มีผู้รับผิดชอบ',
+      };
+    }
+
+    let nextOwnerUsername: string | undefined;
+    if (isUpdate && base) {
+      if (isSaleRole(actor.role)) {
+        nextOwnerUsername = base.ownerUsername;
+      } else if (input.ownerUsername !== undefined) {
+        nextOwnerUsername = this.resolveCanonicalOwnerUsername(input.ownerUsername);
+      } else {
+        nextOwnerUsername = base.ownerUsername;
+      }
+    } else {
+      if (isSaleRole(actor.role)) {
+        nextOwnerUsername = actor.username;
+      } else {
+        nextOwnerUsername = this.resolveCanonicalOwnerUsername(input.ownerUsername);
+      }
+    }
+
     let generatedCode = '';
     if (!code && !base?.code) {
       const used = new Set(this.state.customers.map((c) => c.code.trim().toUpperCase()));
@@ -1156,6 +1247,7 @@ export class DataStore {
       phone: pickField(input.phone, base?.phone),
       shipping: pickField(input.shipping, base?.shipping),
       paymentTerm: normalizePaymentTermValue(input.paymentTerm ?? base?.paymentTerm ?? '30'),
+      ...(nextOwnerUsername ? { ownerUsername: nextOwnerUsername } : {}),
       updatedAt: new Date().toISOString(),
     };
 
@@ -1185,9 +1277,141 @@ export class DataStore {
         message: `${actorUsername} ${isUpdate ? 'แก้ไข' : 'เพิ่ม'}ลูกค้า [${record.code}] ${record.name}`,
         actor: actorUsername,
         targetId: record.id,
+        targetOwnerUsername: record.ownerUsername,
       });
     }
     return { success: true, customer: record };
+  }
+
+  public bulkAssignCustomerOwners(params: {
+    customerIds: string[];
+    ownerUsername: string;
+    actorUsername: string;
+  }): BulkAssignCustomerOwnerResult & { forbidden?: boolean } {
+    const actor = this.resolveActorIdentity(params.actorUsername);
+    if (!canAssignCustomerOwners(actor.role)) {
+      return {
+        success: false,
+        forbidden: true,
+        assignedCount: 0,
+        updatedQuotationsCount: 0,
+        updatedBackordersCount: 0,
+        ownerUsername: '',
+        message: 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่กำหนดผู้รับผิดชอบลูกค้าได้',
+      };
+    }
+
+    const idSet = new Set(
+      (Array.isArray(params.customerIds) ? params.customerIds : [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    );
+    if (idSet.size === 0) {
+      return {
+        success: false,
+        assignedCount: 0,
+        updatedQuotationsCount: 0,
+        updatedBackordersCount: 0,
+        ownerUsername: '',
+        message: 'กรุณาเลือกลูกค้าอย่างน้อย 1 รายการ',
+      };
+    }
+
+    const requestedOwner = String(params.ownerUsername || '').trim();
+    let canonicalOwner: string | undefined;
+    if (requestedOwner) {
+      const matchedUser = this.state.users.find(
+        (u) => u.username.trim().toLowerCase() === requestedOwner.toLowerCase()
+      );
+      if (!matchedUser) {
+        return {
+          success: false,
+          assignedCount: 0,
+          updatedQuotationsCount: 0,
+          updatedBackordersCount: 0,
+          ownerUsername: requestedOwner,
+          message: `ไม่พบบัญชีผู้ใช้งาน "${requestedOwner}" ในระบบ`,
+        };
+      }
+      canonicalOwner = matchedUser.username;
+    }
+
+    const now = new Date().toISOString();
+    const matchedCustomers: Customer[] = [];
+
+    this.state.customers = this.state.customers.map((c) => {
+      if (!idSet.has(c.id)) return c;
+      const updated: Customer = { ...c, updatedAt: now };
+      if (canonicalOwner) {
+        updated.ownerUsername = canonicalOwner;
+      } else {
+        delete updated.ownerUsername;
+      }
+      matchedCustomers.push(updated);
+      return updated;
+    });
+
+    if (matchedCustomers.length === 0) {
+      return {
+        success: false,
+        assignedCount: 0,
+        updatedQuotationsCount: 0,
+        updatedBackordersCount: 0,
+        ownerUsername: canonicalOwner || '',
+        message: 'ไม่พบลูกค้าที่เลือกในระบบ',
+      };
+    }
+
+    let updatedQuotationsCount = 0;
+    this.state.quotations = this.state.quotations.map((q) => {
+      const belongs = matchedCustomers.some((cust) => doesRecordBelongToCustomer(q, cust));
+      if (!belongs) return q;
+      const nextQ: QuotationRecord = { ...q, updatedAt: now };
+      if (canonicalOwner) {
+        nextQ.ownerUsername = canonicalOwner;
+      } else {
+        delete nextQ.ownerUsername;
+      }
+      updatedQuotationsCount += 1;
+      return nextQ;
+    });
+
+    let updatedBackordersCount = 0;
+    this.state.backorders = (this.state.backorders || []).map((b) => {
+      const belongs = matchedCustomers.some((cust) => doesRecordBelongToCustomer(b, cust));
+      if (!belongs) return b;
+      const nextB: BackorderRecord = { ...b, updatedAt: now };
+      if (canonicalOwner) {
+        nextB.ownerUsername = canonicalOwner;
+      } else {
+        delete nextB.ownerUsername;
+      }
+      updatedBackordersCount += 1;
+      return nextB;
+    });
+
+    this.persist();
+    const ownerLabel = canonicalOwner || 'ไม่ระบุเจ้าของ (เห็นเฉพาะ Admin)';
+    this.addNotification({
+      category: 'customer',
+      action: 'updated',
+      title: 'กำหนดผู้รับผิดชอบลูกค้า',
+      message: `${actor.username} ย้ายลูกค้า ${matchedCustomers.length} ราย (พร้อมใบเสนอราคา ${updatedQuotationsCount} ใบ, ค้างส่ง ${updatedBackordersCount} รายการ) ไปยัง ${ownerLabel}`,
+      actor: actor.username,
+      targetId: matchedCustomers[0]?.id,
+      targetOwnerUsername: canonicalOwner,
+    });
+
+    return {
+      success: true,
+      assignedCount: matchedCustomers.length,
+      updatedQuotationsCount,
+      updatedBackordersCount,
+      ownerUsername: canonicalOwner || '',
+      customers: [...this.state.customers],
+      quotations: [...this.state.quotations],
+      backorders: [...(this.state.backorders || [])],
+    };
   }
 
   public deleteCustomer(
@@ -1207,6 +1431,7 @@ export class DataStore {
       message: `${actorUsername} ลบลูกค้า [${target.code}] ${target.name}`,
       actor: actorUsername,
       targetId: id,
+      targetOwnerUsername: target.ownerUsername,
     });
     return { success: true };
   }
@@ -1222,7 +1447,13 @@ export class DataStore {
     options: { expectNew?: boolean } = {}
   ):
     | { success: true; quotation: QuotationRecord }
-    | { success: false; message: string; conflict?: boolean; nextQuoteNumber?: string } {
+    | {
+        success: false;
+        message: string;
+        conflict?: boolean;
+        forbidden?: boolean;
+        nextQuoteNumber?: string;
+      } {
     const quoteNumber = String(input.quoteNumber || '').trim();
     const customerName = String(input.customerName || '').trim();
     if (!quoteNumber || !customerName) {
@@ -1232,6 +1463,7 @@ export class DataStore {
       };
     }
 
+    const actor = this.resolveActorIdentity(actorUsername);
     const items = Array.isArray(input.items)
       ? input.items.map((it) => ({
           ...it,
@@ -1260,6 +1492,49 @@ export class DataStore {
 
     const actorUser = this.getSafeUserByUsername(actorUsername);
     const existingQuote = isUpdate ? this.state.quotations[existingIdx] : null;
+    const existingCustomerBefore = resolveCustomerByReference(this.state.customers, {
+      customerId: String(input.customerId || '').trim(),
+      customerName,
+    });
+
+    if (isSaleRole(actor.role)) {
+      if (existingQuote && !canEditQuotation(actor, existingQuote, this.state.customers)) {
+        return {
+          success: false,
+          forbidden: true,
+          message: 'ไม่มีสิทธิ์แก้ไขใบเสนอราคาของพนักงานขายท่านอื่น',
+        };
+      }
+      if (existingCustomerBefore && !canViewCustomer(actor, existingCustomerBefore)) {
+        return {
+          success: false,
+          forbidden: true,
+          message: 'ไม่มีสิทธิ์ใช้ข้อมูลลูกค้าของพนักงานขายท่านอื่น หรือลูกค้าที่ยังไม่มีผู้รับผิดชอบ',
+        };
+      }
+    }
+
+    // createdBy is recorded once on creation and never overwritten on edit
+    const resolvedCreatedBy = isUpdate
+      ? existingQuote?.createdBy
+        ? String(existingQuote.createdBy).trim()
+        : undefined
+      : actor.username;
+
+    let resolvedOwnerUsername: string | undefined;
+    if (isSaleRole(actor.role)) {
+      resolvedOwnerUsername =
+        existingCustomerBefore?.ownerUsername ||
+        existingQuote?.ownerUsername ||
+        actor.username;
+    } else if (existingCustomerBefore?.ownerUsername) {
+      resolvedOwnerUsername = existingCustomerBefore.ownerUsername;
+    } else if (input.ownerUsername !== undefined) {
+      resolvedOwnerUsername = this.resolveCanonicalOwnerUsername(input.ownerUsername);
+    } else {
+      resolvedOwnerUsername = existingQuote?.ownerUsername;
+    }
+
     const actorDisplayName =
       actorUser && actorUser.role !== 'Super Admin'
         ? String(actorUser.name || actorUser.username || '').trim()
@@ -1315,17 +1590,11 @@ export class DataStore {
       items,
       ...(resolvedSalesContact ? { salesContact: resolvedSalesContact } : {}),
       ...(resolvedSalesPhone ? { salesPhone: resolvedSalesPhone } : {}),
+      ...(resolvedOwnerUsername ? { ownerUsername: resolvedOwnerUsername } : {}),
+      ...(resolvedCreatedBy ? { createdBy: resolvedCreatedBy } : {}),
       updatedBy: actorUsername,
       updatedAt: new Date().toISOString(),
     };
-
-    const existingCustomerBefore = this.state.customers.find((c) => {
-      const cid = record.customerId.toLowerCase();
-      const cname = record.customerName.toLowerCase();
-      if (cid && c.code.toLowerCase() === cid) return true;
-      if (cname && c.name.toLowerCase() === cname) return true;
-      return false;
-    });
 
     const auditActor = this.resolveAuditActor(actorUsername);
     const quoteTermAudit =
@@ -1363,7 +1632,7 @@ export class DataStore {
       this.state.quotations.unshift(record);
     }
 
-    // Auto-upsert customer silently as in original Code.gs
+    // Auto-upsert customer silently (new customers created by Sale belong to that Sale; existing keep owner)
     this.upsertCustomer(
       {
         code: record.customerId,
@@ -1374,6 +1643,7 @@ export class DataStore {
         phone: record.customerContact,
         shipping: record.customerShipping,
         paymentTerm: record.paymentTerm,
+        ...(existingCustomerBefore ? {} : resolvedOwnerUsername ? { ownerUsername: resolvedOwnerUsername } : {}),
       },
       actorUsername,
       true
@@ -1387,6 +1657,8 @@ export class DataStore {
       message: `${actorUsername} ${isUpdate ? 'บันทึกการแก้ไข' : 'บันทึก'} ${record.quoteNumber} สำหรับ ${record.customerName} (${record.grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} ฿)`,
       actor: actorUsername,
       targetId: record.quoteNumber,
+      targetOwnerUsername: record.ownerUsername,
+      targetCreatedBy: record.createdBy,
     });
 
     return { success: true, quotation: record };
@@ -1395,10 +1667,18 @@ export class DataStore {
   public deleteQuotation(
     quoteNumber: string,
     actorUsername: string
-  ): { success: true } | { success: false; message: string } {
+  ): { success: true } | { success: false; message: string; forbidden?: boolean } {
     const target = this.state.quotations.find((q) => q.quoteNumber === quoteNumber);
     if (!target) {
       return { success: false, message: `ไม่พบใบเสนอราคาเลขที่ ${quoteNumber}` };
+    }
+    const actor = this.resolveActorIdentity(actorUsername);
+    if (!canDeleteQuotation(actor, target, this.state.customers)) {
+      return {
+        success: false,
+        forbidden: true,
+        message: 'ไม่มีสิทธิ์ลบใบเสนอราคาของพนักงานขายท่านอื่น',
+      };
     }
     this.addAuditLog(
       buildQuotationDeleteAuditEntry({
@@ -1417,6 +1697,8 @@ export class DataStore {
       message: `${actorUsername} ลบใบเสนอราคา ${target.quoteNumber} (${target.customerName})`,
       actor: actorUsername,
       targetId: quoteNumber,
+      targetOwnerUsername: target.ownerUsername,
+      targetCreatedBy: target.createdBy,
     });
     return { success: true };
   }
@@ -1486,6 +1768,15 @@ export class DataStore {
           ? sanitizeBackorderImages(existingImages)
           : undefined;
 
+    const matchedCustomer = resolveCustomerByReference(this.state.customers, {
+      customerId: String(input.customerId || '').trim(),
+      customerName,
+    });
+    const resolvedBackorderOwner =
+      input.ownerUsername !== undefined
+        ? this.resolveCanonicalOwnerUsername(input.ownerUsername)
+        : matchedCustomer?.ownerUsername || (isUpdate ? list[existingIdx].ownerUsername : undefined);
+
     const record: BackorderRecord = {
       id: recordId,
       date: normalizedDate,
@@ -1502,6 +1793,7 @@ export class DataStore {
       note: String(input.note || '').trim(),
       ...(nextImages !== undefined ? { images: nextImages } : {}),
       status: String(input.status || '').trim() || 'ค้างส่ง',
+      ...(resolvedBackorderOwner ? { ownerUsername: resolvedBackorderOwner } : {}),
       updatedBy: actorUsername,
       updatedAt: new Date().toISOString(),
     };
@@ -1520,6 +1812,7 @@ export class DataStore {
       message: `${actorUsername} ${isUpdate ? 'แก้ไข' : 'บันทึก'}รายการค้างส่ง ${record.customerName}${record.poNumber ? ` (PO: ${record.poNumber})` : ''} จำนวน ${items.length} รายการ`,
       actor: actorUsername,
       targetId: record.id,
+      targetOwnerUsername: record.ownerUsername,
     });
 
     return { success: true, backorder: record };
@@ -1549,6 +1842,7 @@ export class DataStore {
       message: `${actorUsername} ลบรายการค้างส่ง ${target.customerName}${target.poNumber ? ` (PO: ${target.poNumber})` : ''}`,
       actor: actorUsername,
       targetId: id,
+      targetOwnerUsername: target.ownerUsername,
     });
     return { success: true };
   }

@@ -114,6 +114,16 @@ test('filterRecipientSubscriptions excludes actor and enforces backorder role ch
     backorderOnly.map((r) => r.username).sort(),
     ['super1', 'user1']
   );
+
+  const saleRestricted = filterRecipientSubscriptions(records, {
+    excludeUsername: 'admin1',
+    getUserRole: (u) => roleMap[u] || null,
+    canReceive: (username, role) => role !== 'Sale' || username === 'otherSale',
+  });
+  assert.deepEqual(
+    saleRestricted.map((r) => r.username),
+    ['super1']
+  );
 });
 
 test('upsertTrackedNotification and computeTrackedUnreadCount track exact per-user unread badge counts', () => {

@@ -153,6 +153,7 @@ export function filterRecipientSubscriptions(
     excludeUsername?: string;
     backorderOnly?: boolean;
     getUserRole: (username: string) => UserRole | null;
+    canReceive?: (username: string, role: UserRole) => boolean;
   }
 ): StoredPushSubscription[] {
   const excludeKey = String(options.excludeUsername ?? '').trim().toLowerCase();
@@ -163,6 +164,7 @@ export function filterRecipientSubscriptions(
     const role = options.getUserRole(sub.username);
     if (!role) return false;
     if (options.backorderOnly && !canViewBackorderRecords(role)) return false;
+    if (options.canReceive && !options.canReceive(sub.username, role)) return false;
     return true;
   });
 }
@@ -530,6 +532,7 @@ export class PushNotificationService {
       record?: boolean;
       getUserRole: (username: string) => UserRole | null;
       getUnreadCount?: (username: string) => number;
+      canReceive?: (username: string, role: UserRole) => boolean;
     }
   ): Promise<PushDispatchResult> {
     const notifId = String(notification.id || '').trim();
@@ -553,6 +556,7 @@ export class PushNotificationService {
       excludeUsername: options.excludeUsername,
       backorderOnly: options.backorderOnly,
       getUserRole: options.getUserRole,
+      canReceive: options.canReceive,
     });
     if (recipients.length === 0) {
       return { recipients: 0, sent: 0, failed: 0, removedExpired: 0 };

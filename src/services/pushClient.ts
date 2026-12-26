@@ -1,4 +1,5 @@
 import { isGasRuntime } from './gasBridge';
+import { getSessionToken, SESSION_TOKEN_HEADER } from './sessionAuth';
 import { isLikelyStaticHost } from '../shared/gasRemoteHelpers';
 import type { NotificationCategory, RealtimeNotification } from '../shared/types';
 
@@ -365,13 +366,14 @@ export async function persistPushSubscriptionJson(
   subJson: PushSubscriptionJSON
 ): Promise<PushRegistrationResult> {
   const cleanUser = String(username || '').trim();
-  if (!cleanUser || !subJson?.endpoint) return 'unavailable';
+  const sessionToken = getSessionToken();
+  if (!cleanUser || !sessionToken || !subJson?.endpoint) return 'unavailable';
   try {
     const saveRes = await fetch(buildPushApiUrl('/api/push/subscribe'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-username': cleanUser,
+        [SESSION_TOKEN_HEADER]: sessionToken,
       },
       body: JSON.stringify({ subscription: subJson }),
     });
@@ -383,17 +385,18 @@ export async function persistPushSubscriptionJson(
 
 export async function removePushSubscription(username: string): Promise<void> {
   const cleanUser = String(username || '').trim();
+  const sessionToken = getSessionToken();
   if (!cleanUser || !isWebPushSupported()) return;
   try {
     const registration = await navigator.serviceWorker.getRegistration();
     sendPushMetaToServiceWorker(registration, null);
     const subscription = await registration?.pushManager?.getSubscription();
-    if (!subscription) return;
+    if (!subscription || !sessionToken) return;
     await fetch(buildPushApiUrl('/api/push/unsubscribe'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-username': cleanUser,
+        [SESSION_TOKEN_HEADER]: sessionToken,
       },
       body: JSON.stringify({ endpoint: subscription.endpoint }),
     }).catch(() => undefined);
@@ -411,18 +414,22 @@ export async function dispatchPushNotification(params: {
     action: RealtimeNotification['action'];
     title: string;
     message: string;
+    targetId?: string;
+    targetOwnerUsername?: string;
+    targetCreatedBy?: string;
     createdAt?: string;
   };
 }): Promise<boolean> {
   if (typeof window === 'undefined' || isGasRuntime()) return false;
   const cleanUser = String(params.username || '').trim();
-  if (!cleanUser) return false;
+  const sessionToken = getSessionToken();
+  if (!cleanUser || !sessionToken) return false;
   try {
     const res = await fetch(buildPushApiUrl('/api/push/dispatch'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-username': cleanUser,
+        [SESSION_TOKEN_HEADER]: sessionToken,
       },
       body: JSON.stringify({
         notification: {
@@ -434,6 +441,13 @@ export async function dispatchPushNotification(params: {
           title: params.notification.title,
           message: params.notification.message,
           actor: params.actorDisplayName || cleanUser,
+          ...(params.notification.targetId ? { targetId: params.notification.targetId } : {}),
+          ...(params.notification.targetOwnerUsername
+            ? { targetOwnerUsername: params.notification.targetOwnerUsername }
+            : {}),
+          ...(params.notification.targetCreatedBy
+            ? { targetCreatedBy: params.notification.targetCreatedBy }
+            : {}),
           createdAt: params.notification.createdAt || new Date().toISOString(),
         },
       }),
@@ -455,13 +469,14 @@ export async function syncPushBadgeState(
 ): Promise<void> {
   if (typeof window === 'undefined' || isGasRuntime()) return;
   const cleanUser = String(username || '').trim();
-  if (!cleanUser) return;
+  const sessionToken = getSessionToken();
+  if (!cleanUser || !sessionToken) return;
   try {
     await fetch(buildPushApiUrl('/api/push/badge-sync'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-username': cleanUser,
+        [SESSION_TOKEN_HEADER]: sessionToken,
       },
       body: JSON.stringify(payload),
     });

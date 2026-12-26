@@ -340,19 +340,19 @@ export async function createNewSpreadsheetWithData(
         {
           properties: {
             title: DEFAULT_TAB_MAPPING.quotations,
-            gridProperties: { frozenRowCount: 1, columnCount: 16 },
+            gridProperties: { frozenRowCount: 1, columnCount: QUOTATION_SHEET_HEADERS.length },
           },
         },
         {
           properties: {
             title: DEFAULT_TAB_MAPPING.customers,
-            gridProperties: { frozenRowCount: 1, columnCount: 8 },
+            gridProperties: { frozenRowCount: 1, columnCount: CUSTOMER_SHEET_HEADERS.length },
           },
         },
         {
           properties: {
             title: backordersTab,
-            gridProperties: { frozenRowCount: 1, columnCount: 14 },
+            gridProperties: { frozenRowCount: 1, columnCount: BACKORDER_SHEET_HEADERS.length },
           },
         },
         {

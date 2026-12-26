@@ -1,0 +1,295 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { WebSocket } from 'ws';
+import { startServer } from '../server.ts';
+import { DataStore } from './store.ts';
+import { SESSION_TOKEN_HEADER, signSessionToken } from './sessionToken.ts';
+
+function createTempDbPath(dir: string): string {
+  return path.join(dir, 'test-db.json');
+}
+
+test('Express API and WebSocket enforce signed sessions, per-Sale isolation, cascading owner assignment, and Super Admin-only notification delete', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ssk-ownership-test-'));
+  const dbPath = createTempDbPath(tempDir);
+  const secret = 'unit-test-session-secret-key-0123456789abcdef';
+  const testStore = new DataStore(dbPath);
+
+  // Create test accounts for Super Admin, Admin, Sale A, Sale B
+  const saSave = testStore.saveUser({
+    username: 'supertest',
+    password: 'StrongPassword!1',
+    role: 'Super Admin',
+    name: 'Super Test',
+    status: 'Active',
+  }, 'system');
+  assert.equal(saSave.success, true);
+
+  const adminSave = testStore.saveUser({
+    username: 'admintest',
+    password: 'StrongPassword!2',
+    role: 'Admin',
+    name: 'Admin Test',
+    status: 'Active',
+  }, 'supertest');
+  assert.equal(adminSave.success, true);
+
+  const saleASave = testStore.saveUser({
+    username: 'salea',
+    password: 'StrongPassword!3',
+    role: 'Sale',
+    name: 'Sale A',
+    status: 'Active',
+  }, 'supertest');
+  assert.equal(saleASave.success, true);
+
+  const saleBSave = testStore.saveUser({
+    username: 'saleb',
+    password: 'StrongPassword!4',
+    role: 'Sale',
+    name: 'Sale B',
+    status: 'Active',
+  }, 'supertest');
+  assert.equal(saleBSave.success, true);
+
+  const running = await startServer({
+    store: testStore,
+    port: 0,
+    sessionSecret: secret,
+    disableVite: true,
+    disableBackgroundSync: true,
+    gasMirrorUrl: null,
+  });
+
+  try {
+    const addr = running.server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const wsBaseUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+    // 1. Login returns signed sessionToken
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'salea', password: 'StrongPassword!3' }),
+    });
+    assert.equal(loginRes.status, 200);
+    const loginJson = (await loginRes.json()) as { success: boolean; sessionToken?: string };
+    assert.equal(loginJson.success, true);
+    assert.ok(loginJson.sessionToken && loginJson.sessionToken.startsWith('ssk1.'));
+
+    const saToken = signSessionToken({ username: 'supertest', role: 'Super Admin', secret }).token;
+    const adminToken = signSessionToken({ username: 'admintest', role: 'Admin', secret }).token;
+    const saleAToken = loginJson.sessionToken;
+    const saleBToken = signSessionToken({ username: 'saleb', role: 'Sale', secret }).token;
+
+    // 2. Forged x-username header without signed token is rejected with 401
+    const spoofedRes = await fetch(`${baseUrl}/api/sync`, {
+      headers: { 'x-username': 'supertest' },
+    });
+    assert.equal(spoofedRes.status, 401);
+
+    // 3. Seed customers: Sale A creates custA, Sale B creates custB, Admin creates legacy unowned custLegacy
+    const custARes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: saleAToken },
+      body: JSON.stringify({ code: 'CA-01', name: 'Customer A', paymentTerm: '30' }),
+    });
+    assert.equal(custARes.status, 200);
+    const custA = ((await custARes.json()) as { customer: { id: string; code: string; ownerUsername?: string } }).customer;
+    assert.equal(custA.ownerUsername, 'salea');
+
+    const custBRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: saleBToken },
+      body: JSON.stringify({ code: 'CB-01', name: 'Customer B', paymentTerm: '30' }),
+    });
+    assert.equal(custBRes.status, 200);
+    const custB = ((await custBRes.json()) as { customer: { id: string; code: string; ownerUsername?: string } }).customer;
+    assert.equal(custB.ownerUsername, 'saleb');
+
+    const custLegacyRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({ code: 'CL-01', name: 'Customer Legacy', paymentTerm: '30', ownerUsername: '' }),
+    });
+    assert.equal(custLegacyRes.status, 200);
+    const custLegacy = ((await custLegacyRes.json()) as { customer: { id: string; code: string; ownerUsername?: string } }).customer;
+
+    // 4. Create quotations for Sale A and Sale B
+    const quoteARes = await fetch(`${baseUrl}/api/quotations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: saleAToken },
+      body: JSON.stringify({
+        quoteNumber: 'QT-SA-01',
+        date: '2026-12-26',
+        customerId: custA.code,
+        customerName: 'Customer A',
+        items: [{ id: 'i1', productId: 'p1', code: '01', name: 'Item A', pkg: '1', unit: 'pcs', basePrice: 100, customPrice: 100, qty: 1, customDiscount: '', itemDiscVal: 0, statusMode: 'normal', includeCash: false, cashPercent: '', note: '' }],
+        includeVat: false,
+        expectNew: true,
+      }),
+    });
+    assert.equal(quoteARes.status, 200);
+
+    const quoteBRes = await fetch(`${baseUrl}/api/quotations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: saleBToken },
+      body: JSON.stringify({
+        quoteNumber: 'QT-SB-01',
+        date: '2026-12-26',
+        customerId: custB.code,
+        customerName: 'Customer B',
+        items: [{ id: 'i2', productId: 'p1', code: '01', name: 'Item B', pkg: '1', unit: 'pcs', basePrice: 200, customPrice: 200, qty: 1, customDiscount: '', itemDiscVal: 0, statusMode: 'normal', includeCash: false, cashPercent: '', note: '' }],
+        includeVat: false,
+        expectNew: true,
+      }),
+    });
+    assert.equal(quoteBRes.status, 200);
+
+    // 5. Sale A sync only shows Sale A's records (never Sale B or legacy unowned)
+    const syncARes = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: saleAToken },
+    });
+    assert.equal(syncARes.status, 200);
+    const syncA = (await syncARes.json()) as {
+      customers: Array<{ code: string }>;
+      quotations: Array<{ quoteNumber: string }>;
+      assignableUsers?: unknown[];
+    };
+    assert.deepEqual(syncA.customers.map((c) => c.code), ['CA-01']);
+    assert.deepEqual(syncA.quotations.map((q) => q.quoteNumber), ['QT-SA-01']);
+    assert.equal(syncA.assignableUsers, undefined);
+
+    // 6. Direct ID access to Sale B's customer/quotation by Sale A is forbidden (403)
+    const directCustB = await fetch(`${baseUrl}/api/customers/${custB.id}`, {
+      headers: { [SESSION_TOKEN_HEADER]: saleAToken },
+    });
+    assert.equal(directCustB.status, 403);
+
+    const directQuoteB = await fetch(`${baseUrl}/api/quotations/QT-SB-01`, {
+      headers: { [SESSION_TOKEN_HEADER]: saleAToken },
+    });
+    assert.equal(directQuoteB.status, 403);
+
+    const directLegacy = await fetch(`${baseUrl}/api/customers/${custLegacy.id}`, {
+      headers: { [SESSION_TOKEN_HEADER]: saleAToken },
+    });
+    assert.equal(directLegacy.status, 403);
+
+    // 7. Sale A cannot delete Sale B's quotation (403), CAN delete own quotation (200)
+    const delBByA = await fetch(`${baseUrl}/api/quotations/QT-SB-01`, {
+      method: 'DELETE',
+      headers: { [SESSION_TOKEN_HEADER]: saleAToken },
+    });
+    assert.equal(delBByA.status, 403);
+
+    const delAByA = await fetch(`${baseUrl}/api/quotations/QT-SA-01`, {
+      method: 'DELETE',
+      headers: { [SESSION_TOKEN_HEADER]: saleAToken },
+    });
+    assert.equal(delAByA.status, 200);
+
+    // Verify audit log recorded Sale A's quotation deletion
+    const auditLogs = testStore.getAuditLogs();
+    assert.ok(auditLogs.some((e) => e.category === 'quotation_delete' && e.targetId === 'QT-SA-01' && e.actorUsername === 'salea'));
+
+    // 8. Admin creates a backorder for custLegacy; bulk assign custLegacy -> salea moves customer & backorder
+    const boRes = await fetch(`${baseUrl}/api/backorders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        id: 'BO-LEG-01',
+        date: '2026-12-26',
+        poNumber: 'PO-LEG-1',
+        customerId: custLegacy.code,
+        customerName: 'Customer Legacy',
+        items: [{ id: 'bi1', productId: 'p1', code: '01', name: 'Item L', pkg: '1', unit: 'pcs', basePrice: 50, customPrice: 50, qty: 2, customDiscount: '', itemDiscVal: 0, statusMode: 'normal', includeCash: false, cashPercent: '', note: '' }],
+      }),
+    });
+    assert.equal(boRes.status, 200);
+
+    const assignRes = await fetch(`${baseUrl}/api/customers/bulk-assign-owner`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({ customerIds: [custLegacy.id], ownerUsername: 'salea' }),
+    });
+    assert.equal(assignRes.status, 200);
+    const assignJson = (await assignRes.json()) as { assignedCount: number; updatedBackordersCount: number };
+    assert.equal(assignJson.assignedCount, 1);
+    assert.equal(assignJson.updatedBackordersCount, 1);
+
+    const syncAAfter = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: saleAToken },
+    });
+    const syncAAfterJson = (await syncAAfter.json()) as {
+      customers: Array<{ code: string }>;
+      backorders: Array<{ id: string }>;
+    };
+    assert.ok(syncAAfterJson.customers.some((c) => c.code === 'CL-01'));
+    assert.ok(syncAAfterJson.backorders.some((b) => b.id === 'BO-LEG-01'));
+
+    // 9. Notification delete/clear is Super Admin ONLY
+    const firstNotifId = testStore.getSnapshot().notifications[0]?.id;
+    assert.ok(firstNotifId);
+
+    const delNotifSale = await fetch(`${baseUrl}/api/notifications/${firstNotifId}`, {
+      method: 'DELETE',
+      headers: { [SESSION_TOKEN_HEADER]: saleAToken },
+    });
+    assert.equal(delNotifSale.status, 403);
+
+    const delNotifAdmin = await fetch(`${baseUrl}/api/notifications/${firstNotifId}`, {
+      method: 'DELETE',
+      headers: { [SESSION_TOKEN_HEADER]: adminToken },
+    });
+    assert.equal(delNotifAdmin.status, 403);
+
+    const clearNotifAdmin = await fetch(`${baseUrl}/api/notifications`, {
+      method: 'DELETE',
+      headers: { [SESSION_TOKEN_HEADER]: adminToken },
+    });
+    assert.equal(clearNotifAdmin.status, 403);
+
+    const delNotifSuper = await fetch(`${baseUrl}/api/notifications/${firstNotifId}`, {
+      method: 'DELETE',
+      headers: { [SESSION_TOKEN_HEADER]: saToken },
+    });
+    assert.equal(delNotifSuper.status, 200);
+
+    // 10. WebSocket rejects bare username and accepts signed session token
+    const badCloseCode = await new Promise<number>((resolve) => {
+      const ws = new WebSocket(`${wsBaseUrl}?username=supertest&role=Super%20Admin`);
+      ws.on('close', (code) => resolve(code));
+      ws.on('error', () => undefined);
+    });
+    assert.equal(badCloseCode, 4001);
+
+    const wsSnapshot = await new Promise<{ customers: Array<{ code: string }> }>((resolve, reject) => {
+      const ws = new WebSocket(`${wsBaseUrl}?token=${encodeURIComponent(saleBToken)}`);
+      const timer = setTimeout(() => {
+        ws.close();
+        reject(new Error('WS snapshot timeout'));
+      }, 4000);
+      ws.on('message', (data) => {
+        const msg = JSON.parse(String(data)) as { type: string; payload?: { customers?: Array<{ code: string }> } };
+        if (msg.type === 'snapshot' && msg.payload?.customers) {
+          clearTimeout(timer);
+          ws.close();
+          resolve({ customers: msg.payload.customers });
+        }
+      });
+      ws.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+    assert.deepEqual(wsSnapshot.customers.map((c) => c.code), ['CB-01']);
+  } finally {
+    await running.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

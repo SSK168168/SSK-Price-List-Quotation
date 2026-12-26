@@ -62,6 +62,8 @@ export const QUOTATION_SHEET_HEADERS = [
   'เบอร์โทรผู้ดูแล',
   'สาขา',
   'หมายเหตุภายใน',
+  'เจ้าของข้อมูล (Username)',
+  'ผู้สร้าง (Username)',
 ] as const;
 
 export const CUSTOMER_SHEET_HEADERS = [
@@ -73,6 +75,7 @@ export const CUSTOMER_SHEET_HEADERS = [
   'การขนส่ง',
   'เงื่อนไขชำระ',
   'สาขา',
+  'เจ้าของข้อมูล (Username)',
 ] as const;
 
 export const USER_SHEET_HEADERS = [
@@ -99,6 +102,7 @@ export const BACKORDER_SHEET_HEADERS = [
   'ผู้บันทึก',
   'อัปเดตล่าสุด',
   'สาขา',
+  'เจ้าของข้อมูล (Username)',
 ] as const;
 
 export const BACKORDER_IMAGE_SHEET_HEADERS = [
@@ -277,7 +281,8 @@ type CustomerColumnKey =
   | 'phone'
   | 'shipping'
   | 'paymentTerm'
-  | 'branch';
+  | 'branch'
+  | 'ownerUsername';
 
 const CUSTOMER_HEADER_ALIASES: Record<CustomerColumnKey, readonly string[]> = {
   code: ['รหัสลูกค้า', 'รหัส', 'code', 'customercode', 'custcode', 'customerid', 'id'],
@@ -341,6 +346,14 @@ const CUSTOMER_HEADER_ALIASES: Record<CustomerColumnKey, readonly string[]> = {
     'branchoffice',
     'headoffice',
   ],
+  ownerUsername: [
+    'เจ้าของข้อมูล (Username)',
+    'เจ้าของข้อมูล',
+    'ผู้ดูแลข้อมูล',
+    'ownerusername',
+    'owner_username',
+    'owner',
+  ],
 };
 
 const CUSTOMER_COLUMN_ORDER: readonly CustomerColumnKey[] = [
@@ -352,6 +365,7 @@ const CUSTOMER_COLUMN_ORDER: readonly CustomerColumnKey[] = [
   'shipping',
   'paymentTerm',
   'branch',
+  'ownerUsername',
 ];
 
 export function rowsToCustomers(
@@ -373,6 +387,13 @@ export function rowsToCustomers(
     existingCustomers.map((c) => [c.name.toLowerCase(), c])
   );
 
+  const headerRow = rows[0] || [];
+  const hasOwnerCol = isHeader
+    ? indices.ownerUsername >= 0 &&
+      indices.ownerUsername < headerRow.length &&
+      String(headerRow[indices.ownerUsername] ?? '').trim() !== ''
+    : false;
+
   const out: Customer[] = [];
   for (let i = startIdx; i < rows.length; i++) {
     const r = rows[i] || [];
@@ -388,6 +409,8 @@ export function rowsToCustomers(
       (name ? byName.get(name.toLowerCase()) : undefined);
     const rawPaymentTerm = get('paymentTerm');
     const rawBranch = get('branch');
+    const rawOwner = get('ownerUsername');
+    const resolvedOwner = rawOwner || (hasOwnerCol ? '' : prev?.ownerUsername || '');
     out.push({
       id: prev?.id || `cust-row-${i + 1}`,
       code: code || prev?.code || `CUST-${String(out.length + 1).padStart(3, '0')}`,
@@ -398,6 +421,7 @@ export function rowsToCustomers(
       phone: get('phone'),
       shipping: get('shipping'),
       paymentTerm: normalizePaymentTermValue(rawPaymentTerm !== '' ? rawPaymentTerm : '30'),
+      ...(resolvedOwner ? { ownerUsername: resolvedOwner } : {}),
       updatedAt: nowIso,
     });
   }
@@ -416,6 +440,7 @@ export function customersToRows(customers: Customer[]): string[][] {
       c.shipping,
       c.paymentTerm,
       c.branch || '',
+      c.ownerUsername || '',
     ]),
   ];
 }
@@ -438,7 +463,9 @@ type QuotationColumnKey =
   | 'salesContact'
   | 'salesPhone'
   | 'customerBranch'
-  | 'internalNote';
+  | 'internalNote'
+  | 'ownerUsername'
+  | 'createdBy';
 
 const QUOTATION_HEADER_ALIASES: Record<QuotationColumnKey, readonly string[]> = {
   quoteNumber: [
@@ -569,6 +596,19 @@ const QUOTATION_HEADER_ALIASES: Record<QuotationColumnKey, readonly string[]> = 
     'internalremarks',
     'privatenote',
   ],
+  ownerUsername: [
+    'เจ้าของข้อมูล (Username)',
+    'เจ้าของข้อมูล',
+    'ownerusername',
+    'owner_username',
+    'owner',
+  ],
+  createdBy: [
+    'ผู้สร้าง (Username)',
+    'ผู้สร้าง',
+    'createdby',
+    'created_by',
+  ],
 };
 
 const QUOTATION_COLUMN_ORDER: readonly QuotationColumnKey[] = [
@@ -590,6 +630,8 @@ const QUOTATION_COLUMN_ORDER: readonly QuotationColumnKey[] = [
   'salesPhone',
   'customerBranch',
   'internalNote',
+  'ownerUsername',
+  'createdBy',
 ];
 
 function normalizeQuotationItemsFromSheet(rawItems: unknown, rowIndex: number): QuotationItem[] {
@@ -703,6 +745,8 @@ export function rowsToQuotations(
         String(headerRow[indices.internalNote] ?? '').trim() !== ''
       : indices.internalNote >= 0 && r.length > indices.internalNote;
     const rawInternalNote = get('internalNote');
+    const rawOwnerUsername = get('ownerUsername');
+    const rawCreatedBy = get('createdBy');
     out.push({
       quoteNumber,
       date: get('date'),
@@ -722,6 +766,8 @@ export function rowsToQuotations(
       ...(hasInternalNoteCol ? { internalNote: rawInternalNote } : {}),
       ...(rawSalesContact ? { salesContact: rawSalesContact } : {}),
       ...(rawSalesPhone ? { salesPhone: rawSalesPhone } : {}),
+      ...(rawOwnerUsername ? { ownerUsername: rawOwnerUsername } : {}),
+      ...(rawCreatedBy ? { createdBy: rawCreatedBy } : {}),
       updatedAt: nowIso,
     });
   }
@@ -750,6 +796,8 @@ export function quotationsToRows(quotations: QuotationRecord[]): (string | numbe
       q.salesPhone || '',
       q.customerBranch || '',
       q.internalNote || '',
+      q.ownerUsername || '',
+      q.createdBy || '',
     ]),
   ];
 }
@@ -869,7 +917,8 @@ type BackorderColumnKey =
   | 'status'
   | 'updatedBy'
   | 'updatedAt'
-  | 'customerBranch';
+  | 'customerBranch'
+  | 'ownerUsername';
 
 const BACKORDER_HEADER_ALIASES: Record<BackorderColumnKey, readonly string[]> = {
   id: ['id', 'backorderid', 'รหัสอ้างอิง', 'รหัสรายการ', 'เลขที่อ้างอิง'],
@@ -897,6 +946,13 @@ const BACKORDER_HEADER_ALIASES: Record<BackorderColumnKey, readonly string[]> = 
   updatedBy: ['updatedby', 'ผู้บันทึก'],
   updatedAt: ['updatedat', 'อัปเดตล่าสุด'],
   customerBranch: ['สาขา', 'สาขาลูกค้า', 'ชื่อสาขา', 'branch', 'customerbranch', 'branchname'],
+  ownerUsername: [
+    'เจ้าของข้อมูล (Username)',
+    'เจ้าของข้อมูล',
+    'ownerusername',
+    'owner_username',
+    'owner',
+  ],
 };
 
 const BACKORDER_COLUMN_ORDER: readonly BackorderColumnKey[] = [
@@ -914,6 +970,7 @@ const BACKORDER_COLUMN_ORDER: readonly BackorderColumnKey[] = [
   'updatedBy',
   'updatedAt',
   'customerBranch',
+  'ownerUsername',
 ];
 
 function normalizeBackorderItemsFromSheet(
@@ -1008,6 +1065,7 @@ export function rowsToBackorders(
           : 0;
 
     const rawCustomerBranch = get('customerBranch');
+    const rawOwnerUsername = get('ownerUsername');
     out.push({
       id: rawId || `BO-ROW-${i + 1}`,
       date,
@@ -1021,6 +1079,7 @@ export function rowsToBackorders(
       items,
       note: get('note'),
       status: get('status') || 'ค้างส่ง',
+      ...(rawOwnerUsername ? { ownerUsername: rawOwnerUsername } : {}),
       updatedBy: get('updatedBy') || undefined,
       updatedAt: get('updatedAt') || nowIso,
     });
@@ -1048,6 +1107,7 @@ export function backordersToRows(
       b.updatedBy || '',
       b.updatedAt || '',
       b.customerBranch || '',
+      b.ownerUsername || '',
     ]),
   ];
 }
