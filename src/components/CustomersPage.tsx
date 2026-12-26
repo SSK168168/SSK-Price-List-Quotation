@@ -683,7 +683,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                     {canAssignOwner && (
                       <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('ผู้รับผิดชอบ', 'Owner')}</th>
                     )}
-                    <th className="sticky right-0 z-20 px-2.5 py-3 text-center whitespace-nowrap border-l border-[var(--macos-hairline-subtle)] !bg-[var(--macos-surface-solid)] shadow-[-6px_0_12px_-10px_rgba(0,0,0,0.22)] dark:shadow-[-6px_0_12px_-10px_rgba(0,0,0,0.65)]">{t('จัดการ', 'Actions')}</th>
+                    <th className="px-2.5 py-3 text-center whitespace-nowrap">{t('จัดการ', 'Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--macos-hairline-subtle)]">
@@ -729,7 +729,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                         }
                       }}
                       onClick={() => setDetailCustomer(c)}
-                      className={`group cursor-pointer hover:bg-black/[0.025] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-[var(--macos-row-selected-bg)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--macos-accent)] ${
+                      className={`cursor-pointer hover:bg-black/[0.025] dark:hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:bg-[var(--macos-row-selected-bg)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--macos-accent)] ${
                         isRowSelected ? 'macos-row-selected' : ''
                       }`}
                     >
@@ -786,13 +786,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                           )}
                         </td>
                       )}
-                      <td
-                        className={`sticky right-0 z-[1] px-2.5 py-3 text-center whitespace-nowrap border-l border-[var(--macos-hairline-subtle)] shadow-[-6px_0_12px_-10px_rgba(0,0,0,0.16)] dark:shadow-[-6px_0_12px_-10px_rgba(0,0,0,0.55)] transition-colors ${
-                          isRowSelected
-                            ? 'bg-[#EAF3FF] dark:bg-[#19283D]'
-                            : 'bg-[var(--macos-surface-solid)] group-hover:bg-[#F5F7FA] dark:group-hover:bg-[#222630]'
-                        }`}
-                      >
+                      <td className="px-2 py-3 text-center whitespace-nowrap">
                         <div className="inline-flex items-center gap-0.5">
                           <button
                             type="button"
