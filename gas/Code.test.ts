@@ -5,9 +5,37 @@ import crypto from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+interface MockDataValidationRule {
+  criteriaType: string;
+  allowedValues: string[];
+  getCriteriaType: () => string;
+  getCriteriaValues: () => unknown[];
+}
+
+function makeListValidationRule(allowedValues: string[]): MockDataValidationRule {
+  return {
+    criteriaType: 'VALUE_IN_LIST',
+    allowedValues: [...allowedValues],
+    getCriteriaType: () => 'VALUE_IN_LIST',
+    getCriteriaValues: () => [[...allowedValues], true],
+  };
+}
+
+function colNumberToLetter(col: number): string {
+  let n = col;
+  let letters = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    letters = String.fromCharCode(65 + rem) + letters;
+    n = Math.floor((n - 1) / 26);
+  }
+  return letters || 'A';
+}
+
 interface MockSheetData {
   name: string;
   rows: unknown[][];
+  validations: Map<string, MockDataValidationRule>;
 }
 
 function createMockGasEnvironment(
@@ -16,7 +44,11 @@ function createMockGasEnvironment(
 ) {
   const sheets = new Map<string, MockSheetData>();
   for (const [name, rows] of Object.entries(initialTabs)) {
-    sheets.set(name, { name, rows: rows.map((r) => [...r]) });
+    sheets.set(name, {
+      name,
+      rows: rows.map((r) => [...r]),
+      validations: new Map<string, MockDataValidationRule>(),
+    });
   }
 
   const makeSheetApi = (data: MockSheetData) => ({
@@ -70,7 +102,42 @@ function createMockGasEnvironment(
         }
         return out;
       },
+      getDataValidations: () => {
+        const out: Array<Array<MockDataValidationRule | null>> = [];
+        for (let r = row; r < row + numRows; r++) {
+          const line: Array<MockDataValidationRule | null> = [];
+          for (let c = col; c < col + numCols; c++) {
+            line.push(data.validations.get(`${r}:${c}`) || null);
+          }
+          out.push(line);
+        }
+        return out;
+      },
+      clearDataValidations: () => {
+        for (let r = row; r < row + numRows; r++) {
+          for (let c = col; c < col + numCols; c++) {
+            data.validations.delete(`${r}:${c}`);
+          }
+        }
+      },
       setValues: (vals: unknown[][]) => {
+        for (let r = 0; r < vals.length; r++) {
+          const rowNum1 = row + r;
+          const targetRow = rowNum1 - 1;
+          for (let c = 0; c < vals[r].length; c++) {
+            const colNum1 = col + c;
+            const rule = data.validations.get(`${rowNum1}:${colNum1}`);
+            const cellVal = vals[r][c];
+            const strVal = cellVal === undefined || cellVal === null ? '' : String(cellVal);
+            if (rule && rule.criteriaType === 'VALUE_IN_LIST' && strVal !== '') {
+              if (!rule.allowedValues.includes(strVal)) {
+                throw new Error(
+                  `The data you entered in cell ${colNumberToLetter(colNum1)}${rowNum1} violates the data validation rules set on this cell. Please enter one of the following values: ${rule.allowedValues.join(', ')}.`
+                );
+              }
+            }
+          }
+        }
         for (let r = 0; r < vals.length; r++) {
           const targetRow = row - 1 + r;
           while (data.rows.length <= targetRow) data.rows.push([]);
@@ -92,7 +159,11 @@ function createMockGasEnvironment(
       return found ? makeSheetApi(found) : null;
     },
     insertSheet: (n: string) => {
-      const created: MockSheetData = { name: n, rows: [] };
+      const created: MockSheetData = {
+        name: n,
+        rows: [],
+        validations: new Map<string, MockDataValidationRule>(),
+      };
       sheets.set(n, created);
       return makeSheetApi(created);
     },
@@ -118,6 +189,9 @@ function createMockGasEnvironment(
     isFinite,
     decodeURIComponent,
     SpreadsheetApp: {
+      DataValidationCriteria: {
+        VALUE_IN_LIST: 'VALUE_IN_LIST',
+      },
       getActiveSpreadsheet: () => ssObj,
       openById: () => ssObj,
       create: (title: string) => {
@@ -2442,6 +2516,211 @@ test('GAS Code.gs enforces signed session tokens, per-Sale data isolation, casca
   });
   assert.equal(superClearAll.success, true);
   assert.equal((superClearAll.notifications as unknown[]).length, 0);
+});
+
+test('bulk-assign-owner heals stale payment-term validation on column I while keeping real paymentTerm validation intact', () => {
+  const paymentRule = makeListValidationRule(['90', '30', '30', 'เงินสด']);
+  const customerRows: unknown[][] = [
+    ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ', 'สาขา', 'เจ้าของข้อมูล (Username)'],
+    ['C-1', 'ร้าน 1', '', '', '', '', '30', '', ''],
+    ['C-2', 'ร้าน 2', '', '', '', '', '30', '', ''],
+    ['C-3', 'ร้าน 3', '', '', '', '', '90', '', ''],
+    ['C-4', 'ร้าน 4', '', '', '', '', 'เงินสด', '', ''],
+    ['C-5', 'ร้าน 5', '', '', '', '', '30', '', ''],
+    ['C-6', 'ร้าน 6', '', '', '', '', '30', '', ''],
+    ['C-7', 'ร้าน 7', '', '', '', '', '90', '', ''],
+  ];
+
+  const { gas, sheets } = createMockGasEnvironment({
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Admin', 'Admin', 'Active'],
+      ['saleA', '123', 'Sale', 'Sale A', 'Active'],
+    ],
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา']],
+    'ลูกค้า': customerRows,
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ยอดสุทธิ']],
+    'รายการค้างส่ง': [['รหัสอ้างอิง', 'วันที่', 'เลขที่ PO', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+  });
+
+  const custSheet = sheets.get('ลูกค้า')!;
+  // Real paymentTerm validation on col G (7) + stale copied validation on col I (9) including cell I8
+  for (let r = 2; r <= 8; r++) {
+    custSheet.validations.set(`${r}:7`, paymentRule);
+    custSheet.validations.set(`${r}:9`, paymentRule);
+  }
+
+  const adminToken = loginToken(gas, 'admin', '1234');
+  const res = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers/bulk-assign-owner',
+    sessionToken: adminToken,
+    body: { customerIds: ['cust-row-8'], ownerUsername: 'saleA' },
+  });
+  assert.equal(res.success, true);
+  assert.equal(res.assignedCount, 1);
+  assert.equal(custSheet.rows[7][8], 'saleA');
+  // Stale payment validation on col I was cleared
+  assert.equal(custSheet.validations.has('8:9'), false);
+  // Real payment validation on col G is strictly preserved
+  assert.equal(custSheet.validations.has('8:7'), true);
+});
+
+test('bulk-assign-owner appends ownerUsername header to I1 and clears stale payment-term validation on I8', () => {
+  const paymentRule = makeListValidationRule(['90', '30', '30', 'เงินสด']);
+  const customerRows: unknown[][] = [
+    ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ', 'สาขา'],
+    ['C-1', 'ร้าน 1', '', '', '', '', '30', ''],
+    ['C-2', 'ร้าน 2', '', '', '', '', '30', ''],
+    ['C-3', 'ร้าน 3', '', '', '', '', '90', ''],
+    ['C-4', 'ร้าน 4', '', '', '', '', 'เงินสด', ''],
+    ['C-5', 'ร้าน 5', '', '', '', '', '30', ''],
+    ['C-6', 'ร้าน 6', '', '', '', '', '30', ''],
+    ['C-7', 'ร้าน 7', '', '', '', '', '60', ''],
+  ];
+
+  const { gas, sheets } = createMockGasEnvironment({
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Admin', 'Admin', 'Active'],
+      ['saleA', '123', 'Sale', 'Sale A', 'Active'],
+    ],
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา']],
+    'ลูกค้า': customerRows,
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ยอดสุทธิ']],
+    'รายการค้างส่ง': [['รหัสอ้างอิง', 'วันที่', 'เลขที่ PO', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+  });
+
+  const custSheet = sheets.get('ลูกค้า')!;
+  for (let r = 2; r <= 8; r++) {
+    custSheet.validations.set(`${r}:9`, paymentRule);
+  }
+  // Row 8 paymentTerm is '60' which isn't in ['90','30','30','เงินสด']; single-column update avoids touching unrelated cols
+  custSheet.validations.set('8:7', paymentRule);
+
+  const adminToken = loginToken(gas, 'admin', '1234');
+  const res = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers/bulk-assign-owner',
+    sessionToken: adminToken,
+    body: { customerIds: ['cust-row-8'], ownerUsername: 'saleA' },
+  });
+  assert.equal(res.success, true);
+  assert.equal(custSheet.rows[0][8], 'เจ้าของข้อมูล (Username)');
+  assert.equal(custSheet.rows[7][8], 'saleA');
+  assert.equal(custSheet.rows[7][6], '60');
+  assert.equal(custSheet.validations.has('8:7'), true);
+});
+
+test('bulk-assign-owner does not touch column I when paymentTerm is in column I and appends ownerUsername to column J', () => {
+  const paymentRule = makeListValidationRule(['90', '30', '30', 'เงินสด']);
+  const customerRows: unknown[][] = [
+    ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'สาขา', 'หมายเหตุเดิม', 'เงื่อนไขชำระ'],
+    ['C-1', 'ร้าน 1', '', '', '', '', '', '', '30'],
+    ['C-2', 'ร้าน 2', '', '', '', '', '', '', '30'],
+    ['C-3', 'ร้าน 3', '', '', '', '', '', '', '90'],
+    ['C-4', 'ร้าน 4', '', '', '', '', '', '', 'เงินสด'],
+    ['C-5', 'ร้าน 5', '', '', '', '', '', '', '30'],
+    ['C-6', 'ร้าน 6', '', '', '', '', '', '', '30'],
+    ['C-7', 'ร้าน 7', '', '', '', '', '', '', '60'],
+  ];
+
+  const { gas, sheets } = createMockGasEnvironment({
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Admin', 'Admin', 'Active'],
+      ['saleA', '123', 'Sale', 'Sale A', 'Active'],
+    ],
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา']],
+    'ลูกค้า': customerRows,
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ยอดสุทธิ']],
+    'รายการค้างส่ง': [['รหัสอ้างอิง', 'วันที่', 'เลขที่ PO', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+  });
+
+  const custSheet = sheets.get('ลูกค้า')!;
+  for (let r = 2; r <= 8; r++) {
+    custSheet.validations.set(`${r}:9`, paymentRule);
+  }
+
+  const adminToken = loginToken(gas, 'admin', '1234');
+  const res = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers/bulk-assign-owner',
+    sessionToken: adminToken,
+    body: { customerIds: ['cust-row-8'], ownerUsername: 'saleA' },
+  });
+  assert.equal(res.success, true);
+  assert.equal(custSheet.rows[0][8], 'เงื่อนไขชำระ');
+  assert.equal(custSheet.rows[0][9], 'เจ้าของข้อมูล (Username)');
+  assert.equal(custSheet.rows[7][8], '60');
+  assert.equal(custSheet.rows[7][9], 'saleA');
+  assert.equal(custSheet.validations.has('8:9'), true);
+});
+
+test('bulk-assign-owner avoids hijacking a blank-header column containing payment-term values and preserves username dropdowns', () => {
+  const paymentRule = makeListValidationRule(['90', '30', '30', 'เงินสด']);
+  const customerRows: unknown[][] = [
+    ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ', 'สาขา', ''],
+    ['C-1', 'ร้าน 1', '', '', '', '', '30', '', '90'],
+    ['C-2', 'ร้าน 2', '', '', '', '', '30', '', '30'],
+  ];
+
+  const env1 = createMockGasEnvironment({
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Admin', 'Admin', 'Active'],
+      ['saleA', '123', 'Sale', 'Sale A', 'Active'],
+    ],
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา']],
+    'ลูกค้า': customerRows,
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ยอดสุทธิ']],
+    'รายการค้างส่ง': [['รหัสอ้างอิง', 'วันที่', 'เลขที่ PO', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+  });
+  const sheet1 = env1.sheets.get('ลูกค้า')!;
+  sheet1.validations.set('2:9', paymentRule);
+  sheet1.validations.set('3:9', paymentRule);
+  const token1 = loginToken(env1.gas, 'admin', '1234');
+  const res1 = env1.gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers/bulk-assign-owner',
+    sessionToken: token1,
+    body: { customerIds: ['cust-row-2'], ownerUsername: 'saleA' },
+  });
+  assert.equal(res1.success, true);
+  assert.equal(sheet1.rows[0][8], '');
+  assert.equal(sheet1.rows[1][8], '90');
+  assert.equal(sheet1.validations.has('2:9'), true);
+  assert.equal(sheet1.rows[0][9], 'เจ้าของข้อมูล (Username)');
+  assert.equal(sheet1.rows[1][9], 'saleA');
+
+  // Genuine username dropdown rule is preserved
+  const userDropdown = makeListValidationRule(['saleA', 'saleB']);
+  const env2 = createMockGasEnvironment({
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Admin', 'Admin', 'Active'],
+      ['saleA', '123', 'Sale', 'Sale A', 'Active'],
+    ],
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา']],
+    'ลูกค้า': [
+      ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ', 'สาขา', 'เจ้าของข้อมูล (Username)'],
+      ['C-1', 'ร้าน 1', '', '', '', '', '30', '', ''],
+    ],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ยอดสุทธิ']],
+    'รายการค้างส่ง': [['รหัสอ้างอิง', 'วันที่', 'เลขที่ PO', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+  });
+  const sheet2 = env2.sheets.get('ลูกค้า')!;
+  sheet2.validations.set('2:9', userDropdown);
+  const token2 = loginToken(env2.gas, 'admin', '1234');
+  const res2 = env2.gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers/bulk-assign-owner',
+    sessionToken: token2,
+    body: { customerIds: ['cust-row-2'], ownerUsername: 'saleA' },
+  });
+  assert.equal(res2.success, true);
+  assert.equal(sheet2.rows[1][8], 'saleA');
+  assert.equal(sheet2.validations.has('2:9'), true);
 });
 
 

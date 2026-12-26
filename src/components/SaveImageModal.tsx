@@ -22,7 +22,19 @@ import {
   type ShowDirectoryPickerFn,
   type ShowSaveFilePickerFn,
 } from '../shared/exportImage';
+import { buildPagedExportFilename } from '../shared/quotationPagination';
 import { isTopmostDialog, shouldHandleEscapeKey } from '../shared/keyboardNav';
+
+interface RenderedPageAsset {
+  pageNumber: number;
+  dataUrl: string;
+  blob: Blob;
+}
+
+function getExportPageElements(container: HTMLElement): HTMLElement[] {
+  const pages = Array.from(container.querySelectorAll<HTMLElement>('[data-a4-page="true"]'));
+  return pages.length > 0 ? pages : [container];
+}
 
 interface SaveImageModalProps {
   open: boolean;
@@ -50,16 +62,16 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
   const [blockedReason, setBlockedReason] = useState<
     'iframe-restricted' | 'unsupported' | null
   >(null);
-  const [previewFallbackUrl, setPreviewFallbackUrl] = useState<string | null>(null);
+  const [previewFallbackUrls, setPreviewFallbackUrls] = useState<string[]>([]);
+  const [pageCount, setPageCount] = useState<number>(1);
 
   const cachedRenderRef = useRef<{
     format: ImageExportFormat;
-    dataUrl: string;
-    blob: Blob;
+    assets: RenderedPageAsset[];
   } | null>(null);
   const inFlightRenderRef = useRef<{
     format: ImageExportFormat;
-    promise: Promise<{ dataUrl: string; blob: Blob }>;
+    promise: Promise<RenderedPageAsset[]>;
   } | null>(null);
 
   const capabilities = useMemo(() => detectSavePickerCapabilities(), [open]);
@@ -75,11 +87,13 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
     if (open) {
       setFilename(defaultFilename || 'QT');
       setBlockedReason(null);
-      setPreviewFallbackUrl(null);
+      setPreviewFallbackUrls([]);
       cachedRenderRef.current = null;
       inFlightRenderRef.current = null;
+      const target = exportElementRef.current;
+      setPageCount(target ? getExportPageElements(target).length : 1);
     }
-  }, [open, defaultFilename]);
+  }, [open, defaultFilename, exportElementRef]);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
@@ -98,18 +112,14 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
   }, [open, exporting, onClose]);
 
   const renderElementAssets = useCallback(
-    async (
-      targetFormat: ImageExportFormat
-    ): Promise<{ dataUrl: string; blob: Blob }> => {
+    async (targetFormat: ImageExportFormat): Promise<RenderedPageAsset[]> => {
       if (
         cachedRenderRef.current &&
         cachedRenderRef.current.format === targetFormat &&
-        cachedRenderRef.current.blob.size > 0
+        cachedRenderRef.current.assets.length > 0 &&
+        cachedRenderRef.current.assets.every((a) => a.blob.size > 0)
       ) {
-        return {
-          dataUrl: cachedRenderRef.current.dataUrl,
-          blob: cachedRenderRef.current.blob,
-        };
+        return cachedRenderRef.current.assets;
       }
 
       if (
@@ -127,13 +137,25 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
       }
 
       const task = (async () => {
-        const asset = await renderElementToImageAsset(target, targetFormat);
+        const pageElements = getExportPageElements(target);
+        setPageCount(pageElements.length);
+        const assets: RenderedPageAsset[] = [];
+        for (let i = 0; i < pageElements.length; i++) {
+          const el = pageElements[i];
+          const rawPageNum = Number(el.getAttribute('data-page-number'));
+          const pageNumber = Number.isFinite(rawPageNum) && rawPageNum > 0 ? rawPageNum : i + 1;
+          const rendered = await renderElementToImageAsset(el, targetFormat);
+          assets.push({
+            pageNumber,
+            dataUrl: rendered.dataUrl,
+            blob: rendered.blob,
+          });
+        }
         cachedRenderRef.current = {
           format: targetFormat,
-          dataUrl: asset.dataUrl,
-          blob: asset.blob,
+          assets,
         };
-        return asset;
+        return assets;
       })();
 
       inFlightRenderRef.current = { format: targetFormat, promise: task };
@@ -172,8 +194,24 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
   ) => {
     const dataUrl =
       dataUrlHint ||
-      (cachedRenderRef.current?.blob === blob ? cachedRenderRef.current.dataUrl : '');
+      cachedRenderRef.current?.assets.find((a) => a.blob === blob)?.dataUrl ||
+      '';
     await triggerExportBlobDownload(blob, downloadName, dataUrl);
+  };
+
+  const downloadAllPages = async (
+    assets: RenderedPageAsset[],
+    baseFileName: string
+  ) => {
+    const total = assets.length;
+    for (let i = 0; i < total; i++) {
+      const pageAsset = assets[i];
+      const pageName = buildPagedExportFilename(baseFileName, pageAsset.pageNumber, total);
+      await triggerBrowserDownload(pageAsset.blob, pageName, pageAsset.dataUrl);
+      if (i < total - 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 180));
+      }
+    }
   };
 
   const handleSave = async (mode: SaveExportMode) => {
@@ -192,15 +230,72 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
     setBlockedReason(null);
     try {
       const assets = await renderElementAssets(format);
+      const total = assets.length;
+
+      if (total > 1) {
+        if (mode !== 'download' && typeof win.showDirectoryPicker === 'function') {
+          try {
+            const dirHandle = await win.showDirectoryPicker({
+              id: 'ssk-export-dir',
+              mode: 'readwrite',
+              startIn: 'pictures',
+            });
+            for (const pageAsset of assets) {
+              const pageName = buildPagedExportFilename(
+                finalFileName,
+                pageAsset.pageNumber,
+                total
+              );
+              const fileHandle = await dirHandle.getFileHandle(pageName, { create: true });
+              const writable = await fileHandle.createWritable();
+              try {
+                await writable.write(pageAsset.blob);
+              } finally {
+                await writable.close();
+              }
+            }
+            onClose();
+            onAlert(
+              t('บันทึกสำเร็จ', 'Saved Successfully'),
+              t(
+                `บันทึกครบทั้ง ${total} หน้า ลงในโฟลเดอร์ "${dirHandle.name}" เรียบร้อยแล้ว`,
+                `Saved all ${total} pages into folder "${dirHandle.name}" successfully`
+              ),
+              'success'
+            );
+            return;
+          } catch (dirErr) {
+            const errName = dirErr instanceof Error ? dirErr.name : '';
+            if (errName === 'AbortError') {
+              return;
+            }
+            // Fall through to sequential download when picker is restricted or unsupported
+          }
+        }
+
+        await downloadAllPages(assets, finalFileName);
+        onClose();
+        onAlert(
+          t('ดาวน์โหลดสำเร็จ', 'Download Complete'),
+          t(
+            `บันทึกรูปภาพครบทั้ง ${total} หน้า เรียบร้อยแล้ว (${buildPagedExportFilename(finalFileName, 1, total)} … ${buildPagedExportFilename(finalFileName, total, total)})`,
+            `Saved all ${total} pages successfully (${buildPagedExportFilename(finalFileName, 1, total)} … ${buildPagedExportFilename(finalFileName, total, total)})`
+          ),
+          'success'
+        );
+        return;
+      }
+
+      const singleAsset = assets[0];
       const result = await saveImageWithPrompt({
         filename: finalFileName,
         format,
         mode,
         showDirectoryPicker: win.showDirectoryPicker,
         showSaveFilePicker: win.showSaveFilePicker,
-        getBlob: async () => assets.blob,
+        getBlob: async () => singleAsset.blob,
         triggerDownload: (blob, dlName) =>
-          triggerBrowserDownload(blob, dlName, assets.dataUrl),
+          triggerBrowserDownload(blob, dlName, singleAsset.dataUrl),
       });
 
       if (result.status === 'cancelled') {
@@ -208,7 +303,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
       }
 
       if (result.status === 'blocked') {
-        await triggerBrowserDownload(assets.blob, finalFileName, assets.dataUrl);
+        await triggerBrowserDownload(singleAsset.blob, finalFileName, singleAsset.dataUrl);
         onClose();
         onAlert(
           t('ดาวน์โหลดสำเร็จ', 'Download Complete'),
@@ -253,19 +348,24 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
     } catch {
       try {
         const assets = await renderElementAssets(format);
-        await triggerBrowserDownload(assets.blob, finalFileName, assets.dataUrl);
+        await downloadAllPages(assets, finalFileName);
         onClose();
         onAlert(
           t('ดาวน์โหลดสำเร็จ', 'Download Complete'),
-          t(
-            `บันทึกรูปภาพ ${finalFileName} เรียบร้อยแล้ว`,
-            `Saved ${finalFileName} successfully`
-          ),
+          assets.length > 1
+            ? t(
+                `บันทึกรูปภาพครบทั้ง ${assets.length} หน้า เรียบร้อยแล้ว`,
+                `Saved all ${assets.length} pages successfully`
+              )
+            : t(
+                `บันทึกรูปภาพ ${finalFileName} เรียบร้อยแล้ว`,
+                `Saved ${finalFileName} successfully`
+              ),
           'success'
         );
       } catch (dlErr) {
-        if (cachedRenderRef.current?.dataUrl) {
-          setPreviewFallbackUrl(cachedRenderRef.current.dataUrl);
+        if (cachedRenderRef.current?.assets.length) {
+          setPreviewFallbackUrls(cachedRenderRef.current.assets.map((a) => a.dataUrl));
         }
         onAlert(
           t('ข้อผิดพลาด', 'Error'),
@@ -286,6 +386,10 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
     format,
     defaultFilename || 'QT'
   );
+  const outputSummaryLabel =
+    pageCount > 1
+      ? `${buildPagedExportFilename(finalPreviewName, 1, pageCount)} … ${buildPagedExportFilename(finalPreviewName, pageCount, pageCount)} (${t(`${pageCount} หน้า`, `${pageCount} pages`)})`
+      : finalPreviewName;
 
   return createPortal(
     <div
@@ -346,7 +450,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
               <p className="mt-1.5 text-[11px] text-[var(--macos-text-secondary)] truncate">
                 {t('ไฟล์ที่จะบันทึก:', 'Output file:')}{' '}
                 <strong className="text-[#1D1D1F] dark:text-[#F5F5F7]">
-                  {finalPreviewName}
+                  {outputSummaryLabel}
                 </strong>
               </p>
             </div>
@@ -401,19 +505,24 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
               </div>
             </div>
 
-            {previewFallbackUrl && (
+            {previewFallbackUrls.length > 0 && (
               <div className="macos-inset-group bg-[#F5F5F7] dark:bg-[#1E1E22] p-3 space-y-2">
                 <p className="text-[11px] font-medium text-[var(--macos-text-secondary)]">
                   {t(
                     'แตะค้างที่รูปภาพด้านล่างแล้วเลือก "บันทึกรูปภาพ" หากอุปกรณ์จำกัดการดาวน์โหลดไฟล์:',
-                    'Press and hold the image below to save if your device restricts file downloads:'
+                    'Press and hold each image below to save if your device restricts file downloads:'
                   )}
                 </p>
-                <img
-                  src={previewFallbackUrl}
-                  alt={finalPreviewName}
-                  className="w-full max-h-60 object-contain rounded-lg border border-[var(--macos-hairline)] bg-white"
-                />
+                <div className="space-y-2">
+                  {previewFallbackUrls.map((url, idx) => (
+                    <img
+                      key={idx}
+                      src={url}
+                      alt={buildPagedExportFilename(finalPreviewName, idx + 1, previewFallbackUrls.length)}
+                      className="w-full max-h-60 object-contain rounded-lg border border-[var(--macos-hairline)] bg-white"
+                    />
+                  ))}
+                </div>
               </div>
             )}
 

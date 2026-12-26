@@ -1881,6 +1881,198 @@ function ensureSheetWithHeaders_(ss, tabName, headers) {
   return sheet;
 }
 
+function columnIndexToA1Letter_(colNumber) {
+  var n = Math.max(1, Number(colNumber) || 1);
+  var letters = '';
+  while (n > 0) {
+    var rem = (n - 1) % 26;
+    letters = String.fromCharCode(65 + rem) + letters;
+    n = Math.floor((n - 1) / 26);
+  }
+  return letters || 'A';
+}
+
+function isOwnerLikeColumnKey_(keyName) {
+  return keyName === 'ownerUsername' || keyName === 'createdBy';
+}
+
+function isHeaderMatchingKey_(headerText, aliases, keyName) {
+  if (!aliases || !keyName || !aliases[keyName]) return false;
+  var norm = normalizeHeaderKey_(headerText);
+  if (!norm) return false;
+  var rawAliases = aliases[keyName];
+  for (var i = 0; i < rawAliases.length; i++) {
+    if (normalizeHeaderKey_(rawAliases[i]) === norm) return true;
+  }
+  return false;
+}
+
+function isPaymentTermToken_(val) {
+  var s = String(val === undefined || val === null ? '' : val).trim();
+  if (!s) return false;
+  return (
+    /^\d+\s*(วัน|days?)?$/i.test(s) ||
+    /^(เงินสด|สด|cash|cod|credit|เครดิต|โอน|โอนเงิน)$/i.test(s)
+  );
+}
+
+function isPaymentTermValidationRule_(rule) {
+  if (!rule || typeof rule.getCriteriaType !== 'function' || typeof rule.getCriteriaValues !== 'function') {
+    return false;
+  }
+  try {
+    var criteriaType = rule.getCriteriaType();
+    var valueInListEnum =
+      typeof SpreadsheetApp !== 'undefined' &&
+      SpreadsheetApp &&
+      SpreadsheetApp.DataValidationCriteria
+        ? SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST
+        : 'VALUE_IN_LIST';
+    var typeStr = String(criteriaType || '');
+    if (criteriaType !== valueInListEnum && typeStr !== 'VALUE_IN_LIST') {
+      return false;
+    }
+    var criteriaValues = rule.getCriteriaValues();
+    if (!Array.isArray(criteriaValues) || !Array.isArray(criteriaValues[0])) {
+      return false;
+    }
+    var allowed = criteriaValues[0];
+    var nonEmptyCount = 0;
+    for (var i = 0; i < allowed.length; i++) {
+      var token = String(allowed[i] === undefined || allowed[i] === null ? '' : allowed[i]).trim();
+      if (!token) continue;
+      if (!isPaymentTermToken_(token)) return false;
+      nonEmptyCount += 1;
+    }
+    return nonEmptyCount > 0;
+  } catch (e) {
+    return false;
+  }
+}
+
+function columnHasOnlyPaymentTermOrEmptyValues_(sheet, colNumber, startRow, numRows) {
+  if (!sheet || numRows <= 0) return false;
+  var vals = sheet.getRange(startRow, colNumber, numRows, 1).getDisplayValues();
+  var nonEmpty = 0;
+  for (var i = 0; i < vals.length; i++) {
+    var v = String(vals[i] && vals[i][0] !== undefined ? vals[i][0] : '').trim();
+    if (!v) continue;
+    if (!isPaymentTermToken_(v)) return false;
+    nonEmpty += 1;
+  }
+  return nonEmpty > 0;
+}
+
+function columnHasPaymentTermValidation_(sheet, colNumber, startRow, numRows) {
+  if (!sheet || numRows <= 0) return false;
+  var range = sheet.getRange(startRow, colNumber, numRows, 1);
+  if (!range || typeof range.getDataValidations !== 'function') return false;
+  try {
+    var validations = range.getDataValidations();
+    for (var r = 0; r < validations.length; r++) {
+      if (isPaymentTermValidationRule_(validations[r] && validations[r][0])) {
+        return true;
+      }
+    }
+  } catch (e) {
+    return false;
+  }
+  return false;
+}
+
+function clearStalePaymentValidationOnColumn_(sheet, colNumber, startRow, numRows, headerText, keyName, aliases) {
+  if (!sheet || numRows <= 0 || !isOwnerLikeColumnKey_(keyName)) return 0;
+  if (aliases && aliases.paymentTerm && isHeaderMatchingKey_(headerText, aliases, 'paymentTerm')) {
+    return 0;
+  }
+  if (String(headerText || '').trim() !== '' && !isHeaderMatchingKey_(headerText, aliases, keyName)) {
+    return 0;
+  }
+  var range = sheet.getRange(startRow, colNumber, numRows, 1);
+  if (!range || typeof range.getDataValidations !== 'function' || typeof range.clearDataValidations !== 'function') {
+    return 0;
+  }
+  var validations;
+  try {
+    validations = range.getDataValidations();
+  } catch (e) {
+    return 0;
+  }
+  var clearedCount = 0;
+  var runStart = -1;
+  var runLen = 0;
+  for (var r = 0; r < validations.length; r++) {
+    var isStale = isPaymentTermValidationRule_(validations[r] && validations[r][0]);
+    if (isStale) {
+      if (runStart === -1) {
+        runStart = startRow + r;
+        runLen = 1;
+      } else {
+        runLen += 1;
+      }
+      clearedCount += 1;
+    } else if (runStart !== -1) {
+      sheet.getRange(runStart, colNumber, runLen, 1).clearDataValidations();
+      runStart = -1;
+      runLen = 0;
+    }
+  }
+  if (runStart !== -1) {
+    sheet.getRange(runStart, colNumber, runLen, 1).clearDataValidations();
+  }
+  return clearedCount;
+}
+
+function getFreshHeaderInfo_(sheet, aliases, orderKeys) {
+  if (!sheet) return { isHeader: false, headerRow: [], indices: {} };
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  if (lastRow < 1 || lastCol < 1) return { isHeader: false, headerRow: [], indices: {} };
+  var headerRow = sheet.getRange(1, 1, 1, lastCol).getDisplayValues()[0];
+  var resolved = resolveHeaderColumnMap_(headerRow, aliases, orderKeys);
+  return {
+    isHeader: resolved.isHeader,
+    headerRow: headerRow,
+    indices: resolved.indices
+  };
+}
+
+function writeHeaderCellSafe_(sheet, colNumber, headerText, keyName, aliases) {
+  var cell = sheet.getRange(1, colNumber, 1, 1);
+  if (isOwnerLikeColumnKey_(keyName)) {
+    clearStalePaymentValidationOnColumn_(sheet, colNumber, 1, 1, headerText, keyName, aliases);
+  }
+  cell.setValues([[headerText]]);
+}
+
+function writeOwnerCellSafe_(sheet, rowNum, colIdx, value, headerText, keyName, aliases) {
+  var colNumber = colIdx + 1;
+  var cell = sheet.getRange(rowNum, colNumber, 1, 1);
+  clearStalePaymentValidationOnColumn_(sheet, colNumber, rowNum, 1, headerText, keyName, aliases);
+  try {
+    cell.setValues([[value]]);
+  } catch (err) {
+    var msg = err && err.message ? String(err.message) : String(err || '');
+    if (/data validation/i.test(msg)) {
+      var cleared = clearStalePaymentValidationOnColumn_(sheet, colNumber, rowNum, 1, headerText, keyName, aliases);
+      if (cleared > 0) {
+        cell.setValues([[value]]);
+        return;
+      }
+      var cellRef = columnIndexToA1Letter_(colNumber) + String(rowNum);
+      throw new Error(
+        'ไม่สามารถบันทึกผู้รับผิดชอบลงเซลล์ ' +
+          cellRef +
+          ' (คอลัมน์ "' +
+          String(headerText || keyName) +
+          '") ได้ เนื่องจากมีกฎตรวจสอบข้อมูล (Data Validation) ใน Google Sheet: ' +
+          msg
+      );
+    }
+    throw err;
+  }
+}
+
 function ensureMissingHeaderColumns_(sheet, orderKeys, aliases, defaultHeaders, keysToEnsure) {
   if (!sheet || !keysToEnsure || keysToEnsure.length === 0) return;
   var lastRow = sheet.getLastRow();
@@ -1889,19 +2081,61 @@ function ensureMissingHeaderColumns_(sheet, orderKeys, aliases, defaultHeaders, 
   var headerRow = sheet.getRange(1, 1, 1, lastCol).getDisplayValues()[0];
   var resolved = resolveHeaderColumnMap_(headerRow, aliases, orderKeys);
   if (!resolved.isHeader) return;
-  var toAppend = [];
+  var dirtyHeader = false;
+  var nextAppendCol = headerRow.length + 1;
+  var dataRowCount = lastRow >= 2 ? lastRow - 1 : 0;
+
   for (var i = 0; i < keysToEnsure.length; i++) {
     var k = keysToEnsure[i];
+    var defIdx = orderKeys.indexOf(k);
+    var headerLabel = defIdx >= 0 && defaultHeaders[defIdx] ? defaultHeaders[defIdx] : '';
+    if (!headerLabel) continue;
     var colIdx = resolved.indices[k];
+    var existingHeaderText =
+      colIdx >= 0 && colIdx < headerRow.length ? String(headerRow[colIdx] || '').trim() : '';
+
     if (colIdx === -1 || colIdx >= headerRow.length) {
-      var defIdx = orderKeys.indexOf(k);
-      if (defIdx >= 0 && defaultHeaders[defIdx]) {
-        toAppend.push(defaultHeaders[defIdx]);
+      var targetCol = nextAppendCol;
+      // Avoid claiming an empty-header column that already holds payment-term data/validation
+      if (isOwnerLikeColumnKey_(k) && dataRowCount > 0) {
+        while (
+          columnHasOnlyPaymentTermOrEmptyValues_(sheet, targetCol, 2, dataRowCount) &&
+          columnHasPaymentTermValidation_(sheet, targetCol, 2, dataRowCount)
+        ) {
+          targetCol += 1;
+        }
       }
+      writeHeaderCellSafe_(sheet, targetCol, headerLabel, k, aliases);
+      if (isOwnerLikeColumnKey_(k) && dataRowCount > 0) {
+        clearStalePaymentValidationOnColumn_(sheet, targetCol, 2, dataRowCount, headerLabel, k, aliases);
+      }
+      nextAppendCol = targetCol + 1;
+      dirtyHeader = true;
+    } else if (!existingHeaderText) {
+      // Blank header cell claimed by default index
+      if (
+        isOwnerLikeColumnKey_(k) &&
+        dataRowCount > 0 &&
+        columnHasOnlyPaymentTermOrEmptyValues_(sheet, colIdx + 1, 2, dataRowCount) &&
+        columnHasPaymentTermValidation_(sheet, colIdx + 1, 2, dataRowCount)
+      ) {
+        var fallbackCol = nextAppendCol;
+        writeHeaderCellSafe_(sheet, fallbackCol, headerLabel, k, aliases);
+        clearStalePaymentValidationOnColumn_(sheet, fallbackCol, 2, dataRowCount, headerLabel, k, aliases);
+        nextAppendCol = fallbackCol + 1;
+      } else {
+        writeHeaderCellSafe_(sheet, colIdx + 1, headerLabel, k, aliases);
+        if (isOwnerLikeColumnKey_(k) && dataRowCount > 0) {
+          clearStalePaymentValidationOnColumn_(sheet, colIdx + 1, 2, dataRowCount, headerLabel, k, aliases);
+        }
+      }
+      dirtyHeader = true;
+    } else if (isOwnerLikeColumnKey_(k) && dataRowCount > 0) {
+      clearStalePaymentValidationOnColumn_(sheet, colIdx + 1, 2, dataRowCount, existingHeaderText, k, aliases);
     }
   }
-  if (toAppend.length > 0) {
-    sheet.getRange(1, headerRow.length + 1, 1, toAppend.length).setValues([toAppend]);
+
+  if (dirtyHeader) {
     var ssId =
       REQ_MEMO_ && REQ_MEMO_.ss
         ? REQ_MEMO_.ss.getId()
@@ -5217,8 +5451,16 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
     var nowIso = new Date().toISOString();
 
     var custSheet = ensureSheetWithHeaders_(ss, mapping.customers, CUSTOMER_HEADERS);
-    ensureMissingHeaderColumns_(custSheet, CUSTOMER_ORDER_, CUSTOMER_ALIASES_, CUSTOMER_HEADERS, ['paymentTerm', 'branch', 'ownerUsername']);
-    var custLastCol = Math.max(custSheet.getLastColumn(), CUSTOMER_HEADERS.length);
+    ensureMissingHeaderColumns_(custSheet, CUSTOMER_ORDER_, CUSTOMER_ALIASES_, CUSTOMER_HEADERS, ['ownerUsername']);
+    var custHeaderInfo = getFreshHeaderInfo_(custSheet, CUSTOMER_ALIASES_, CUSTOMER_ORDER_);
+    var custOwnerColIdx = custHeaderInfo.indices.ownerUsername;
+    var custOwnerHeader =
+      custOwnerColIdx >= 0 && custOwnerColIdx < custHeaderInfo.headerRow.length
+        ? String(custHeaderInfo.headerRow[custOwnerColIdx] || '').trim()
+        : '';
+    if (!custHeaderInfo.isHeader || custOwnerColIdx < 0 || !isHeaderMatchingKey_(custOwnerHeader, CUSTOMER_ALIASES_, 'ownerUsername')) {
+      return errRes_(500, 'ไม่พบคอลัมน์ "เจ้าของข้อมูล (Username)" ในแท็บลูกค้า กรุณาตรวจสอบหัวตารางใน Google Sheet');
+    }
 
     for (var ci = 0; ci < customers.length; ci++) {
       var c = customers[ci];
@@ -5230,9 +5472,7 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
       matchedCustomers.push(updatedC);
       var cRowNum = parseInt(String(updatedC.id || '').replace('cust-row-', ''), 10);
       if (!isNaN(cRowNum) && cRowNum >= 2 && cRowNum <= custSheet.getLastRow()) {
-        var existingCustCells = custSheet.getRange(cRowNum, 1, 1, custLastCol).getDisplayValues()[0];
-        var alignedCustCells = buildAlignedCustomerRow_(custSheet, updatedC, existingCustCells);
-        custSheet.getRange(cRowNum, 1, 1, alignedCustCells.length).setValues([alignedCustCells]);
+        writeOwnerCellSafe_(custSheet, cRowNum, custOwnerColIdx, canonicalOwner, custOwnerHeader, 'ownerUsername', CUSTOMER_ALIASES_);
       }
     }
 
@@ -5245,7 +5485,12 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
       var qSheet = ss.getSheetByName(mapping.quotations);
       if (qSheet) {
         ensureMissingHeaderColumns_(qSheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['ownerUsername', 'createdBy']);
-        var qLastCol = Math.max(qSheet.getLastColumn(), QUOTATION_HEADERS.length);
+        var qHeaderInfo = getFreshHeaderInfo_(qSheet, QUOTATION_ALIASES_, QUOTATION_ORDER_);
+        var qOwnerColIdx = qHeaderInfo.indices.ownerUsername;
+        var qOwnerHeader =
+          qOwnerColIdx >= 0 && qOwnerColIdx < qHeaderInfo.headerRow.length
+            ? String(qHeaderInfo.headerRow[qOwnerColIdx] || '').trim()
+            : '';
         for (var qi = 0; qi < quotations.length; qi++) {
           var q = quotations[qi];
           var qMatches = matchedCustomers.some(function (mc) {
@@ -5258,10 +5503,15 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
           quotations[qi] = nextQ;
           updatedQuotationsCount += 1;
           var qRowNum = Number(nextQ._rowNum);
-          if (!isNaN(qRowNum) && qRowNum >= 2 && qRowNum <= qSheet.getLastRow()) {
-            var existingQCells = qSheet.getRange(qRowNum, 1, 1, qLastCol).getDisplayValues()[0];
-            var alignedQCells = buildAlignedQuotationRow_(qSheet, nextQ, existingQCells);
-            qSheet.getRange(qRowNum, 1, 1, alignedQCells.length).setValues([alignedQCells]);
+          if (
+            qHeaderInfo.isHeader &&
+            qOwnerColIdx >= 0 &&
+            isHeaderMatchingKey_(qOwnerHeader, QUOTATION_ALIASES_, 'ownerUsername') &&
+            !isNaN(qRowNum) &&
+            qRowNum >= 2 &&
+            qRowNum <= qSheet.getLastRow()
+          ) {
+            writeOwnerCellSafe_(qSheet, qRowNum, qOwnerColIdx, canonicalOwner, qOwnerHeader, 'ownerUsername', QUOTATION_ALIASES_);
           }
         }
       }
@@ -5272,7 +5522,12 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
       var bSheet = ss.getSheetByName(boTab);
       if (bSheet) {
         ensureMissingHeaderColumns_(bSheet, BACKORDER_ORDER_, BACKORDER_ALIASES_, BACKORDER_HEADERS, ['ownerUsername']);
-        var bLastCol = Math.max(bSheet.getLastColumn(), 1);
+        var bHeaderInfo = getFreshHeaderInfo_(bSheet, BACKORDER_ALIASES_, BACKORDER_ORDER_);
+        var bOwnerColIdx = bHeaderInfo.indices.ownerUsername;
+        var bOwnerHeader =
+          bOwnerColIdx >= 0 && bOwnerColIdx < bHeaderInfo.headerRow.length
+            ? String(bHeaderInfo.headerRow[bOwnerColIdx] || '').trim()
+            : '';
         for (var bi = 0; bi < backorders.length; bi++) {
           var b = backorders[bi];
           var bMatches = matchedCustomers.some(function (mc) {
@@ -5285,10 +5540,15 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
           backorders[bi] = nextB;
           updatedBackordersCount += 1;
           var bRowNum = Number(nextB._rowNum);
-          if (!isNaN(bRowNum) && bRowNum >= 2 && bRowNum <= bSheet.getLastRow()) {
-            var existingBCells = bSheet.getRange(bRowNum, 1, 1, bLastCol).getDisplayValues()[0];
-            var alignedBCells = buildAlignedBackorderRow_(bSheet, nextB, existingBCells);
-            bSheet.getRange(bRowNum, 1, 1, alignedBCells.length).setValues([alignedBCells]);
+          if (
+            bHeaderInfo.isHeader &&
+            bOwnerColIdx >= 0 &&
+            isHeaderMatchingKey_(bOwnerHeader, BACKORDER_ALIASES_, 'ownerUsername') &&
+            !isNaN(bRowNum) &&
+            bRowNum >= 2 &&
+            bRowNum <= bSheet.getLastRow()
+          ) {
+            writeOwnerCellSafe_(bSheet, bRowNum, bOwnerColIdx, canonicalOwner, bOwnerHeader, 'ownerUsername', BACKORDER_ALIASES_);
           }
         }
       }
