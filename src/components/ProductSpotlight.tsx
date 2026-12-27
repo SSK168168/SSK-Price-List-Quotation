@@ -191,7 +191,7 @@ export const ProductSpotlight: React.FC<ProductSpotlightProps> = ({
                 ? { top: `${viewportBox.top}px`, height: `${viewportBox.height}px` }
                 : undefined
             }
-            className="fixed inset-x-0 top-0 h-dvh z-[80] flex items-start justify-center pt-[max(0.75rem,env(safe-area-inset-top))] sm:pt-[min(12vh,6rem)] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-black/32 dark:bg-black/55 backdrop-blur-md print:hidden animate-backdrop-enter"
+            className="fixed inset-x-0 top-0 h-dvh z-[80] flex items-start justify-center pt-[max(0.75rem,var(--safe-area-top))] sm:pt-[min(12vh,6rem)] pl-[max(0.75rem,var(--safe-area-left))] pr-[max(0.75rem,var(--safe-area-right))] pb-[max(0.75rem,var(--safe-area-bottom))] bg-black/32 dark:bg-black/55 backdrop-blur-md print:hidden animate-backdrop-enter"
           >
             <div
               onClick={(e) => e.stopPropagation()}

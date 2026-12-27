@@ -72,6 +72,10 @@ export function AppEntry() {
     } else {
       root.classList.remove('dark');
     }
+    const themeHex = isDark ? '#12151B' : '#F3F5F8';
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+      meta.setAttribute('content', themeHex);
+    });
     try {
       localStorage.setItem('sskTheme', isDark ? 'dark' : 'light');
     } catch {

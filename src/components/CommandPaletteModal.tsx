@@ -243,7 +243,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       aria-modal="true"
       aria-label={t('ค้นหาคำสั่งด่วน', 'Quick Command Palette')}
       onClick={() => setOpen(false)}
-      className="fixed inset-0 z-[80] flex items-start justify-center pt-[max(3.5rem,env(safe-area-inset-top))] sm:pt-[14vh] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-black/32 dark:bg-black/55 backdrop-blur-md print:hidden animate-backdrop-enter"
+      className="fixed inset-0 z-[80] flex items-start justify-center pt-[max(3.5rem,var(--safe-area-top))] sm:pt-[14vh] pl-[max(0.75rem,var(--safe-area-left))] pr-[max(0.75rem,var(--safe-area-right))] pb-[max(0.75rem,var(--safe-area-bottom))] bg-black/32 dark:bg-black/55 backdrop-blur-md print:hidden animate-backdrop-enter"
     >
       <div
         onClick={(e) => e.stopPropagation()}

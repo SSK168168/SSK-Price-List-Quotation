@@ -63,7 +63,7 @@ export const NotificationToasts: React.FC<NotificationToastProps> = ({
 
   return createPortal(
     <div
-      className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] sm:top-[calc(4rem+env(safe-area-inset-top))] left-3 right-3 sm:left-auto sm:right-5 z-[80] flex flex-col gap-2 sm:w-full max-w-sm mx-auto sm:mx-0 pointer-events-none print:hidden"
+      className="fixed top-[calc(3.5rem+var(--safe-area-top))] sm:top-[calc(4rem+var(--safe-area-top))] left-[max(0.75rem,var(--safe-area-left))] right-[max(0.75rem,var(--safe-area-right))] sm:left-auto sm:right-[max(1.25rem,var(--safe-area-right))] z-[80] flex flex-col gap-2 sm:w-full max-w-sm mx-auto sm:mx-0 pointer-events-none print:hidden"
       aria-live="polite"
     >
       {toasts.map((toast) => (
@@ -567,7 +567,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         onClick={onClose}
         aria-hidden="true"
       />
-      <aside className="relative z-10 w-full h-dvh sm:w-[380px] sm:max-w-[calc(100vw-24px)] sm:h-[calc(100dvh-24px)] sm:my-3 sm:mr-3 rounded-none sm:rounded-[20px] bg-[rgba(246,248,252,0.92)] dark:bg-[rgba(24,24,28,0.90)] backdrop-blur-2xl backdrop-saturate-[1.8] border-0 sm:border sm:border-[var(--macos-hairline)] flex flex-col overflow-hidden shadow-[var(--macos-inner-highlight),0_20px_50px_rgba(0,0,0,0.22)] dark:shadow-[var(--macos-inner-highlight),0_24px_60px_rgba(0,0,0,0.58)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:pt-0 sm:pb-0 animate-drawer-right">
+      <aside className="relative z-10 w-full h-dvh sm:w-[380px] sm:max-w-[calc(100vw-24px-var(--safe-area-left)-var(--safe-area-right))] sm:h-[calc(100dvh-max(0.75rem,var(--safe-area-top))-max(0.75rem,var(--safe-area-bottom)))] sm:mt-[max(0.75rem,var(--safe-area-top))] sm:mb-[max(0.75rem,var(--safe-area-bottom))] sm:mr-[max(0.75rem,var(--safe-area-right))] rounded-none sm:rounded-[20px] bg-[rgba(246,248,252,0.92)] dark:bg-[rgba(24,24,28,0.90)] backdrop-blur-2xl backdrop-saturate-[1.8] border-0 sm:border sm:border-[var(--macos-hairline)] flex flex-col overflow-hidden shadow-[var(--macos-inner-highlight),0_20px_50px_rgba(0,0,0,0.22)] dark:shadow-[var(--macos-inner-highlight),0_24px_60px_rgba(0,0,0,0.58)] pt-[var(--safe-area-top)] pb-[var(--safe-area-bottom)] pl-[var(--safe-area-left)] pr-[var(--safe-area-right)] sm:pt-0 sm:pb-0 sm:pl-0 sm:pr-0 animate-drawer-right">
         <div className="shrink-0 px-4 py-3.5 border-b border-[var(--macos-hairline)] bg-white/50 dark:bg-white/[0.04] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-8 h-8 rounded-[10px] bg-[#007AFF]/[0.12] dark:bg-[#0A84FF]/[0.20] flex items-center justify-center shrink-0">

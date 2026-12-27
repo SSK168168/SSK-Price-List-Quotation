@@ -155,9 +155,9 @@ export const HomePage: React.FC<HomePageProps> = ({
       : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scroll-touch flex flex-col gap-3 sm:gap-3.5 pb-4 lg:pb-1 w-full max-w-full overflow-x-hidden">
-      {/* Row 1: macOS Category Cards Section (compact horizontal strip on mobile, 7×2 grid on xl desktop) */}
-      <section className="order-2 lg:order-1 shrink-0 space-y-2">
+    <div className="flex-1 min-h-0 overflow-y-auto scroll-touch flex flex-col gap-2.5 sm:gap-3.5 pb-2.5 sm:pb-4 lg:pb-1 w-full max-w-full overflow-x-hidden">
+      {/* Row 1: macOS Category Cards Section (2-up horizontal snap strip on mobile, balanced grid on sm+) */}
+      <section className="order-2 lg:order-1 shrink-0 space-y-1.5 sm:space-y-2">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-6 h-6 rounded-lg bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 flex items-center justify-center text-[#007AFF] dark:text-[#0A84FF] shrink-0">
@@ -180,9 +180,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           </button>
         </div>
 
-        {/* Horizontal snap-scroll on mobile so primary actions fit above the fold; balanced grid on sm+ */}
+        {/* Horizontal 2-up snap-scroll on mobile so primary actions fit above the fold without clipped edges; balanced grid on sm+ */}
         <div className="relative">
-          <div className={`flex sm:grid ${categoryGridCols} gap-2 sm:gap-2.5 overflow-x-auto sm:overflow-visible snap-x snap-mandatory sm:snap-none pb-1 sm:pb-0 -mx-0.5 px-0.5 sm:mx-0 sm:px-0`}>
+          <div className={`flex sm:grid ${categoryGridCols} gap-2 sm:gap-2.5 overflow-x-auto sm:overflow-visible snap-x snap-mandatory sm:snap-none pb-0.5 sm:pb-0`}>
             {categoryCards.map((cat) => {
               const theme = getCategoryVisualTheme(cat.name, cat.codes);
 
@@ -193,7 +193,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   title={cat.name}
                   data-visual-key={theme.visualKey}
                   onClick={() => onSelectCategory(cat.key)}
-                  className="shrink-0 w-[142px] sm:w-full snap-start text-left macos-panel px-3 py-2.5 hover:-translate-y-[1px] hover:bg-white/95 dark:hover:bg-white/[0.06] hover:border-black/[0.12] dark:hover:border-white/[0.14] transition-[transform,background-color,border-color,box-shadow] duration-150 cursor-pointer group flex flex-col justify-between gap-2 min-w-0 rounded-[18px] overflow-hidden active:scale-[0.985]"
+                  className="shrink-0 w-[calc((100%-0.5rem)/2)] sm:w-full snap-start text-left macos-panel px-3 py-2 sm:py-2.5 hover:-translate-y-[1px] hover:bg-white/95 dark:hover:bg-white/[0.06] hover:border-black/[0.12] dark:hover:border-white/[0.14] transition-[transform,background-color,border-color,box-shadow] duration-150 cursor-pointer group flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0 rounded-[16px] sm:rounded-[18px] overflow-hidden active:scale-[0.985]"
                 >
                   <div className="flex items-center justify-between gap-2 w-full min-w-0">
                     <div
@@ -210,7 +210,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       </div>
                     </div>
                   </div>
-                  <h4 className="text-[12px] sm:text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors leading-[1.35] line-clamp-2 break-words min-h-[2.7em]">
+                  <h4 className="text-[12px] sm:text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-[#007AFF] dark:group-hover:text-[#0A84FF] transition-colors leading-[1.35] line-clamp-2 break-words min-h-[2.6em]">
                     {cat.name}
                   </h4>
                 </button>
@@ -223,8 +223,8 @@ export const HomePage: React.FC<HomePageProps> = ({
       {/* Row 2: On mobile, children join root flex order so Backorder KPI + Quick Actions appear first */}
       <div className="contents lg:order-2 lg:flex-1 lg:min-h-[340px] lg:grid lg:grid-cols-12 lg:gap-3.5 lg:items-stretch">
         {/* Column 1: Recent Activity */}
-        <section className="order-3 shrink-0 lg:order-1 lg:col-span-4 lg:shrink lg:min-h-0 lg:h-full macos-panel p-3.5 sm:p-4 flex flex-col min-w-0 rounded-[20px]">
-          <div className="shrink-0 pb-2.5 border-b border-[var(--macos-hairline-subtle)] flex items-center justify-between gap-2">
+        <section className="order-3 shrink-0 lg:order-1 lg:col-span-4 lg:shrink lg:min-h-0 lg:h-full macos-panel p-3 sm:p-4 flex flex-col min-w-0 rounded-[18px] sm:rounded-[20px]">
+          <div className="shrink-0 pb-2 sm:pb-2.5 border-b border-[var(--macos-hairline-subtle)] flex items-center justify-between gap-2">
             <div className="min-w-0 flex items-center gap-2">
               <div className="w-6 h-6 rounded-lg bg-[#007AFF]/12 dark:bg-[#0A84FF]/18 flex items-center justify-center text-[#007AFF] dark:text-[#0A84FF] shrink-0">
                 <Activity className="w-3.5 h-3.5 shrink-0" />
@@ -340,14 +340,14 @@ export const HomePage: React.FC<HomePageProps> = ({
         </section>
 
         {/* Column 2: Backorder KPI + Quick Shortcuts (first on mobile) */}
-        <div className="order-1 shrink-0 lg:order-2 lg:col-span-3 lg:shrink lg:min-h-0 lg:h-full flex flex-col gap-3 min-w-0">
+        <div className="order-1 shrink-0 lg:order-2 lg:col-span-3 lg:shrink lg:min-h-0 lg:h-full flex flex-col gap-2.5 sm:gap-3 min-w-0">
           {/* Backorder Records KPI Card */}
           <button
             type="button"
             onClick={() => onNavigate('backorder-records')}
-            className="w-full text-left macos-panel p-3.5 sm:p-4 hover:bg-white/90 dark:hover:bg-white/[0.09] transition-all cursor-pointer flex items-center justify-between gap-3 min-w-0 rounded-[20px] active:scale-[0.99] shrink-0"
+            className="w-full text-left macos-panel p-3 sm:p-4 hover:bg-white/90 dark:hover:bg-white/[0.09] transition-all cursor-pointer flex items-center justify-between gap-3 min-w-0 rounded-[18px] sm:rounded-[20px] active:scale-[0.99] shrink-0"
           >
-            <div className="space-y-1 min-w-0">
+            <div className="space-y-0.5 sm:space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                 <span className="text-xs font-semibold text-[var(--macos-text-secondary)]">
                   {t('ยอดรายการค้างส่ง', 'Backorder Records')}
@@ -359,21 +359,21 @@ export const HomePage: React.FC<HomePageProps> = ({
                   {t('รอดำเนินการ', 'Pending')}
                 </span>
               </div>
-              <div className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums leading-tight">
+              <div className="text-[22px] sm:text-[26px] font-bold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums leading-tight">
                 {totalBackorders}{' '}
                 <span className="text-xs font-normal text-[var(--macos-text-secondary)]">
                   {t('รายการ', 'items')}
                 </span>
               </div>
             </div>
-            <div className="w-11 h-11 rounded-xl bg-[#FF9500]/15 text-[#FF9500] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A] flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#FF9500]/15 text-[#FF9500] dark:bg-[#FF9F0A]/18 dark:text-[#FF9F0A] flex items-center justify-center shrink-0 shadow-xs">
               <Truck className="w-5 h-5" />
             </div>
           </button>
 
           {/* Quick Actions Panel */}
-          <section className="shrink-0 lg:flex-1 lg:min-h-0 macos-panel p-3.5 sm:p-4 flex flex-col justify-between gap-3 min-w-0 rounded-[20px]">
-            <div className="space-y-3">
+          <section className="shrink-0 lg:flex-1 lg:min-h-0 macos-panel p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0 rounded-[18px] sm:rounded-[20px]">
+            <div className="space-y-2 sm:space-y-3">
               <div>
                 <h3 className="text-sm font-bold tracking-[-0.015em] text-[#1D1D1F] dark:text-[#F5F5F7]">
                   {t('ทางลัดด่วน', 'Quick Actions')}
@@ -448,8 +448,8 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
 
         {/* Column 3: Latest Quotations & Backorders (replaces duplicate category share chart) */}
-        <section className="order-4 shrink-0 lg:order-3 lg:col-span-5 lg:shrink lg:min-h-0 lg:h-full macos-panel p-3.5 sm:p-4 flex flex-col min-w-0 rounded-[20px]">
-          <div className="shrink-0 pb-2.5 border-b border-[var(--macos-hairline-subtle)] flex flex-wrap items-center justify-between gap-2">
+        <section className="order-4 shrink-0 lg:order-3 lg:col-span-5 lg:shrink lg:min-h-0 lg:h-full macos-panel p-3 sm:p-4 flex flex-col min-w-0 rounded-[18px] sm:rounded-[20px]">
+          <div className="shrink-0 pb-2 sm:pb-2.5 border-b border-[var(--macos-hairline-subtle)] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <div
                 className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${

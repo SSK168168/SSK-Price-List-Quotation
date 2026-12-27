@@ -101,7 +101,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   return (
-    <div className="relative h-dvh w-screen overflow-hidden flex flex-col macos-canvas text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors">
+    <div className="relative h-dvh w-full overflow-hidden flex flex-col macos-canvas text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors">
       {/* Neutral Studio Overhead Key Light */}
       <div
         aria-hidden="true"
@@ -109,7 +109,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       />
 
       {/* Floating macOS 27 Liquid Glass Menu Bar */}
-      <header className="relative z-10 shrink-0 macos-toolbar border-b-0 md:border md:border-[var(--macos-hairline)] md:mx-4 md:mt-3 md:rounded-[18px] pt-[env(safe-area-inset-top)] md:pt-0 px-3 sm:px-5">
+      <header className="relative z-10 shrink-0 w-full md:w-auto macos-toolbar border-b border-[var(--macos-hairline)] md:border md:ml-[max(1rem,var(--safe-area-left))] md:mr-[max(1rem,var(--safe-area-right))] md:mt-[max(0.75rem,var(--safe-area-top))] md:rounded-[18px] pt-[var(--safe-area-top)] md:pt-0 pl-[max(0.75rem,var(--safe-area-left))] pr-[max(0.75rem,var(--safe-area-right))] sm:pl-[max(1.25rem,var(--safe-area-left))] sm:pr-[max(1.25rem,var(--safe-area-right))]">
         <div className="h-12 flex items-center justify-between gap-2 sm:gap-4 max-w-[1440px] mx-auto">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-6 h-6 rounded-md bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 overflow-hidden shrink-0 shadow-xs">
@@ -159,7 +159,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       </header>
 
       {/* Main Centered macOS Sign-In Window */}
-      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto scroll-touch flex flex-col justify-between px-4 py-6 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto scroll-touch flex flex-col justify-between pl-[max(1rem,var(--safe-area-left))] pr-[max(1rem,var(--safe-area-right))] pt-4 pb-[max(1rem,var(--safe-area-bottom))] sm:pt-6 sm:pb-[max(1.5rem,var(--safe-area-bottom))]">
         <div className="w-full max-w-[412px] mx-auto my-auto">
           <div className="macos-sheet rounded-[24px] overflow-hidden animate-modal-enter">
             {/* macOS Window Titlebar with Interactive Traffic Lights */}
@@ -222,9 +222,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </div>
 
             {/* Window Body */}
-            <div className={`p-6 sm:p-7 transition-all duration-300 ${minimized ? 'opacity-40 max-h-24 overflow-hidden' : ''}`}>
-              <div className="text-center mb-6">
-                <div className="inline-flex items-center justify-center w-[80px] h-[80px] rounded-full bg-[#18191B] ring-2 ring-white/90 dark:ring-white/20 shadow-[0_10px_28px_rgba(0,0,0,0.2)] overflow-hidden mb-3.5">
+            <div className={`p-5 sm:p-7 transition-all duration-300 ${minimized ? 'opacity-40 max-h-24 overflow-hidden' : ''}`}>
+              <div className="text-center mb-5 sm:mb-6">
+                <div className="inline-flex items-center justify-center w-16 h-16 sm:w-[80px] sm:h-[80px] rounded-full bg-[#18191B] ring-2 ring-white/90 dark:ring-white/20 shadow-[0_10px_28px_rgba(0,0,0,0.2)] overflow-hidden mb-3 sm:mb-3.5">
                   <img
                     src={logoSrc}
                     alt={t('SSK โลโก้ ห.จ.ก.ศรีสองสกุลโลหะกิจ', 'SSK Logo - Srisongsakul Lohakit')}

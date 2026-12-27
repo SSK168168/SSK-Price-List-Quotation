@@ -16,7 +16,7 @@ export const UndoToastStack: React.FC<UndoToastStackProps> = ({ toasts, onDismis
 
   return (
     <div
-      className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-[85] flex flex-col gap-2 w-[min(92vw,520px)] pointer-events-none no-print"
+      className="fixed bottom-[calc(4.75rem+var(--safe-area-bottom))] md:bottom-[max(1.5rem,var(--safe-area-bottom))] left-1/2 -translate-x-1/2 z-[85] flex flex-col gap-2 w-[min(92vw,520px)] pointer-events-none no-print"
       aria-live="polite"
       aria-atomic="false"
     >
