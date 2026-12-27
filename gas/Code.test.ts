@@ -2950,3 +2950,121 @@ test('GAS bulk-assign-owner falls back to customerRefs.code when Express ID diff
   assert.equal(sheets.get('QuotationHistory')!.rows[2][5], 'Sale03');
 });
 
+test('GAS POST /api/customers syncs customer fields into QuotationHistory sheet (fill_and_changed & overwrite) without clobbering items/totals/notes and skips sync on quote auto-upsert', () => {
+  const sampleItemsJson = JSON.stringify([
+    { id: '1', code: 'P-1', name: 'ค้อน', pkg: '1', unit: 'อัน', basePrice: 100, customPrice: 100, qty: 2 },
+  ]);
+  const { gas, sheets } = createMockGasEnvironment({
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Admin', 'Admin', 'Active'],
+      ['Sale03', '123', 'Sale', 'ธนัช', 'Active'],
+    ],
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา']],
+    'ลูกค้า': [
+      ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ', 'สาขา', 'เจ้าของข้อมูล (Username)'],
+      ['19-7670002', 'ประเสริฐ การค้า 2002 จำกัด', 'ที่อยู่เดิม', '', '', '', '30', 'ราไวย์', 'Sale03'],
+    ],
+    QuotationHistory: [
+      ['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เบอร์โทร', 'การขนส่ง', 'รวมเป็นเงินสุทธิ', 'ข้อมูลสินค้า(JSON)', 'เลขผู้เสียภาษี', 'คิดVAT', 'ยืนราคา(วัน)', 'เงื่อนไขชำระ', 'หมายเหตุเอกสาร', 'ผู้ดูแล', 'เบอร์โทรผู้ดูแล', 'สาขา', 'หมายเหตุภายใน', 'เจ้าของข้อมูล (Username)', 'ผู้สร้าง (Username)'],
+      ['QT6912021', '2026-12-26', '19-7670002', 'ประเสริฐการค้า', 'ที่อยู่เดิม', '', '', 214, sampleItemsJson, '-', 'TRUE', '30', '90', 'หมายเหตุเดิม', 'ธนัช', '081-368-3815', 'ราไวย์', 'โน้ตภายในห้ามหาย', 'Sale03', 'admin'],
+    ],
+    'รายการค้างส่ง': [['รหัสอ้างอิง', 'วันที่', 'เลขที่ PO', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+  });
+
+  const adminToken = loginToken(gas, 'admin', '1234');
+  const qSheet = sheets.get('QuotationHistory')!;
+
+  // 1) Creating a new quotation (which auto-upserts customer internally) must NOT rewrite existing QT6912021
+  const newQuoteRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/quotations',
+    sessionToken: adminToken,
+    body: {
+      expectNew: true,
+      quoteNumber: 'QT6912099',
+      date: '2026-12-27',
+      customerId: '19-7670002',
+      customerName: 'ชื่อชั่วคราวตอนสร้างใบใหม่',
+      customerAddress: 'ที่อยู่ชั่วคราว',
+      customerTaxId: '9999999999999',
+      customerContact: '099-999-9999',
+      customerShipping: 'ขนส่งชั่วคราว',
+      paymentTerm: '60',
+      includeVat: true,
+      grandTotal: 107,
+      items: [{ id: '1', code: 'P-1', name: 'ค้อน', qty: 1, customPrice: 100 }],
+    },
+  });
+  assert.equal(newQuoteRes.success, true);
+  assert.equal(qSheet.rows[1][3], 'ประเสริฐการค้า');
+  assert.equal(qSheet.rows[1][4], 'ที่อยู่เดิม');
+  assert.equal(qSheet.rows[1][9], '-');
+
+  // 2) Edit Customer with fill_and_changed + compactResponse: true updates QuotationHistory cells & returns quotations
+  const fillRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers',
+    sessionToken: adminToken,
+    body: {
+      id: 'cust-row-2',
+      code: '19-7670002',
+      name: 'ประเสริฐ การค้า 2002 จำกัด (ใหม่)',
+      branch: 'ราไวย์',
+      address: '28/3 หมู่ 2 ต.ราไวย์ จ.ภูเก็ต',
+      taxId: '0835560018646',
+      phone: '076-111-222',
+      shipping: 'ภูเก็ตมิตรธรรม',
+      paymentTerm: '30',
+      ownerUsername: 'Sale03',
+      syncQuotationsMode: 'fill_and_changed',
+      compactResponse: true,
+    },
+  });
+  assert.equal(fillRes.success, true);
+  assert.ok(Number(fillRes.syncedQuotationsCount) >= 1);
+  assert.ok(Array.isArray(fillRes.quotations));
+  // Blank fields filled on QT6912021
+  assert.equal(qSheet.rows[1][5], '076-111-222');
+  assert.equal(qSheet.rows[1][6], 'ภูเก็ตมิตรธรรม');
+  assert.equal(qSheet.rows[1][9], '0835560018646');
+  // Differing name, address (vs auto-upserted 'ที่อยู่ชั่วคราว'), and custom paymentTerm preserved under fill_and_changed
+  assert.equal(qSheet.rows[1][3], 'ประเสริฐการค้า');
+  assert.equal(qSheet.rows[1][4], 'ที่อยู่เดิม');
+  assert.equal(qSheet.rows[1][12], '90');
+  // QT6912099 (which matched the auto-upserted customer address 'ที่อยู่ชั่วคราว') IS updated to the new address
+  assert.equal(qSheet.rows[2][4], '28/3 หมู่ 2 ต.ราไวย์ จ.ภูเก็ต');
+  // Protected fields preserved
+  assert.equal(qSheet.rows[1][7], 214);
+  assert.equal(qSheet.rows[1][8], sampleItemsJson);
+  assert.equal(qSheet.rows[1][17], 'โน้ตภายในห้ามหาย');
+  assert.equal(qSheet.rows[1][18], 'Sale03');
+  assert.equal(qSheet.rows[1][19], 'admin');
+
+  // 3) Overwrite mode runs even when the customer row itself is unchanged
+  const overwriteRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers',
+    sessionToken: adminToken,
+    body: {
+      id: 'cust-row-2',
+      code: '19-7670002',
+      name: 'ประเสริฐ การค้า 2002 จำกัด (ใหม่)',
+      branch: 'ราไวย์',
+      address: '28/3 หมู่ 2 ต.ราไวย์ จ.ภูเก็ต',
+      taxId: '0835560018646',
+      phone: '076-111-222',
+      shipping: 'ภูเก็ตมิตรธรรม',
+      paymentTerm: '30',
+      ownerUsername: 'Sale03',
+      syncQuotationsMode: 'overwrite',
+      compactResponse: true,
+    },
+  });
+  assert.equal(overwriteRes.success, true);
+  assert.ok(Number(overwriteRes.syncedQuotationsCount) >= 1);
+  assert.equal(qSheet.rows[1][3], 'ประเสริฐ การค้า 2002 จำกัด (ใหม่)');
+  assert.equal(qSheet.rows[1][12], '30');
+  assert.equal(qSheet.rows[1][8], sampleItemsJson);
+  assert.equal(qSheet.rows[1][17], 'โน้ตภายในห้ามหาย');
+});

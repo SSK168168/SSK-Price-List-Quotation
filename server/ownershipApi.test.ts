@@ -508,6 +508,164 @@ test('Express API and WebSocket enforce signed sessions, per-Sale isolation, cas
       clearOwnerJson.backorders?.find((b) => b.id === 'BO-LEG-01')?.ownerUsername,
       undefined
     );
+
+    // 13. Customer field sync into existing quotations (fill_and_changed / overwrite / none)
+    const syncSeedCustRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        code: 'SYNC-01',
+        name: 'Sync Shop Old',
+        branch: 'HQ',
+        address: 'Old Address',
+        taxId: '',
+        phone: '',
+        shipping: '',
+        paymentTerm: '30',
+        ownerUsername: 'salea',
+      }),
+    });
+    assert.equal(syncSeedCustRes.status, 200);
+    const syncCust = ((await syncSeedCustRes.json()) as { customer: { id: string; code: string } }).customer;
+
+    const syncQuoteRes = await fetch(`${baseUrl}/api/quotations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        quoteNumber: 'QT-SYNC-01',
+        date: '2026-12-27',
+        customerId: syncCust.code,
+        customerName: 'Custom Quote Name',
+        customerAddress: 'Old Address',
+        customerTaxId: '-',
+        customerContact: '',
+        customerShipping: '',
+        paymentTerm: '90',
+        items: [{ id: 'si1', productId: 'p1', code: '01', name: 'Item S', pkg: '1', unit: 'pcs', basePrice: 100, customPrice: 100, qty: 1, customDiscount: '', itemDiscVal: 0, statusMode: 'normal', includeCash: false, cashPercent: '', note: '' }],
+        includeVat: true,
+        expectNew: true,
+      }),
+    });
+    assert.equal(syncQuoteRes.status, 200);
+
+    // Restore customer directory baseline with mode='none' (since saving a quote auto-upserts customer)
+    const resetCustRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        id: syncCust.id,
+        code: syncCust.code,
+        name: 'Sync Shop Old',
+        branch: 'HQ',
+        address: 'Old Address',
+        taxId: '',
+        phone: '',
+        shipping: '',
+        paymentTerm: '30',
+        ownerUsername: 'salea',
+        syncQuotationsMode: 'none',
+      }),
+    });
+    assert.equal(resetCustRes.status, 200);
+
+    // fill_and_changed fills blanks and updates changed address, preserves custom name & term
+    const fillRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        id: syncCust.id,
+        code: syncCust.code,
+        name: 'Sync Shop New',
+        branch: 'HQ',
+        address: 'New Address 99',
+        taxId: '0123456789012',
+        phone: '089-000-1111',
+        shipping: 'Kerry',
+        paymentTerm: '60',
+        ownerUsername: 'salea',
+        syncQuotationsMode: 'fill_and_changed',
+      }),
+    });
+    assert.equal(fillRes.status, 200);
+    const fillJson = (await fillRes.json()) as {
+      syncedQuotationsCount?: number;
+      quotations?: Array<{
+        quoteNumber: string;
+        customerName: string;
+        customerAddress: string;
+        customerTaxId: string;
+        customerContact: string;
+        customerShipping: string;
+        paymentTerm: string;
+      }>;
+    };
+    assert.equal(fillJson.syncedQuotationsCount, 1);
+    const filledQuote = fillJson.quotations?.find((q) => q.quoteNumber === 'QT-SYNC-01');
+    assert.ok(filledQuote);
+    assert.equal(filledQuote.customerName, 'Custom Quote Name');
+    assert.equal(filledQuote.customerAddress, 'New Address 99');
+    assert.equal(filledQuote.customerTaxId, '0123456789012');
+    assert.equal(filledQuote.customerContact, '089-000-1111');
+    assert.equal(filledQuote.customerShipping, 'Kerry');
+    assert.equal(filledQuote.paymentTerm, '90');
+
+    // none leaves quotation untouched even if customer changes
+    const noneRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        id: syncCust.id,
+        code: syncCust.code,
+        name: 'Sync Shop Final',
+        branch: 'HQ',
+        address: 'Ignored Address',
+        taxId: '0123456789012',
+        phone: '089-000-1111',
+        shipping: 'Kerry',
+        paymentTerm: '60',
+        ownerUsername: 'salea',
+        syncQuotationsMode: 'none',
+      }),
+    });
+    assert.equal(noneRes.status, 200);
+    const noneJson = (await noneRes.json()) as { syncedQuotationsCount?: number };
+    assert.equal(noneJson.syncedQuotationsCount || 0, 0);
+    const afterNoneQuote = testStore.getSnapshot().quotations.find((q) => q.quoteNumber === 'QT-SYNC-01');
+    assert.equal(afterNoneQuote?.customerAddress, 'New Address 99');
+
+    // overwrite updates differing fields even when customer row itself doesn't change
+    const overwriteRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        id: syncCust.id,
+        code: syncCust.code,
+        name: 'Sync Shop Final',
+        branch: 'HQ',
+        address: 'Ignored Address',
+        taxId: '0123456789012',
+        phone: '089-000-1111',
+        shipping: 'Kerry',
+        paymentTerm: '60',
+        ownerUsername: 'salea',
+        syncQuotationsMode: 'overwrite',
+      }),
+    });
+    assert.equal(overwriteRes.status, 200);
+    const overwriteJson = (await overwriteRes.json()) as {
+      syncedQuotationsCount?: number;
+      quotations?: Array<{
+        quoteNumber: string;
+        customerName: string;
+        customerAddress: string;
+        paymentTerm: string;
+      }>;
+    };
+    assert.equal(overwriteJson.syncedQuotationsCount, 1);
+    const overwrittenQuote = overwriteJson.quotations?.find((q) => q.quoteNumber === 'QT-SYNC-01');
+    assert.equal(overwrittenQuote?.customerName, 'Sync Shop Final');
+    assert.equal(overwrittenQuote?.customerAddress, 'Ignored Address');
+    assert.equal(overwrittenQuote?.paymentTerm, '60');
   } finally {
     await running.close();
     fs.rmSync(tempDir, { recursive: true, force: true });

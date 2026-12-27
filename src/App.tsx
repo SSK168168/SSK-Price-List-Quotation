@@ -150,6 +150,10 @@ import {
   doesRecordBelongToCustomer,
   normalizeOwnerKey,
 } from './shared/ownershipRules';
+import {
+  syncCustomerFieldsToQuotation,
+  type CustomerQuotationSyncMode,
+} from './shared/customerQuotationSync';
 import { resolvePublicAssetUrl } from './shared/gasRemoteHelpers';
 import { getLocale, type Language } from './shared/i18n';
 import {
@@ -3265,8 +3269,13 @@ export default function App({
     );
   };
 
-  const handleSaveCustomer = async (customer: Partial<Customer>) => {
+  const handleSaveCustomer = async (
+    customer: Partial<Customer>,
+    options?: { syncQuotationsMode?: CustomerQuotationSyncMode }
+  ) => {
     if (!user) return;
+    const requestedSyncMode: CustomerQuotationSyncMode =
+      options?.syncQuotationsMode ?? 'fill_and_changed';
     if (shouldUseOptimisticBackgroundSave()) {
       const rawCode = String(customer.code || '').trim();
       const rawName = String(customer.name || '').trim();
@@ -3316,6 +3325,11 @@ export default function App({
         canAssignCustomerOwners(user.role) &&
         normalizeOwnerKey(existingCustomer?.ownerUsername) !==
           normalizeOwnerKey(optimisticCustomer.ownerUsername);
+      const syncQuotationsMode: CustomerQuotationSyncMode = existingCustomer
+        ? requestedSyncMode
+        : 'none';
+      const shouldUpdateQuotations =
+        Boolean(existingCustomer) && (optimisticOwnerChanged || syncQuotationsMode !== 'none');
 
       setCustomers((prev) =>
         existingCustomer
@@ -3323,36 +3337,57 @@ export default function App({
           : [...prev, optimisticCustomer]
       );
       let optMovedQuotes = 0;
+      let optSyncedQuotes = 0;
       let optMovedBackorders = 0;
-      if (optimisticOwnerChanged && existingCustomer) {
+      if (shouldUpdateQuotations && existingCustomer) {
         const matchTargets = [existingCustomer, optimisticCustomer];
-        setQuotations((prev) =>
-          prev.map((q) => {
-            if (!matchTargets.some((cust) => doesRecordBelongToCustomer(q, cust))) return q;
-            optMovedQuotes += 1;
-            const nextQ: QuotationRecord = { ...q, updatedAt: nowIso };
+        const nextQuotations = prevQuotationsSnapshot.map((q) => {
+          if (!matchTargets.some((cust) => doesRecordBelongToCustomer(q, cust))) return q;
+          let nextQ = q;
+          let touched = false;
+          if (syncQuotationsMode !== 'none') {
+            const syncResult = syncCustomerFieldsToQuotation(
+              nextQ,
+              existingCustomer,
+              optimisticCustomer,
+              syncQuotationsMode
+            );
+            if (syncResult.changed) {
+              nextQ = syncResult.quotation;
+              optSyncedQuotes += 1;
+              touched = true;
+            }
+          }
+          if (optimisticOwnerChanged) {
+            nextQ = { ...nextQ };
             if (optimisticCustomer.ownerUsername) nextQ.ownerUsername = optimisticCustomer.ownerUsername;
             else delete nextQ.ownerUsername;
-            return nextQ;
-          })
-        );
-        if (canViewBackorderRecords(user.role)) {
-          setBackorders((prev) =>
-            prev.map((b) => {
-              if (!matchTargets.some((cust) => doesRecordBelongToCustomer(b, cust))) return b;
-              optMovedBackorders += 1;
-              const nextB: BackorderRecord = { ...b, updatedAt: nowIso };
-              if (optimisticCustomer.ownerUsername) nextB.ownerUsername = optimisticCustomer.ownerUsername;
-              else delete nextB.ownerUsername;
-              return nextB;
-            })
-          );
+            optMovedQuotes += 1;
+            touched = true;
+          }
+          return touched ? { ...nextQ, updatedAt: nowIso } : q;
+        });
+        if (optSyncedQuotes > 0 || optMovedQuotes > 0) {
+          setQuotations(nextQuotations);
+        }
+        if (optimisticOwnerChanged && canViewBackorderRecords(user.role)) {
+          const nextBackorders = prevBackordersSnapshot.map((b) => {
+            if (!matchTargets.some((cust) => doesRecordBelongToCustomer(b, cust))) return b;
+            optMovedBackorders += 1;
+            const nextB: BackorderRecord = { ...b, updatedAt: nowIso };
+            if (optimisticCustomer.ownerUsername) nextB.ownerUsername = optimisticCustomer.ownerUsername;
+            else delete nextB.ownerUsername;
+            return nextB;
+          });
+          if (optMovedBackorders > 0) {
+            setBackorders(nextBackorders);
+          }
         }
         knownHashesRef.current = {
           ...knownHashesRef.current,
           customers: undefined,
-          quotations: undefined,
-          backorders: undefined,
+          ...(optSyncedQuotes > 0 || optMovedQuotes > 0 ? { quotations: undefined } : {}),
+          ...(optimisticOwnerChanged ? { backorders: undefined } : {}),
         };
       } else {
         knownHashesRef.current = { ...knownHashesRef.current, customers: undefined };
@@ -3364,12 +3399,22 @@ export default function App({
         title: customer.id ? 'อัปเดตข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่',
         message: [optimisticCustomer.code, optimisticCustomer.name].filter(Boolean).join(' - '),
       });
+      const optDetailsTh: string[] = [];
+      const optDetailsEn: string[] = [];
+      if (optimisticOwnerChanged && (optMovedQuotes > 0 || optMovedBackorders > 0)) {
+        optDetailsTh.push(`ย้ายใบเสนอราคา ${optMovedQuotes} ฉบับ, ค้างส่ง ${optMovedBackorders} รายการ`);
+        optDetailsEn.push(`${optMovedQuotes} quotations, ${optMovedBackorders} backorders moved`);
+      }
+      if (optSyncedQuotes > 0) {
+        optDetailsTh.push(`อัปเดตข้อมูลลูกค้าในใบเสนอราคา ${optSyncedQuotes} ใบ`);
+        optDetailsEn.push(`updated customer info in ${optSyncedQuotes} quotations`);
+      }
       showAlert(
         t('บันทึกสำเร็จ', 'Saved'),
-        optimisticOwnerChanged && (optMovedQuotes > 0 || optMovedBackorders > 0)
+        optDetailsTh.length > 0
           ? t(
-              `บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว (ย้ายใบเสนอราคา ${optMovedQuotes} ฉบับ, ค้างส่ง ${optMovedBackorders} รายการ)`,
-              `Customer saved (${optMovedQuotes} quotations, ${optMovedBackorders} backorders moved)`
+              `บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว (${optDetailsTh.join(' • ')})`,
+              `Customer saved (${optDetailsEn.join(', ')})`
             )
           : t('บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer saved successfully'),
         'success'
@@ -3377,7 +3422,7 @@ export default function App({
 
       void clientMutationQueue.enqueue({
         label: `upsert-customer:${optimisticCustomer.name}`,
-        execute: () => upsertCustomerRequest(customer, user.username),
+        execute: () => upsertCustomerRequest(customer, user.username, options),
         onSuccess: (res) => {
           if (Array.isArray(res.customers)) {
             setCustomers(res.customers);
@@ -3399,26 +3444,30 @@ export default function App({
             );
           }
           applyMutationMeta(res);
+          const ownerMoved = Boolean(res.ownerChanged || optimisticOwnerChanged);
+          const quotesSynced = Number(res.syncedQuotationsCount || 0) > 0 || optSyncedQuotes > 0;
           void autoPushToSheets(
-            res.ownerChanged || optimisticOwnerChanged
+            ownerMoved
               ? ['customers', 'quotations', 'backorders']
-              : ['customers']
+              : quotesSynced
+                ? ['customers', 'quotations']
+                : ['customers']
           );
         },
         onError: (err) => {
           setCustomers(prevCustomersSnapshot);
-          if (optimisticOwnerChanged) {
+          if (shouldUpdateQuotations) {
             setQuotations(prevQuotationsSnapshot);
-            setBackorders(prevBackordersSnapshot);
-            knownHashesRef.current = {
-              ...knownHashesRef.current,
-              customers: undefined,
-              quotations: undefined,
-              backorders: undefined,
-            };
-          } else {
-            knownHashesRef.current = { ...knownHashesRef.current, customers: undefined };
           }
+          if (optimisticOwnerChanged) {
+            setBackorders(prevBackordersSnapshot);
+          }
+          knownHashesRef.current = {
+            ...knownHashesRef.current,
+            customers: undefined,
+            ...(shouldUpdateQuotations ? { quotations: undefined } : {}),
+            ...(optimisticOwnerChanged ? { backorders: undefined } : {}),
+          };
           showAlert(
             t('ซิงค์ลูกค้าไม่สำเร็จ', 'Customer Sync Failed'),
             err instanceof Error ? err.message : t('ไม่สามารถบันทึกข้อมูลลูกค้าได้ ระบบได้คืนค่าเดิมแล้ว', 'Failed to save customer; reverted.'),
@@ -3430,7 +3479,7 @@ export default function App({
     }
 
     try {
-      const res = await upsertCustomerRequest(customer, user.username);
+      const res = await upsertCustomerRequest(customer, user.username, options);
       if (Array.isArray(res.customers)) {
         setCustomers(res.customers);
       } else if (res.customer) {
@@ -3452,6 +3501,9 @@ export default function App({
         );
       }
       applyMutationMeta(res);
+      const movedQuotes = Number(res.updatedQuotationsCount || 0);
+      const movedBackorders = Number(res.updatedBackordersCount || 0);
+      const syncedQuotes = Number(res.syncedQuotationsCount || 0);
       emitInstantAlert({
         category: 'customer',
         actionType: customer.id ? 'update' : 'create',
@@ -3460,17 +3512,29 @@ export default function App({
         message: [customer.code || res.customer?.code, customer.name || res.customer?.name].filter(Boolean).join(' - '),
       });
       void autoPushToSheets(
-        res.ownerChanged ? ['customers', 'quotations', 'backorders'] : ['customers']
+        res.ownerChanged
+          ? ['customers', 'quotations', 'backorders']
+          : syncedQuotes > 0
+            ? ['customers', 'quotations']
+            : ['customers']
       );
       void refreshAfterMutationIfNoWs();
-      const movedQuotes = Number(res.updatedQuotationsCount || 0);
-      const movedBackorders = Number(res.updatedBackordersCount || 0);
+      const detailsTh: string[] = [];
+      const detailsEn: string[] = [];
+      if (res.ownerChanged && (movedQuotes > 0 || movedBackorders > 0)) {
+        detailsTh.push(`ย้ายใบเสนอราคา ${movedQuotes} ฉบับ, ค้างส่ง ${movedBackorders} รายการ`);
+        detailsEn.push(`${movedQuotes} quotations, ${movedBackorders} backorders moved`);
+      }
+      if (syncedQuotes > 0) {
+        detailsTh.push(`อัปเดตข้อมูลลูกค้าในใบเสนอราคา ${syncedQuotes} ใบ`);
+        detailsEn.push(`updated customer info in ${syncedQuotes} quotations`);
+      }
       showAlert(
         t('บันทึกสำเร็จ', 'Saved'),
-        res.ownerChanged && (movedQuotes > 0 || movedBackorders > 0)
+        detailsTh.length > 0
           ? t(
-              `บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว (ย้ายใบเสนอราคา ${movedQuotes} ฉบับ, ค้างส่ง ${movedBackorders} รายการ)`,
-              `Customer saved (${movedQuotes} quotations, ${movedBackorders} backorders moved)`
+              `บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว (${detailsTh.join(' • ')})`,
+              `Customer saved (${detailsEn.join(', ')})`
             )
           : t('บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer saved successfully'),
         'success'

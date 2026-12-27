@@ -397,7 +397,8 @@ export async function importProductsCsvRequest(
 
 export async function upsertCustomerRequest(
   customer: Partial<Customer>,
-  username: string
+  username: string,
+  options?: { syncQuotationsMode?: 'none' | 'fill_and_changed' | 'overwrite' }
 ) {
   return apiFetch<{
     success: boolean;
@@ -406,6 +407,7 @@ export async function upsertCustomerRequest(
     ownerChanged?: boolean;
     updatedQuotationsCount?: number;
     updatedBackordersCount?: number;
+    syncedQuotationsCount?: number;
     quotations?: QuotationRecord[];
     backorders?: BackorderRecord[];
     notifications?: RealtimeNotification[];
@@ -417,7 +419,11 @@ export async function upsertCustomerRequest(
     '/api/customers',
     {
       method: 'POST',
-      body: JSON.stringify({ ...customer, compactResponse: shouldUseGasTransport() }),
+      body: JSON.stringify({
+        ...customer,
+        ...(options?.syncQuotationsMode ? { syncQuotationsMode: options.syncQuotationsMode } : {}),
+        compactResponse: shouldUseGasTransport(),
+      }),
     },
     username
   );

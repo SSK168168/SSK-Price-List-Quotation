@@ -37,6 +37,7 @@ import {
   type CustomerOwnerFilterValue,
 } from '../shared/customerOwnerFilter';
 import { canAssignCustomerOwners } from '../shared/ownershipRules';
+import type { CustomerQuotationSyncMode } from '../shared/customerQuotationSync';
 import type { NotificationFocusTarget } from '../shared/notificationHelpers';
 import type { AssignableUserOption, Customer, UserRole } from '../shared/types';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -47,7 +48,10 @@ interface CustomersPageProps {
   currentUsername?: string;
   assignableUsers?: AssignableUserOption[];
   focusTarget?: NotificationFocusTarget | null;
-  onSaveCustomer: (customer: Partial<Customer>) => Promise<void>;
+  onSaveCustomer: (
+    customer: Partial<Customer>,
+    options?: { syncQuotationsMode?: CustomerQuotationSyncMode }
+  ) => Promise<void>;
   onDeleteCustomer: (customer: Customer) => void;
   onBulkAssignOwner?: (customerIds: string[], ownerUsername: string) => Promise<void>;
   onStartQuoteForCustomer: (customer: Customer) => void;
@@ -116,6 +120,9 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
   const [shipping, setShipping] = useState('');
   const [paymentTerm, setPaymentTerm] = useState('30');
   const [ownerUsername, setOwnerUsername] = useState('');
+  const [syncQuotationsEnabled, setSyncQuotationsEnabled] = useState(true);
+  const [syncQuotationsMode, setSyncQuotationsMode] =
+    useState<'fill_and_changed' | 'overwrite'>('fill_and_changed');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkOwnerUsername, setBulkOwnerUsername] = useState('');
   const [bulkAssigning, setBulkAssigning] = useState(false);
@@ -307,6 +314,8 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
     setShipping(c.shipping);
     setPaymentTerm(normalizePaymentTermValue(c.paymentTerm));
     setOwnerUsername(String(c.ownerUsername || '').trim());
+    setSyncQuotationsEnabled(true);
+    setSyncQuotationsMode('fill_and_changed');
     setFormOpen(true);
   };
 
@@ -350,18 +359,25 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
     if (!name.trim() && !code.trim()) return;
     setSaving(true);
     try {
-      await onSaveCustomer({
-        id: editing?.id,
-        code: code.trim(),
-        name: name.trim(),
-        branch: branch.trim(),
-        address: address.trim(),
-        taxId: taxId.trim(),
-        phone: phone.trim(),
-        shipping: shipping.trim(),
-        paymentTerm: normalizePaymentTermValue(paymentTerm),
-        ...(canAssignOwner ? { ownerUsername: ownerUsername.trim() } : {}),
-      });
+      await onSaveCustomer(
+        {
+          id: editing?.id,
+          code: code.trim(),
+          name: name.trim(),
+          branch: branch.trim(),
+          address: address.trim(),
+          taxId: taxId.trim(),
+          phone: phone.trim(),
+          shipping: shipping.trim(),
+          paymentTerm: normalizePaymentTermValue(paymentTerm),
+          ...(canAssignOwner ? { ownerUsername: ownerUsername.trim() } : {}),
+        },
+        editing
+          ? {
+              syncQuotationsMode: syncQuotationsEnabled ? syncQuotationsMode : 'none',
+            }
+          : undefined
+      );
       setFormOpen(false);
     } finally {
       setSaving(false);
@@ -1260,6 +1276,55 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                             </option>
                           ))}
                         </select>
+                      </div>
+                    )}
+                    {editing && (
+                      <div className="px-3.5 py-2.5 min-w-0 space-y-2 bg-black/[0.015] dark:bg-white/[0.02]">
+                        <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={syncQuotationsEnabled}
+                            onChange={(e) => setSyncQuotationsEnabled(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 rounded accent-[#007AFF] shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                              {t('อัปเดตข้อมูลลูกค้าในใบเสนอราคาเดิมด้วย', 'Sync customer details to existing quotations')}
+                            </div>
+                            <div className="text-[11px] text-[var(--macos-text-secondary)]">
+                              {t(
+                                'ซิงค์ไปยังประวัติใบเสนอราคา หน้า A4 และ Google Sheets อัตโนมัติ',
+                                'Updates quotation history, A4 view, and Google Sheets'
+                              )}
+                            </div>
+                          </div>
+                        </label>
+                        {syncQuotationsEnabled && (
+                          <div className="flex flex-wrap gap-2 pl-6">
+                            <label className="inline-flex items-center gap-1.5 text-xs text-[#1D1D1F] dark:text-[#F5F5F7] cursor-pointer">
+                              <input
+                                type="radio"
+                                name="syncQuotationsMode"
+                                value="fill_and_changed"
+                                checked={syncQuotationsMode === 'fill_and_changed'}
+                                onChange={() => setSyncQuotationsMode('fill_and_changed')}
+                                className="accent-[#007AFF]"
+                              />
+                              <span>{t('เติมช่องว่าง / ช่องที่แก้', 'Fill blanks & changes')}</span>
+                            </label>
+                            <label className="inline-flex items-center gap-1.5 text-xs text-[#1D1D1F] dark:text-[#F5F5F7] cursor-pointer">
+                              <input
+                                type="radio"
+                                name="syncQuotationsMode"
+                                value="overwrite"
+                                checked={syncQuotationsMode === 'overwrite'}
+                                onChange={() => setSyncQuotationsMode('overwrite')}
+                                className="accent-[#007AFF]"
+                              />
+                              <span>{t('อัปเดตทับข้อมูลเดิมทั้งหมด', 'Overwrite all customer fields')}</span>
+                            </label>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

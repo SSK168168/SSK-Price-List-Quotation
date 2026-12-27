@@ -933,28 +933,37 @@ export async function startServer(options: StartServerOptions = {}) {
         (reqCode && c.code.toLowerCase() === reqCode) ||
         (reqName && c.name.toLowerCase() === reqName)
     );
-    const result = store.upsertCustomer(reqBody, actor.username, false);
+    const rawSyncMode = reqBody.syncQuotationsMode;
+    const syncQuotationsMode =
+      rawSyncMode === 'none' || rawSyncMode === 'fill_and_changed' || rawSyncMode === 'overwrite'
+        ? rawSyncMode
+        : 'fill_and_changed';
+    const result = store.upsertCustomer(reqBody, actor.username, false, { syncQuotationsMode });
     if (!result.success) {
       res.status(result.forbidden ? 403 : 400).json(result);
       return;
     }
     const snap = store.getSnapshot();
+    const quotesTouched = Boolean(result.ownerChanged || (result.syncedQuotationsCount && result.syncedQuotationsCount > 0));
     broadcastCustomersForClients(snap.customers);
-    if (result.ownerChanged) {
+    if (quotesTouched) {
       broadcastQuotationsForClients(snap.quotations, snap.customers);
+    }
+    if (result.ownerChanged) {
       broadcastBackordersForClients(snap.backorders, snap.customers);
     }
     if (snap.auditLogs[0]?.id && snap.auditLogs[0].id !== prevTopAuditId) {
       broadcastToAuditRoles(snap.auditLogs, snap);
     }
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
-    queueServerAutoPush(
-      result.ownerChanged ? ['customers', 'quotations', 'backorders'] : ['customers'],
-      actor.role
-    );
+    const pushTargets: Array<'customers' | 'quotations' | 'backorders'> = ['customers'];
+    if (quotesTouched) pushTargets.push('quotations');
+    if (result.ownerChanged) pushTargets.push('backorders');
+    queueServerAutoPush(pushTargets, actor.role);
     const mirrorBody: Record<string, unknown> = {
       ...reqBody,
-      compactResponse: !result.ownerChanged,
+      syncQuotationsMode,
+      compactResponse: !quotesTouched,
     };
     if (canAssignCustomerOwners(actor.role) && reqBody.ownerUsername !== undefined) {
       mirrorBody.ownerUsername = result.customer.ownerUsername ?? '';
@@ -966,6 +975,16 @@ export async function startServer(options: StartServerOptions = {}) {
       if (prevCustomer.name && prevCustomer.name !== result.customer.name) {
         mirrorBody.previousName = prevCustomer.name;
       }
+      mirrorBody.previousCustomer = {
+        code: prevCustomer.code,
+        name: prevCustomer.name,
+        branch: prevCustomer.branch || '',
+        address: prevCustomer.address || '',
+        taxId: prevCustomer.taxId || '',
+        phone: prevCustomer.phone || '',
+        shipping: prevCustomer.shipping || '',
+        paymentTerm: prevCustomer.paymentTerm || '',
+      };
     }
     gasMirror.enqueueMutation({
       method: 'POST',
@@ -980,8 +999,10 @@ export async function startServer(options: StartServerOptions = {}) {
         ? { auditLogs: filterAuditLogsForActor(actor, snap.auditLogs, snap) }
         : {}),
     };
-    if (result.ownerChanged) {
+    if (quotesTouched) {
       payload.quotations = filterQuotationsForActor(actor, snap.quotations, snap.customers);
+    }
+    if (result.ownerChanged) {
       payload.backorders = filterBackordersForActor(actor, snap.backorders, snap.customers);
     }
     await sendJsonWithOptionalGzip(req, res, payload);

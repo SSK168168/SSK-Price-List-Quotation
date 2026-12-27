@@ -28,6 +28,7 @@ import type { SelectedCopyItem } from '../shared/quotationHistoryHelpers';
 import { formatPrice } from '../shared/quotationMath';
 import { sortQuotationsForHistory } from '../shared/quotationSort';
 import { canDeleteQuotation } from '../shared/ownershipRules';
+import { resolveQuotationForDisplay } from '../shared/customerQuotationSync';
 import type { NotificationFocusTarget } from '../shared/notificationHelpers';
 import type { Customer, QuotationRecord, UserRole } from '../shared/types';
 import { PaginationBar } from './PaginationBar';
@@ -114,9 +115,19 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     return canDeleteQuotation({ username: currentUsername, role: userRole }, q, customers);
   };
 
+  const displayQuotations = useMemo(
+    () => quotations.map((q) => resolveQuotationForDisplay(q, customers)),
+    [quotations, customers]
+  );
+
   const sortedQuotations = useMemo(
-    () => sortQuotationsForHistory(quotations, 'newest'),
-    [quotations]
+    () => sortQuotationsForHistory(displayQuotations, 'newest'),
+    [displayQuotations]
+  );
+
+  const displayPreviewRecord = useMemo(
+    () => (previewRecord ? resolveQuotationForDisplay(previewRecord, customers) : null),
+    [previewRecord, customers]
   );
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
@@ -617,22 +628,22 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                   )}
                   <ResponsiveA4Preview>
                     <QuotationA4Sheet
-                      quoteNumber={previewRecord.quoteNumber}
-                      date={previewRecord.date}
-                      customerId={previewRecord.customerId}
-                      customerName={previewRecord.customerName}
-                      customerBranch={previewRecord.customerBranch}
-                      customerAddress={previewRecord.customerAddress}
-                      customerTaxId={previewRecord.customerTaxId}
-                      customerContact={previewRecord.customerContact}
-                      customerShipping={previewRecord.customerShipping}
-                      validDays={previewRecord.validDays}
-                      paymentTerm={previewRecord.paymentTerm}
-                      note={previewRecord.note}
-                      salesContact={previewRecord.salesContact}
-                      salesPhone={previewRecord.salesPhone}
-                      includeVat={previewRecord.includeVat}
-                      items={previewRecord.items}
+                      quoteNumber={displayPreviewRecord!.quoteNumber}
+                      date={displayPreviewRecord!.date}
+                      customerId={displayPreviewRecord!.customerId}
+                      customerName={displayPreviewRecord!.customerName}
+                      customerBranch={displayPreviewRecord!.customerBranch}
+                      customerAddress={displayPreviewRecord!.customerAddress}
+                      customerTaxId={displayPreviewRecord!.customerTaxId}
+                      customerContact={displayPreviewRecord!.customerContact}
+                      customerShipping={displayPreviewRecord!.customerShipping}
+                      validDays={displayPreviewRecord!.validDays}
+                      paymentTerm={displayPreviewRecord!.paymentTerm}
+                      note={displayPreviewRecord!.note}
+                      salesContact={displayPreviewRecord!.salesContact}
+                      salesPhone={displayPreviewRecord!.salesPhone}
+                      includeVat={displayPreviewRecord!.includeVat}
+                      items={displayPreviewRecord!.items}
                       lang={lang}
                     />
                   </ResponsiveA4Preview>
@@ -669,7 +680,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        printWithQuotationTitle(previewRecord.quoteNumber, previewRecord.customerName)
+                        printWithQuotationTitle(
+                          displayPreviewRecord!.quoteNumber,
+                          displayPreviewRecord!.customerName
+                        )
                       }
                       className="macos-btn-secondary flex-1 sm:flex-none"
                     >
@@ -679,7 +693,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const rec = previewRecord;
+                        const rec = displayPreviewRecord || previewRecord;
                         setPreviewRecord(null);
                         onEditQuotation(rec);
                       }}
@@ -698,22 +712,22 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           <div className="hidden print:block">
             <QuotationA4Sheet
               id="a4-print-root"
-              quoteNumber={previewRecord.quoteNumber}
-              date={previewRecord.date}
-              customerId={previewRecord.customerId}
-              customerName={previewRecord.customerName}
-              customerBranch={previewRecord.customerBranch}
-              customerAddress={previewRecord.customerAddress}
-              customerTaxId={previewRecord.customerTaxId}
-              customerContact={previewRecord.customerContact}
-              customerShipping={previewRecord.customerShipping}
-              validDays={previewRecord.validDays}
-              paymentTerm={previewRecord.paymentTerm}
-              note={previewRecord.note}
-              salesContact={previewRecord.salesContact}
-              salesPhone={previewRecord.salesPhone}
-              includeVat={previewRecord.includeVat}
-              items={previewRecord.items}
+              quoteNumber={displayPreviewRecord!.quoteNumber}
+              date={displayPreviewRecord!.date}
+              customerId={displayPreviewRecord!.customerId}
+              customerName={displayPreviewRecord!.customerName}
+              customerBranch={displayPreviewRecord!.customerBranch}
+              customerAddress={displayPreviewRecord!.customerAddress}
+              customerTaxId={displayPreviewRecord!.customerTaxId}
+              customerContact={displayPreviewRecord!.customerContact}
+              customerShipping={displayPreviewRecord!.customerShipping}
+              validDays={displayPreviewRecord!.validDays}
+              paymentTerm={displayPreviewRecord!.paymentTerm}
+              note={displayPreviewRecord!.note}
+              salesContact={displayPreviewRecord!.salesContact}
+              salesPhone={displayPreviewRecord!.salesPhone}
+              includeVat={displayPreviewRecord!.includeVat}
+              items={displayPreviewRecord!.items}
               lang={lang}
             />
           </div>
@@ -721,22 +735,22 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           <div className="fixed -left-[9999px] top-0 pointer-events-none print:hidden">
             <div ref={exportRef}>
               <QuotationA4Sheet
-                quoteNumber={previewRecord.quoteNumber}
-                date={previewRecord.date}
-                customerId={previewRecord.customerId}
-                customerName={previewRecord.customerName}
-                customerBranch={previewRecord.customerBranch}
-                customerAddress={previewRecord.customerAddress}
-                customerTaxId={previewRecord.customerTaxId}
-                customerContact={previewRecord.customerContact}
-                customerShipping={previewRecord.customerShipping}
-                validDays={previewRecord.validDays}
-                paymentTerm={previewRecord.paymentTerm}
-                note={previewRecord.note}
-                salesContact={previewRecord.salesContact}
-                salesPhone={previewRecord.salesPhone}
-                includeVat={previewRecord.includeVat}
-                items={previewRecord.items}
+                quoteNumber={displayPreviewRecord!.quoteNumber}
+                date={displayPreviewRecord!.date}
+                customerId={displayPreviewRecord!.customerId}
+                customerName={displayPreviewRecord!.customerName}
+                customerBranch={displayPreviewRecord!.customerBranch}
+                customerAddress={displayPreviewRecord!.customerAddress}
+                customerTaxId={displayPreviewRecord!.customerTaxId}
+                customerContact={displayPreviewRecord!.customerContact}
+                customerShipping={displayPreviewRecord!.customerShipping}
+                validDays={displayPreviewRecord!.validDays}
+                paymentTerm={displayPreviewRecord!.paymentTerm}
+                note={displayPreviewRecord!.note}
+                salesContact={displayPreviewRecord!.salesContact}
+                salesPhone={displayPreviewRecord!.salesPhone}
+                includeVat={displayPreviewRecord!.includeVat}
+                items={displayPreviewRecord!.items}
                 lang={lang}
               />
             </div>
@@ -745,8 +759,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           <SaveImageModal
             open={exportModalOpen}
             defaultFilename={buildQuotationExportTitle(
-              previewRecord.quoteNumber,
-              previewRecord.customerName,
+              displayPreviewRecord!.quoteNumber,
+              displayPreviewRecord!.customerName,
               'QT'
             )}
             exportElementRef={exportRef}

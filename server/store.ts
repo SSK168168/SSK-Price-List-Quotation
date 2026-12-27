@@ -24,6 +24,10 @@ import {
 } from '../src/shared/backorderUtils.ts';
 import { mergeQuotationsPreservingOmittedInternalNote } from '../src/shared/quotationHistoryHelpers.ts';
 import {
+  syncCustomerFieldsToQuotation,
+  type CustomerQuotationSyncMode,
+} from '../src/shared/customerQuotationSync.ts';
+import {
   buildBackorderDeleteAuditEntry,
   buildCustomerPaymentTermAuditEntry,
   buildPaymentTermAuditEntry,
@@ -1172,7 +1176,8 @@ export class DataStore {
   public upsertCustomer(
     input: Partial<Customer>,
     actorUsername: string,
-    silentNotification = false
+    silentNotification = false,
+    options?: { syncQuotationsMode?: CustomerQuotationSyncMode }
   ):
     | {
         success: true;
@@ -1180,6 +1185,7 @@ export class DataStore {
         ownerChanged?: boolean;
         updatedQuotationsCount?: number;
         updatedBackordersCount?: number;
+        syncedQuotationsCount?: number;
         quotations?: QuotationRecord[];
         backorders?: BackorderRecord[];
       }
@@ -1309,35 +1315,66 @@ export class DataStore {
       !isSaleRole(actor.role) &&
       prevOwnerKey !== nextOwnerKey;
 
+    const rawSyncMode = options?.syncQuotationsMode;
+    const syncQuotationsMode: CustomerQuotationSyncMode =
+      silentNotification || !isUpdate || !base
+        ? 'none'
+        : rawSyncMode === 'none' || rawSyncMode === 'fill_and_changed' || rawSyncMode === 'overwrite'
+          ? rawSyncMode
+          : 'fill_and_changed';
+
     let updatedQuotationsCount = 0;
     let updatedBackordersCount = 0;
-    if (ownerChanged && base) {
+    let syncedQuotationsCount = 0;
+    if ((ownerChanged || syncQuotationsMode !== 'none') && base) {
       const matchTargets = [base, record];
       this.state.quotations = this.state.quotations.map((q) => {
         const belongs = matchTargets.some((cust) => doesRecordBelongToCustomer(q, cust));
         if (!belongs) return q;
-        const nextQ: QuotationRecord = { ...q, updatedAt: nowIso };
-        if (record.ownerUsername) {
-          nextQ.ownerUsername = record.ownerUsername;
-        } else {
-          delete nextQ.ownerUsername;
+
+        let nextQ: QuotationRecord = q;
+        let dirty = false;
+
+        if (syncQuotationsMode !== 'none') {
+          const synced = syncCustomerFieldsToQuotation(nextQ, base, record, syncQuotationsMode);
+          if (synced.changed) {
+            nextQ = synced.quotation;
+            syncedQuotationsCount += 1;
+            dirty = true;
+          }
         }
-        updatedQuotationsCount += 1;
+
+        if (ownerChanged) {
+          nextQ = { ...nextQ };
+          if (record.ownerUsername) {
+            nextQ.ownerUsername = record.ownerUsername;
+          } else {
+            delete nextQ.ownerUsername;
+          }
+          updatedQuotationsCount += 1;
+          dirty = true;
+        }
+
+        if (dirty) {
+          nextQ = { ...nextQ, updatedAt: nowIso };
+        }
         return nextQ;
       });
 
-      this.state.backorders = (this.state.backorders || []).map((b) => {
-        const belongs = matchTargets.some((cust) => doesRecordBelongToCustomer(b, cust));
-        if (!belongs) return b;
-        const nextB: BackorderRecord = { ...b, updatedAt: nowIso };
-        if (record.ownerUsername) {
-          nextB.ownerUsername = record.ownerUsername;
-        } else {
-          delete nextB.ownerUsername;
-        }
-        updatedBackordersCount += 1;
-        return nextB;
-      });
+      if (ownerChanged) {
+        this.state.backorders = (this.state.backorders || []).map((b) => {
+          const belongs = matchTargets.some((cust) => doesRecordBelongToCustomer(b, cust));
+          if (!belongs) return b;
+          const nextB: BackorderRecord = { ...b, updatedAt: nowIso };
+          if (record.ownerUsername) {
+            nextB.ownerUsername = record.ownerUsername;
+          } else {
+            delete nextB.ownerUsername;
+          }
+          updatedBackordersCount += 1;
+          return nextB;
+        });
+      }
     }
 
     if (!silentNotification && base) {
@@ -1353,12 +1390,18 @@ export class DataStore {
 
     this.persist();
     if (!silentNotification) {
-      const movedSuffix =
-        ownerChanged && (updatedQuotationsCount > 0 || updatedBackordersCount > 0)
-          ? ` (ย้ายใบเสนอราคา ${updatedQuotationsCount} ใบ, ค้างส่ง ${updatedBackordersCount} รายการ ไปยัง ${record.ownerUsername || 'ยังไม่ระบุ'})`
-          : ownerChanged
-            ? ` (เปลี่ยนผู้รับผิดชอบเป็น ${record.ownerUsername || 'ยังไม่ระบุ'})`
-            : '';
+      const parts: string[] = [];
+      if (ownerChanged && (updatedQuotationsCount > 0 || updatedBackordersCount > 0)) {
+        parts.push(
+          `ย้ายใบเสนอราคา ${updatedQuotationsCount} ใบ, ค้างส่ง ${updatedBackordersCount} รายการ ไปยัง ${record.ownerUsername || 'ยังไม่ระบุ'}`
+        );
+      } else if (ownerChanged) {
+        parts.push(`เปลี่ยนผู้รับผิดชอบเป็น ${record.ownerUsername || 'ยังไม่ระบุ'}`);
+      }
+      if (syncedQuotationsCount > 0) {
+        parts.push(`อัปเดตข้อมูลลูกค้าในใบเสนอราคา ${syncedQuotationsCount} ใบ`);
+      }
+      const movedSuffix = parts.length > 0 ? ` (${parts.join(', ')})` : '';
       this.addNotification({
         category: 'customer',
         action: isUpdate ? 'updated' : 'created',
@@ -1369,6 +1412,7 @@ export class DataStore {
         targetOwnerUsername: record.ownerUsername,
       });
     }
+    const quotesTouched = ownerChanged || syncedQuotationsCount > 0;
     return {
       success: true,
       customer: record,
@@ -1377,10 +1421,11 @@ export class DataStore {
             ownerChanged: true,
             updatedQuotationsCount,
             updatedBackordersCount,
-            quotations: [...this.state.quotations],
             backorders: [...(this.state.backorders || [])],
           }
         : {}),
+      ...(syncedQuotationsCount > 0 ? { syncedQuotationsCount } : {}),
+      ...(quotesTouched ? { quotations: [...this.state.quotations] } : {}),
     };
   }
 
