@@ -147,6 +147,8 @@ import { canDeleteAuditLogs, canViewAuditLogs } from './shared/auditLog';
 import {
   canAssignCustomerOwners,
   canDeleteNotificationsRole,
+  doesRecordBelongToCustomer,
+  normalizeOwnerKey,
 } from './shared/ownershipRules';
 import { resolvePublicAssetUrl } from './shared/gasRemoteHelpers';
 import { getLocale, type Language } from './shared/i18n';
@@ -3273,6 +3275,8 @@ export default function App({
         return;
       }
       const prevCustomersSnapshot = customersRef.current;
+      const prevQuotationsSnapshot = quotationsRef.current;
+      const prevBackordersSnapshot = backordersRef.current;
       const existingCustomer = prevCustomersSnapshot.find(
         (c) =>
           (customer.id && c.id === customer.id) ||
@@ -3284,6 +3288,12 @@ export default function App({
         existingCustomer?.code ||
         `CUST-${String(prevCustomersSnapshot.length + 1).padStart(3, '0')}`;
       const optimisticId = existingCustomer?.id || `cust-opt-${Date.now()}`;
+      const nowIso = new Date().toISOString();
+      const nextOwnerValue = canAssignCustomerOwners(user.role)
+        ? customer.ownerUsername !== undefined
+          ? String(customer.ownerUsername || '').trim()
+          : existingCustomer?.ownerUsername
+        : existingCustomer?.ownerUsername || user.username;
       const optimisticCustomer: Customer = {
         id: optimisticId,
         code: generatedCode,
@@ -3298,20 +3308,55 @@ export default function App({
             ? customer.paymentTerm
             : existingCustomer?.paymentTerm || '30'
         ),
-        ownerUsername: canAssignCustomerOwners(user.role)
-          ? customer.ownerUsername !== undefined
-            ? String(customer.ownerUsername || '').trim()
-            : existingCustomer?.ownerUsername
-          : existingCustomer?.ownerUsername || user.username,
-        updatedAt: new Date().toISOString(),
+        ...(nextOwnerValue ? { ownerUsername: nextOwnerValue } : {}),
+        updatedAt: nowIso,
       };
+      const optimisticOwnerChanged =
+        Boolean(existingCustomer) &&
+        canAssignCustomerOwners(user.role) &&
+        normalizeOwnerKey(existingCustomer?.ownerUsername) !==
+          normalizeOwnerKey(optimisticCustomer.ownerUsername);
 
       setCustomers((prev) =>
         existingCustomer
           ? prev.map((c) => (c.id === existingCustomer.id ? optimisticCustomer : c))
           : [...prev, optimisticCustomer]
       );
-      knownHashesRef.current = { ...knownHashesRef.current, customers: undefined };
+      let optMovedQuotes = 0;
+      let optMovedBackorders = 0;
+      if (optimisticOwnerChanged && existingCustomer) {
+        const matchTargets = [existingCustomer, optimisticCustomer];
+        setQuotations((prev) =>
+          prev.map((q) => {
+            if (!matchTargets.some((cust) => doesRecordBelongToCustomer(q, cust))) return q;
+            optMovedQuotes += 1;
+            const nextQ: QuotationRecord = { ...q, updatedAt: nowIso };
+            if (optimisticCustomer.ownerUsername) nextQ.ownerUsername = optimisticCustomer.ownerUsername;
+            else delete nextQ.ownerUsername;
+            return nextQ;
+          })
+        );
+        if (canViewBackorderRecords(user.role)) {
+          setBackorders((prev) =>
+            prev.map((b) => {
+              if (!matchTargets.some((cust) => doesRecordBelongToCustomer(b, cust))) return b;
+              optMovedBackorders += 1;
+              const nextB: BackorderRecord = { ...b, updatedAt: nowIso };
+              if (optimisticCustomer.ownerUsername) nextB.ownerUsername = optimisticCustomer.ownerUsername;
+              else delete nextB.ownerUsername;
+              return nextB;
+            })
+          );
+        }
+        knownHashesRef.current = {
+          ...knownHashesRef.current,
+          customers: undefined,
+          quotations: undefined,
+          backorders: undefined,
+        };
+      } else {
+        knownHashesRef.current = { ...knownHashesRef.current, customers: undefined };
+      }
       emitInstantAlert({
         category: 'customer',
         actionType: customer.id ? 'update' : 'create',
@@ -3319,7 +3364,16 @@ export default function App({
         title: customer.id ? 'อัปเดตข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่',
         message: [optimisticCustomer.code, optimisticCustomer.name].filter(Boolean).join(' - '),
       });
-      showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer saved successfully'), 'success');
+      showAlert(
+        t('บันทึกสำเร็จ', 'Saved'),
+        optimisticOwnerChanged && (optMovedQuotes > 0 || optMovedBackorders > 0)
+          ? t(
+              `บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว (ย้ายใบเสนอราคา ${optMovedQuotes} ฉบับ, ค้างส่ง ${optMovedBackorders} รายการ)`,
+              `Customer saved (${optMovedQuotes} quotations, ${optMovedBackorders} backorders moved)`
+            )
+          : t('บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer saved successfully'),
+        'success'
+      );
 
       void clientMutationQueue.enqueue({
         label: `upsert-customer:${optimisticCustomer.name}`,
@@ -3334,12 +3388,37 @@ export default function App({
               )
             );
           }
+          if (Array.isArray(res.quotations)) {
+            setQuotations((prev) =>
+              mergeQuotationsPreservingOmittedInternalNote(prev, res.quotations!)
+            );
+          }
+          if (Array.isArray(res.backorders) && canViewBackorderRecords(user.role)) {
+            setBackorders((prev) =>
+              mergeBackordersPreservingOmittedImages(prev, res.backorders!)
+            );
+          }
           applyMutationMeta(res);
-          void autoPushToSheets(['customers']);
+          void autoPushToSheets(
+            res.ownerChanged || optimisticOwnerChanged
+              ? ['customers', 'quotations', 'backorders']
+              : ['customers']
+          );
         },
         onError: (err) => {
           setCustomers(prevCustomersSnapshot);
-          knownHashesRef.current = { ...knownHashesRef.current, customers: undefined };
+          if (optimisticOwnerChanged) {
+            setQuotations(prevQuotationsSnapshot);
+            setBackorders(prevBackordersSnapshot);
+            knownHashesRef.current = {
+              ...knownHashesRef.current,
+              customers: undefined,
+              quotations: undefined,
+              backorders: undefined,
+            };
+          } else {
+            knownHashesRef.current = { ...knownHashesRef.current, customers: undefined };
+          }
           showAlert(
             t('ซิงค์ลูกค้าไม่สำเร็จ', 'Customer Sync Failed'),
             err instanceof Error ? err.message : t('ไม่สามารถบันทึกข้อมูลลูกค้าได้ ระบบได้คืนค่าเดิมแล้ว', 'Failed to save customer; reverted.'),
@@ -3362,6 +3441,16 @@ export default function App({
             : [...prev, res.customer];
         });
       }
+      if (Array.isArray(res.quotations)) {
+        setQuotations((prev) =>
+          mergeQuotationsPreservingOmittedInternalNote(prev, res.quotations!)
+        );
+      }
+      if (Array.isArray(res.backorders) && canViewBackorderRecords(user.role)) {
+        setBackorders((prev) =>
+          mergeBackordersPreservingOmittedImages(prev, res.backorders!)
+        );
+      }
       applyMutationMeta(res);
       emitInstantAlert({
         category: 'customer',
@@ -3370,9 +3459,22 @@ export default function App({
         title: customer.id ? 'อัปเดตข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่',
         message: [customer.code || res.customer?.code, customer.name || res.customer?.name].filter(Boolean).join(' - '),
       });
-      void autoPushToSheets(['customers']);
+      void autoPushToSheets(
+        res.ownerChanged ? ['customers', 'quotations', 'backorders'] : ['customers']
+      );
       void refreshAfterMutationIfNoWs();
-      showAlert(t('บันทึกสำเร็จ', 'Saved'), t('บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer saved successfully'), 'success');
+      const movedQuotes = Number(res.updatedQuotationsCount || 0);
+      const movedBackorders = Number(res.updatedBackordersCount || 0);
+      showAlert(
+        t('บันทึกสำเร็จ', 'Saved'),
+        res.ownerChanged && (movedQuotes > 0 || movedBackorders > 0)
+          ? t(
+              `บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว (ย้ายใบเสนอราคา ${movedQuotes} ฉบับ, ค้างส่ง ${movedBackorders} รายการ)`,
+              `Customer saved (${movedQuotes} quotations, ${movedBackorders} backorders moved)`
+            )
+          : t('บันทึกข้อมูลลูกค้าเรียบร้อยแล้ว', 'Customer saved successfully'),
+        'success'
+      );
     } catch (err) {
       showAlert(
         t('ข้อผิดพลาด', 'Error'),

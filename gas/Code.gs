@@ -1144,14 +1144,25 @@ function filterAuditLogsForActorGas_(actor, auditLogs, context) {
   return list.filter(function (entry) { return canViewAuditLogEntryGas_(actor, entry, context); });
 }
 
-function resolveCanonicalOwnerUsernameGas_(ss, mapping, requestedOwner) {
+function resolveCanonicalOwnerUsernameGas_(ss, mapping, requestedOwner, options) {
   var clean = String(requestedOwner === undefined || requestedOwner === null ? '' : requestedOwner).trim();
   if (!clean) return '';
-  var users = readUsers_(ss, mapping.users);
   var key = clean.toLowerCase();
+  var users = readUsers_(ss, mapping.users);
   for (var i = 0; i < users.length; i++) {
     if (String(users[i].username || '').trim().toLowerCase() === key) {
       return users[i].username;
+    }
+  }
+  // Cache-miss guard: refresh Users tab once before concluding the account does not exist.
+  var skipRefresh = options && options.noRefresh === true;
+  if (!skipRefresh && ss && mapping && mapping.users) {
+    invalidateEntityCache_(ss.getId(), 'users', mapping.users);
+    var freshUsers = readUsers_(ss, mapping.users);
+    for (var j = 0; j < freshUsers.length; j++) {
+      if (String(freshUsers[j].username || '').trim().toLowerCase() === key) {
+        return freshUsers[j].username;
+      }
     }
   }
   return '';
@@ -5262,11 +5273,175 @@ function buildAlignedCustomerRow_(sheet, c, existingRowCells) {
   );
 }
 
+function writeCustomerRowSafe_(sheet, rowNum, alignedCells, ownerValue) {
+  var headerInfo = getFreshHeaderInfo_(sheet, CUSTOMER_ALIASES_, CUSTOMER_ORDER_);
+  var ownerColIdx = headerInfo.indices.ownerUsername;
+  var ownerHeader =
+    ownerColIdx >= 0 && ownerColIdx < headerInfo.headerRow.length
+      ? String(headerInfo.headerRow[ownerColIdx] || '').trim()
+      : '';
+  var hasOwnerCol =
+    headerInfo.isHeader &&
+    ownerColIdx >= 0 &&
+    isHeaderMatchingKey_(ownerHeader, CUSTOMER_ALIASES_, 'ownerUsername');
+
+  if (hasOwnerCol) {
+    clearStalePaymentValidationOnColumn_(
+      sheet,
+      ownerColIdx + 1,
+      rowNum,
+      1,
+      ownerHeader,
+      'ownerUsername',
+      CUSTOMER_ALIASES_
+    );
+  }
+
+  try {
+    sheet.getRange(rowNum, 1, 1, alignedCells.length).setValues([alignedCells]);
+  } catch (err) {
+    var msg = err && err.message ? String(err.message) : String(err || '');
+    if (hasOwnerCol && /data validation/i.test(msg)) {
+      var cleared = clearStalePaymentValidationOnColumn_(
+        sheet,
+        ownerColIdx + 1,
+        rowNum,
+        1,
+        ownerHeader,
+        'ownerUsername',
+        CUSTOMER_ALIASES_
+      );
+      if (cleared > 0) {
+        sheet.getRange(rowNum, 1, 1, alignedCells.length).setValues([alignedCells]);
+        return;
+      }
+      // Write non-owner columns first, then let writeOwnerCellSafe_ raise a precise A1 error for the owner cell.
+      for (var c = 0; c < alignedCells.length; c++) {
+        if (c === ownerColIdx) continue;
+        sheet.getRange(rowNum, c + 1, 1, 1).setValues([[alignedCells[c]]]);
+      }
+      writeOwnerCellSafe_(
+        sheet,
+        rowNum,
+        ownerColIdx,
+        ownerValue,
+        ownerHeader,
+        'ownerUsername',
+        CUSTOMER_ALIASES_
+      );
+      return;
+    }
+    throw err;
+  }
+}
+
+function cascadeCustomerOwnerToRecordsGas_(ss, mapping, matchedCustomers, canonicalOwner, nowIso) {
+  var quotations = readQuotations_(ss, mapping.quotations).slice();
+  var boTab = mapping.backorders || DEFAULT_MAPPING.backorders;
+  var backorders = readBackorders_(ss, boTab).slice();
+
+  var updatedQuotationsCount = 0;
+  if (quotations.length > 0) {
+    var qSheet = ss.getSheetByName(mapping.quotations);
+    if (qSheet) {
+      ensureMissingHeaderColumns_(qSheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['ownerUsername', 'createdBy']);
+      var qHeaderInfo = getFreshHeaderInfo_(qSheet, QUOTATION_ALIASES_, QUOTATION_ORDER_);
+      var qOwnerColIdx = qHeaderInfo.indices.ownerUsername;
+      var qOwnerHeader =
+        qOwnerColIdx >= 0 && qOwnerColIdx < qHeaderInfo.headerRow.length
+          ? String(qHeaderInfo.headerRow[qOwnerColIdx] || '').trim()
+          : '';
+      for (var qi = 0; qi < quotations.length; qi++) {
+        var q = quotations[qi];
+        var qMatches = matchedCustomers.some(function (mc) {
+          return doesRecordBelongToCustomerGas_(q, mc);
+        });
+        if (!qMatches) continue;
+        var nextQ = Object.assign({}, q, { updatedAt: nowIso });
+        if (canonicalOwner) nextQ.ownerUsername = canonicalOwner;
+        else delete nextQ.ownerUsername;
+        quotations[qi] = nextQ;
+        updatedQuotationsCount += 1;
+        var qRowNum = Number(nextQ._rowNum);
+        if (
+          qHeaderInfo.isHeader &&
+          qOwnerColIdx >= 0 &&
+          isHeaderMatchingKey_(qOwnerHeader, QUOTATION_ALIASES_, 'ownerUsername') &&
+          !isNaN(qRowNum) &&
+          qRowNum >= 2 &&
+          qRowNum <= qSheet.getLastRow()
+        ) {
+          writeOwnerCellSafe_(qSheet, qRowNum, qOwnerColIdx, canonicalOwner, qOwnerHeader, 'ownerUsername', QUOTATION_ALIASES_);
+        }
+      }
+    }
+  }
+
+  var updatedBackordersCount = 0;
+  if (backorders.length > 0) {
+    var bSheet = ss.getSheetByName(boTab);
+    if (bSheet) {
+      ensureMissingHeaderColumns_(bSheet, BACKORDER_ORDER_, BACKORDER_ALIASES_, BACKORDER_HEADERS, ['ownerUsername']);
+      var bHeaderInfo = getFreshHeaderInfo_(bSheet, BACKORDER_ALIASES_, BACKORDER_ORDER_);
+      var bOwnerColIdx = bHeaderInfo.indices.ownerUsername;
+      var bOwnerHeader =
+        bOwnerColIdx >= 0 && bOwnerColIdx < bHeaderInfo.headerRow.length
+          ? String(bHeaderInfo.headerRow[bOwnerColIdx] || '').trim()
+          : '';
+      for (var bi = 0; bi < backorders.length; bi++) {
+        var b = backorders[bi];
+        var bMatches = matchedCustomers.some(function (mc) {
+          return doesRecordBelongToCustomerGas_(b, mc);
+        });
+        if (!bMatches) continue;
+        var nextB = Object.assign({}, b, { updatedAt: nowIso });
+        if (canonicalOwner) nextB.ownerUsername = canonicalOwner;
+        else delete nextB.ownerUsername;
+        backorders[bi] = nextB;
+        updatedBackordersCount += 1;
+        var bRowNum = Number(nextB._rowNum);
+        if (
+          bHeaderInfo.isHeader &&
+          bOwnerColIdx >= 0 &&
+          isHeaderMatchingKey_(bOwnerHeader, BACKORDER_ALIASES_, 'ownerUsername') &&
+          !isNaN(bRowNum) &&
+          bRowNum >= 2 &&
+          bRowNum <= bSheet.getLastRow()
+        ) {
+          writeOwnerCellSafe_(bSheet, bRowNum, bOwnerColIdx, canonicalOwner, bOwnerHeader, 'ownerUsername', BACKORDER_ALIASES_);
+        }
+      }
+    }
+  }
+
+  var nextQuoteHash = computeQuotationsHash_(quotations);
+  setCachedEntity_(ss.getId(), 'quotations', mapping.quotations, quotations, nextQuoteHash);
+  var nextBoHash = computeBackordersHash_(backorders);
+  setCachedEntity_(ss.getId(), 'backorders', boTab, backorders, nextBoHash);
+  if (REQ_MEMO_) {
+    REQ_MEMO_.quotations = quotations;
+    REQ_MEMO_.quotationsHash = nextQuoteHash;
+    REQ_MEMO_.backorders = backorders;
+    REQ_MEMO_.backordersHash = nextBoHash;
+  }
+
+  return {
+    quotations: quotations,
+    quotationsHash: nextQuoteHash,
+    updatedQuotationsCount: updatedQuotationsCount,
+    backorders: backorders,
+    backordersHash: nextBoHash,
+    updatedBackordersCount: updatedBackordersCount
+  };
+}
+
 function upsertCustomerInternal_(ss, mapping, data, actor) {
   var custMeta = readCustomersWithMeta_(ss, mapping.customers);
   var customers = custMeta.items.slice();
   var rawCode = String(data.code || '').trim();
+  var prevCode = String(data.previousCode || '').trim();
   var name = String(data.name || '').trim();
+  var prevName = String(data.previousName || '').trim();
   if (!name && !rawCode) return { success: false, message: 'กรุณาระบุชื่อลูกค้า' };
   var nowIso = new Date().toISOString();
   var idx = -1;
@@ -5286,10 +5461,26 @@ function upsertCustomerInternal_(ss, mapping, data, actor) {
       }
     }
   }
+  if (idx === -1 && prevCode) {
+    for (var pcIdx = 0; pcIdx < customers.length; pcIdx++) {
+      if (customers[pcIdx].code.toLowerCase() === prevCode.toLowerCase()) {
+        idx = pcIdx;
+        break;
+      }
+    }
+  }
   if (idx === -1 && name) {
     for (var nIdx = 0; nIdx < customers.length; nIdx++) {
       if (customers[nIdx].name.toLowerCase() === name.toLowerCase()) {
         idx = nIdx;
+        break;
+      }
+    }
+  }
+  if (idx === -1 && prevName) {
+    for (var pnIdx = 0; pnIdx < customers.length; pnIdx++) {
+      if (customers[pnIdx].name.toLowerCase() === prevName.toLowerCase()) {
+        idx = pnIdx;
         break;
       }
     }
@@ -5309,7 +5500,19 @@ function upsertCustomerInternal_(ss, mapping, data, actor) {
     if (actorIsSale) {
       nextOwner = base.ownerUsername || '';
     } else if (data.ownerUsername !== undefined) {
-      nextOwner = resolveCanonicalOwnerUsernameGas_(ss, mapping, data.ownerUsername);
+      var reqEditOwner = String(data.ownerUsername === null ? '' : data.ownerUsername).trim();
+      if (reqEditOwner) {
+        nextOwner = resolveCanonicalOwnerUsernameGas_(ss, mapping, reqEditOwner);
+        if (!nextOwner) {
+          return {
+            success: false,
+            status: 400,
+            message: 'ไม่พบบัญชีผู้ใช้งาน "' + reqEditOwner + '" ในระบบ'
+          };
+        }
+      } else {
+        nextOwner = '';
+      }
     } else {
       nextOwner = base.ownerUsername || '';
     }
@@ -5317,7 +5520,19 @@ function upsertCustomerInternal_(ss, mapping, data, actor) {
     if (actorIsSale && actor && actor.username) {
       nextOwner = actor.username;
     } else if (data.ownerUsername !== undefined) {
-      nextOwner = resolveCanonicalOwnerUsernameGas_(ss, mapping, data.ownerUsername);
+      var reqNewOwner = String(data.ownerUsername === null ? '' : data.ownerUsername).trim();
+      if (reqNewOwner) {
+        nextOwner = resolveCanonicalOwnerUsernameGas_(ss, mapping, reqNewOwner);
+        if (!nextOwner) {
+          return {
+            success: false,
+            status: 400,
+            message: 'ไม่พบบัญชีผู้ใช้งาน "' + reqNewOwner + '" ในระบบ'
+          };
+        }
+      } else {
+        nextOwner = '';
+      }
     }
   }
 
@@ -5338,6 +5553,10 @@ function upsertCustomerInternal_(ss, mapping, data, actor) {
     record.ownerUsername = nextOwner;
   }
 
+  var prevOwnerKey = normalizeOwnerKey_(base ? base.ownerUsername : '');
+  var nextOwnerKey = normalizeOwnerKey_(record.ownerUsername);
+  var ownerChanged = Boolean(base) && !actorIsSale && prevOwnerKey !== nextOwnerKey;
+
   if (
     base &&
     base.code === record.code &&
@@ -5355,7 +5574,8 @@ function upsertCustomerInternal_(ss, mapping, data, actor) {
       customer: base,
       customers: customers,
       hash: custMeta.hash,
-      changed: false
+      changed: false,
+      ownerChanged: false
     };
   }
 
@@ -5371,7 +5591,7 @@ function upsertCustomerInternal_(ss, mapping, data, actor) {
       var lastCol = Math.max(sheet.getLastColumn(), CUSTOMER_HEADERS.length);
       var existingCells = sheet.getRange(rowNum, 1, 1, lastCol).getDisplayValues()[0];
       var alignedCells = buildAlignedCustomerRow_(sheet, record, existingCells);
-      sheet.getRange(rowNum, 1, 1, alignedCells.length).setValues([alignedCells]);
+      writeCustomerRowSafe_(sheet, rowNum, alignedCells, record.ownerUsername || '');
       customers[idx] = record;
     } else {
       customers[idx] = record;
@@ -5386,8 +5606,9 @@ function upsertCustomerInternal_(ss, mapping, data, actor) {
     }
   } else {
     var newCells = buildAlignedCustomerRow_(sheet, record);
-    sheet.appendRow(newCells);
-    record.id = 'cust-row-' + sheet.getLastRow();
+    var nextRowNum = Math.max(2, sheet.getLastRow() + 1);
+    writeCustomerRowSafe_(sheet, nextRowNum, newCells, record.ownerUsername || '');
+    record.id = 'cust-row-' + nextRowNum;
     customers.push(record);
   }
   var nextCustHash = computeCustomersHash_(customers);
@@ -5396,14 +5617,36 @@ function upsertCustomerInternal_(ss, mapping, data, actor) {
     REQ_MEMO_.customers = customers;
     REQ_MEMO_.customersHash = nextCustHash;
   }
-  return {
+
+  var cascadeResult = null;
+  if (ownerChanged && base) {
+    cascadeResult = cascadeCustomerOwnerToRecordsGas_(
+      ss,
+      mapping,
+      [base, record],
+      record.ownerUsername || '',
+      nowIso
+    );
+  }
+
+  var out = {
     success: true,
     customer: record,
     customers: customers,
     hash: nextCustHash,
     changed: true,
+    ownerChanged: ownerChanged,
     previousPaymentTerm: base ? base.paymentTerm : null
   };
+  if (cascadeResult) {
+    out.updatedQuotationsCount = cascadeResult.updatedQuotationsCount;
+    out.updatedBackordersCount = cascadeResult.updatedBackordersCount;
+    out.quotations = cascadeResult.quotations;
+    out.quotationsHash = cascadeResult.quotationsHash;
+    out.backorders = cascadeResult.backorders;
+    out.backordersHash = cascadeResult.backordersHash;
+  }
+  return out;
 }
 
 function handleUpsertCustomer_(ss, mapping, actor, clientId, body) {
@@ -5432,6 +5675,17 @@ function handleUpsertCustomer_(ss, mapping, actor, clientId, body) {
         latestAuditLogs = appendAuditLog_(termAudit);
       }
     }
+    var notifMessage = actor.username + ': ' + res.customer.name;
+    if (res.ownerChanged) {
+      var movedQ = Number(res.updatedQuotationsCount || 0);
+      var movedB = Number(res.updatedBackordersCount || 0);
+      var ownerLabel = res.customer.ownerUsername || 'ยังไม่ระบุ';
+      if (movedQ > 0 || movedB > 0) {
+        notifMessage += ' (ย้ายใบเสนอราคา ' + movedQ + ' ใบ, ค้างส่ง ' + movedB + ' รายการ ไปยัง ' + ownerLabel + ')';
+      } else {
+        notifMessage += ' (เปลี่ยนผู้รับผิดชอบเป็น ' + ownerLabel + ')';
+      }
+    }
     var meta = saveMetaBatch_(
       ss,
       mapping,
@@ -5440,17 +5694,19 @@ function handleUpsertCustomer_(ss, mapping, actor, clientId, body) {
       'customer',
       'updated',
       'บันทึกข้อมูลลูกค้า',
-      actor.username + ': ' + res.customer.name,
+      notifMessage,
       actor.username,
       res.customer.id,
       res.customer.ownerUsername || ''
     );
     var visibleCustomers = filterCustomersForActorGas_(actor, res.customers);
     var scopedCustHash = computeCustomersHash_(visibleCustomers);
+    var allQuotations = res.quotations || readQuotations_(ss, mapping.quotations);
+    var allBackorders = res.backorders || readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders);
     var fullCtx = {
       customers: res.customers,
-      quotations: readQuotations_(ss, mapping.quotations),
-      backorders: readBackorders_(ss, mapping.backorders || DEFAULT_MAPPING.backorders)
+      quotations: allQuotations,
+      backorders: allBackorders
     };
     var visibleNotifs = filterNotificationsForActorGas_(actor, meta.notifications, fullCtx);
     var out = {
@@ -5462,6 +5718,17 @@ function handleUpsertCustomer_(ss, mapping, actor, clientId, body) {
       onlineUsers: touchPresence_(actor, clientId),
       hashes: { customers: scopedCustHash }
     };
+    if (res.ownerChanged) {
+      var visibleQuotes = filterQuotationsForActorGas_(actor, allQuotations, res.customers);
+      var visibleBackorders = filterBackordersForActorGas_(actor, allBackorders, res.customers);
+      out.ownerChanged = true;
+      out.updatedQuotationsCount = Number(res.updatedQuotationsCount || 0);
+      out.updatedBackordersCount = Number(res.updatedBackordersCount || 0);
+      out.quotations = visibleQuotes;
+      out.backorders = visibleBackorders;
+      out.hashes.quotations = computeQuotationsHash_(visibleQuotes);
+      out.hashes.backorders = computeBackordersHash_(visibleBackorders);
+    }
     if (latestAuditLogs && canViewAuditLogsGas_(actor.role)) {
       var visibleLogs = filterAuditLogsForActorGas_(actor, latestAuditLogs, fullCtx);
       out.auditLogs = visibleLogs;
@@ -5481,7 +5748,10 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
     return errRes_(403, 'เฉพาะ Admin หรือ Super Admin เท่านั้นที่กำหนดผู้รับผิดชอบลูกค้าได้');
   }
   var customerIds = Array.isArray(body.customerIds) ? body.customerIds : [];
+  var customerRefs = Array.isArray(body.customerRefs) ? body.customerRefs : [];
   var idMap = {};
+  var codeMap = {};
+  var nameMap = {};
   var idCount = 0;
   for (var i = 0; i < customerIds.length; i++) {
     var cleanId = String(customerIds[i] || '').trim();
@@ -5490,7 +5760,26 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
       idCount += 1;
     }
   }
-  if (idCount === 0) {
+  var refCount = 0;
+  for (var ri = 0; ri < customerRefs.length; ri++) {
+    var ref = customerRefs[ri];
+    if (!ref || typeof ref !== 'object') continue;
+    var refId = String(ref.id || '').trim();
+    var refCode = String(ref.code || '').trim().toLowerCase();
+    var refName = String(ref.name || '').trim().toLowerCase();
+    if (refId && !idMap[refId]) {
+      idMap[refId] = true;
+      idCount += 1;
+    }
+    if (refCode) {
+      codeMap[refCode] = true;
+      refCount += 1;
+    } else if (refName) {
+      nameMap[refName] = true;
+      refCount += 1;
+    }
+  }
+  if (idCount === 0 && refCount === 0) {
     return errRes_(400, 'กรุณาเลือกลูกค้าอย่างน้อย 1 รายการ');
   }
   var requestedOwner = String(body.ownerUsername !== undefined ? body.ownerUsername : '').trim();
@@ -5506,9 +5795,6 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
     var customers = readCustomers_(ss, mapping.customers).slice();
-    var quotations = readQuotations_(ss, mapping.quotations).slice();
-    var boTab = mapping.backorders || DEFAULT_MAPPING.backorders;
-    var backorders = readBackorders_(ss, boTab).slice();
     var matchedCustomers = [];
     var nowIso = new Date().toISOString();
 
@@ -5526,7 +5812,14 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
 
     for (var ci = 0; ci < customers.length; ci++) {
       var c = customers[ci];
-      if (!c || !idMap[c.id]) continue;
+      if (!c) continue;
+      var cCodeKey = String(c.code || '').trim().toLowerCase();
+      var cNameKey = String(c.name || '').trim().toLowerCase();
+      var isMatched =
+        Boolean(idMap[c.id]) ||
+        Boolean(cCodeKey && codeMap[cCodeKey]) ||
+        Boolean(!cCodeKey && cNameKey && nameMap[cNameKey]);
+      if (!isMatched) continue;
       var updatedC = Object.assign({}, c, { updatedAt: nowIso });
       if (canonicalOwner) updatedC.ownerUsername = canonicalOwner;
       else delete updatedC.ownerUsername;
@@ -5542,94 +5835,20 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
       return errRes_(400, 'ไม่พบลูกค้าที่เลือกในระบบ');
     }
 
-    var updatedQuotationsCount = 0;
-    if (quotations.length > 0) {
-      var qSheet = ss.getSheetByName(mapping.quotations);
-      if (qSheet) {
-        ensureMissingHeaderColumns_(qSheet, QUOTATION_ORDER_, QUOTATION_ALIASES_, QUOTATION_HEADERS, ['ownerUsername', 'createdBy']);
-        var qHeaderInfo = getFreshHeaderInfo_(qSheet, QUOTATION_ALIASES_, QUOTATION_ORDER_);
-        var qOwnerColIdx = qHeaderInfo.indices.ownerUsername;
-        var qOwnerHeader =
-          qOwnerColIdx >= 0 && qOwnerColIdx < qHeaderInfo.headerRow.length
-            ? String(qHeaderInfo.headerRow[qOwnerColIdx] || '').trim()
-            : '';
-        for (var qi = 0; qi < quotations.length; qi++) {
-          var q = quotations[qi];
-          var qMatches = matchedCustomers.some(function (mc) {
-            return doesRecordBelongToCustomerGas_(q, mc);
-          });
-          if (!qMatches) continue;
-          var nextQ = Object.assign({}, q, { updatedAt: nowIso });
-          if (canonicalOwner) nextQ.ownerUsername = canonicalOwner;
-          else delete nextQ.ownerUsername;
-          quotations[qi] = nextQ;
-          updatedQuotationsCount += 1;
-          var qRowNum = Number(nextQ._rowNum);
-          if (
-            qHeaderInfo.isHeader &&
-            qOwnerColIdx >= 0 &&
-            isHeaderMatchingKey_(qOwnerHeader, QUOTATION_ALIASES_, 'ownerUsername') &&
-            !isNaN(qRowNum) &&
-            qRowNum >= 2 &&
-            qRowNum <= qSheet.getLastRow()
-          ) {
-            writeOwnerCellSafe_(qSheet, qRowNum, qOwnerColIdx, canonicalOwner, qOwnerHeader, 'ownerUsername', QUOTATION_ALIASES_);
-          }
-        }
-      }
-    }
-
-    var updatedBackordersCount = 0;
-    if (backorders.length > 0) {
-      var bSheet = ss.getSheetByName(boTab);
-      if (bSheet) {
-        ensureMissingHeaderColumns_(bSheet, BACKORDER_ORDER_, BACKORDER_ALIASES_, BACKORDER_HEADERS, ['ownerUsername']);
-        var bHeaderInfo = getFreshHeaderInfo_(bSheet, BACKORDER_ALIASES_, BACKORDER_ORDER_);
-        var bOwnerColIdx = bHeaderInfo.indices.ownerUsername;
-        var bOwnerHeader =
-          bOwnerColIdx >= 0 && bOwnerColIdx < bHeaderInfo.headerRow.length
-            ? String(bHeaderInfo.headerRow[bOwnerColIdx] || '').trim()
-            : '';
-        for (var bi = 0; bi < backorders.length; bi++) {
-          var b = backorders[bi];
-          var bMatches = matchedCustomers.some(function (mc) {
-            return doesRecordBelongToCustomerGas_(b, mc);
-          });
-          if (!bMatches) continue;
-          var nextB = Object.assign({}, b, { updatedAt: nowIso });
-          if (canonicalOwner) nextB.ownerUsername = canonicalOwner;
-          else delete nextB.ownerUsername;
-          backorders[bi] = nextB;
-          updatedBackordersCount += 1;
-          var bRowNum = Number(nextB._rowNum);
-          if (
-            bHeaderInfo.isHeader &&
-            bOwnerColIdx >= 0 &&
-            isHeaderMatchingKey_(bOwnerHeader, BACKORDER_ALIASES_, 'ownerUsername') &&
-            !isNaN(bRowNum) &&
-            bRowNum >= 2 &&
-            bRowNum <= bSheet.getLastRow()
-          ) {
-            writeOwnerCellSafe_(bSheet, bRowNum, bOwnerColIdx, canonicalOwner, bOwnerHeader, 'ownerUsername', BACKORDER_ALIASES_);
-          }
-        }
-      }
-    }
-
     var nextCustHash = computeCustomersHash_(customers);
     setCachedEntity_(ss.getId(), 'customers', mapping.customers, customers, nextCustHash);
-    var nextQuoteHash = computeQuotationsHash_(quotations);
-    setCachedEntity_(ss.getId(), 'quotations', mapping.quotations, quotations, nextQuoteHash);
-    var nextBoHash = computeBackordersHash_(backorders);
-    setCachedEntity_(ss.getId(), 'backorders', boTab, backorders, nextBoHash);
     if (REQ_MEMO_) {
       REQ_MEMO_.customers = customers;
       REQ_MEMO_.customersHash = nextCustHash;
-      REQ_MEMO_.quotations = quotations;
-      REQ_MEMO_.quotationsHash = nextQuoteHash;
-      REQ_MEMO_.backorders = backorders;
-      REQ_MEMO_.backordersHash = nextBoHash;
     }
+
+    var cascadeResult = cascadeCustomerOwnerToRecordsGas_(
+      ss,
+      mapping,
+      matchedCustomers,
+      canonicalOwner,
+      nowIso
+    );
 
     var ownerLabel = canonicalOwner || 'ไม่ระบุเจ้าของ (เห็นเฉพาะ Admin)';
     var meta = saveMetaBatch_(
@@ -5640,7 +5859,7 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
       'customer',
       'updated',
       'กำหนดผู้รับผิดชอบลูกค้า',
-      actor.username + ' ย้ายลูกค้า ' + matchedCustomers.length + ' ราย (พร้อมใบเสนอราคา ' + updatedQuotationsCount + ' ใบ, ค้างส่ง ' + updatedBackordersCount + ' รายการ) ไปยัง ' + ownerLabel,
+      actor.username + ' ย้ายลูกค้า ' + matchedCustomers.length + ' ราย (พร้อมใบเสนอราคา ' + cascadeResult.updatedQuotationsCount + ' ใบ, ค้างส่ง ' + cascadeResult.updatedBackordersCount + ' รายการ) ไปยัง ' + ownerLabel,
       actor.username,
       matchedCustomers[0].id,
       canonicalOwner
@@ -5650,19 +5869,19 @@ function handleBulkAssignCustomerOwners_(ss, mapping, actor, clientId, body) {
       success: true,
       status: 200,
       assignedCount: matchedCustomers.length,
-      updatedQuotationsCount: updatedQuotationsCount,
-      updatedBackordersCount: updatedBackordersCount,
+      updatedQuotationsCount: cascadeResult.updatedQuotationsCount,
+      updatedBackordersCount: cascadeResult.updatedBackordersCount,
       ownerUsername: canonicalOwner,
       customers: customers,
-      quotations: quotations,
-      backorders: backorders,
+      quotations: cascadeResult.quotations,
+      backorders: cascadeResult.backorders,
       notifications: meta.notifications,
       sheetsConfig: meta.sheetsConfig,
       onlineUsers: touchPresence_(actor, clientId),
       hashes: {
         customers: nextCustHash,
-        quotations: nextQuoteHash,
-        backorders: nextBoHash,
+        quotations: cascadeResult.quotationsHash,
+        backorders: cascadeResult.backordersHash,
         notifications: computeNotificationsHash_(meta.notifications)
       }
     };

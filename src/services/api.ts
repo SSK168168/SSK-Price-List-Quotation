@@ -403,6 +403,11 @@ export async function upsertCustomerRequest(
     success: boolean;
     customer: Customer;
     customers?: Customer[];
+    ownerChanged?: boolean;
+    updatedQuotationsCount?: number;
+    updatedBackordersCount?: number;
+    quotations?: QuotationRecord[];
+    backorders?: BackorderRecord[];
     notifications?: RealtimeNotification[];
     auditLogs?: AuditLogEntry[];
     sheetsConfig?: SheetsSyncConfig | null;

@@ -1174,7 +1174,15 @@ export class DataStore {
     actorUsername: string,
     silentNotification = false
   ):
-    | { success: true; customer: Customer }
+    | {
+        success: true;
+        customer: Customer;
+        ownerChanged?: boolean;
+        updatedQuotationsCount?: number;
+        updatedBackordersCount?: number;
+        quotations?: QuotationRecord[];
+        backorders?: BackorderRecord[];
+      }
     | { success: false; message: string; forbidden?: boolean } {
     const code = String(input.code || '').trim();
     const name = String(input.name || '').trim();
@@ -1205,15 +1213,49 @@ export class DataStore {
       if (isSaleRole(actor.role)) {
         nextOwnerUsername = base.ownerUsername;
       } else if (input.ownerUsername !== undefined) {
-        nextOwnerUsername = this.resolveCanonicalOwnerUsername(input.ownerUsername);
+        const requestedOwner = String(input.ownerUsername ?? '').trim();
+        if (!requestedOwner) {
+          nextOwnerUsername = undefined;
+        } else if (!silentNotification) {
+          const matchedUser = this.state.users.find(
+            (u) => u.username.trim().toLowerCase() === requestedOwner.toLowerCase()
+          );
+          if (!matchedUser) {
+            return {
+              success: false,
+              message: `ไม่พบบัญชีผู้ใช้งาน "${requestedOwner}" ในระบบ`,
+            };
+          }
+          nextOwnerUsername = matchedUser.username;
+        } else {
+          nextOwnerUsername = this.resolveCanonicalOwnerUsername(requestedOwner);
+        }
       } else {
         nextOwnerUsername = base.ownerUsername;
       }
     } else {
       if (isSaleRole(actor.role)) {
         nextOwnerUsername = actor.username;
+      } else if (input.ownerUsername !== undefined) {
+        const requestedOwner = String(input.ownerUsername ?? '').trim();
+        if (!requestedOwner) {
+          nextOwnerUsername = undefined;
+        } else if (!silentNotification) {
+          const matchedUser = this.state.users.find(
+            (u) => u.username.trim().toLowerCase() === requestedOwner.toLowerCase()
+          );
+          if (!matchedUser) {
+            return {
+              success: false,
+              message: `ไม่พบบัญชีผู้ใช้งาน "${requestedOwner}" ในระบบ`,
+            };
+          }
+          nextOwnerUsername = matchedUser.username;
+        } else {
+          nextOwnerUsername = this.resolveCanonicalOwnerUsername(requestedOwner);
+        }
       } else {
-        nextOwnerUsername = this.resolveCanonicalOwnerUsername(input.ownerUsername);
+        nextOwnerUsername = undefined;
       }
     }
 
@@ -1237,6 +1279,7 @@ export class DataStore {
       return String(incoming ?? existingVal ?? '').trim();
     };
 
+    const nowIso = new Date().toISOString();
     const record: Customer = {
       id: base?.id || `cust-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       code: nextCode,
@@ -1248,13 +1291,53 @@ export class DataStore {
       shipping: pickField(input.shipping, base?.shipping),
       paymentTerm: normalizePaymentTermValue(input.paymentTerm ?? base?.paymentTerm ?? '30'),
       ...(nextOwnerUsername ? { ownerUsername: nextOwnerUsername } : {}),
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
 
     if (isUpdate) {
       this.state.customers[existingIdx] = record;
     } else {
       this.state.customers.unshift(record);
+    }
+
+    const prevOwnerKey = String(base?.ownerUsername || '').trim().toLowerCase();
+    const nextOwnerKey = String(record.ownerUsername || '').trim().toLowerCase();
+    const ownerChanged =
+      !silentNotification &&
+      isUpdate &&
+      Boolean(base) &&
+      !isSaleRole(actor.role) &&
+      prevOwnerKey !== nextOwnerKey;
+
+    let updatedQuotationsCount = 0;
+    let updatedBackordersCount = 0;
+    if (ownerChanged && base) {
+      const matchTargets = [base, record];
+      this.state.quotations = this.state.quotations.map((q) => {
+        const belongs = matchTargets.some((cust) => doesRecordBelongToCustomer(q, cust));
+        if (!belongs) return q;
+        const nextQ: QuotationRecord = { ...q, updatedAt: nowIso };
+        if (record.ownerUsername) {
+          nextQ.ownerUsername = record.ownerUsername;
+        } else {
+          delete nextQ.ownerUsername;
+        }
+        updatedQuotationsCount += 1;
+        return nextQ;
+      });
+
+      this.state.backorders = (this.state.backorders || []).map((b) => {
+        const belongs = matchTargets.some((cust) => doesRecordBelongToCustomer(b, cust));
+        if (!belongs) return b;
+        const nextB: BackorderRecord = { ...b, updatedAt: nowIso };
+        if (record.ownerUsername) {
+          nextB.ownerUsername = record.ownerUsername;
+        } else {
+          delete nextB.ownerUsername;
+        }
+        updatedBackordersCount += 1;
+        return nextB;
+      });
     }
 
     if (!silentNotification && base) {
@@ -1270,17 +1353,35 @@ export class DataStore {
 
     this.persist();
     if (!silentNotification) {
+      const movedSuffix =
+        ownerChanged && (updatedQuotationsCount > 0 || updatedBackordersCount > 0)
+          ? ` (ย้ายใบเสนอราคา ${updatedQuotationsCount} ใบ, ค้างส่ง ${updatedBackordersCount} รายการ ไปยัง ${record.ownerUsername || 'ยังไม่ระบุ'})`
+          : ownerChanged
+            ? ` (เปลี่ยนผู้รับผิดชอบเป็น ${record.ownerUsername || 'ยังไม่ระบุ'})`
+            : '';
       this.addNotification({
         category: 'customer',
         action: isUpdate ? 'updated' : 'created',
         title: isUpdate ? 'อัปเดตข้อมูลลูกค้า' : 'เพิ่มลูกค้าใหม่',
-        message: `${actorUsername} ${isUpdate ? 'แก้ไข' : 'เพิ่ม'}ลูกค้า [${record.code}] ${record.name}`,
+        message: `${actorUsername} ${isUpdate ? 'แก้ไข' : 'เพิ่ม'}ลูกค้า [${record.code}] ${record.name}${movedSuffix}`,
         actor: actorUsername,
         targetId: record.id,
         targetOwnerUsername: record.ownerUsername,
       });
     }
-    return { success: true, customer: record };
+    return {
+      success: true,
+      customer: record,
+      ...(ownerChanged
+        ? {
+            ownerChanged: true,
+            updatedQuotationsCount,
+            updatedBackordersCount,
+            quotations: [...this.state.quotations],
+            backorders: [...(this.state.backorders || [])],
+          }
+        : {}),
+    };
   }
 
   public bulkAssignCustomerOwners(params: {

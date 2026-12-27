@@ -2810,3 +2810,143 @@ test('GAS enforces owner filter authorization on GET /api/customers and GET /api
   assert.equal(saleCrossSync.success, false);
   assert.equal(saleCrossSync.status, 403);
 });
+
+test('GAS POST /api/customers cascades owner changes to quotations and backorders, heals stale payment validation, refreshes Users cache on miss, and rejects unknown owner', () => {
+  const { gas, sheets } = createMockGasEnvironment({
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Admin', 'Admin', 'Active'],
+      ['saleA', '123', 'Sale', 'Sale A', 'Active'],
+      ['saleB', '123', 'Sale', 'Sale B', 'Active'],
+    ],
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา']],
+    'ลูกค้า': [
+      ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ', 'สาขา', 'เจ้าของข้อมูล (Username)'],
+      ['19-7670002', 'ประเสริฐ การค้า 2002 จำกัด', 'ภูเก็ต', '', '', '', '90', 'ราไวย์', ''],
+    ],
+    QuotationHistory: [
+      ['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เบอร์โทร', 'การขนส่ง', 'รวมเป็นเงินสุทธิ', 'ข้อมูลสินค้า(JSON)', 'เลขผู้เสียภาษี', 'คิดVAT', 'ยืนราคา(วัน)', 'เงื่อนไขชำระ', 'หมายเหตุเอกสาร', 'ผู้ดูแล', 'เบอร์โทรผู้ดูแล', 'สาขา', 'หมายเหตุภายใน', 'เจ้าของข้อมูล (Username)', 'ผู้สร้าง (Username)'],
+      ['QT6912021', '2026-12-26', '19-7670002', 'ประเสริฐ การค้า 2002 จำกัด', '', '', '', 599.39, '[]', '', 'TRUE', '30', '90', '', '', '', 'ราไวย์', '', '', 'admin'],
+    ],
+    'รายการค้างส่ง': [
+      ['รหัสอ้างอิง', 'วันที่', 'เลขที่ PO', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'การขนส่ง', 'ยอดรวม', 'ข้อมูลสินค้า(JSON)', 'หมายเหตุ', 'สถานะ', 'ผู้บันทึก', 'อัปเดตล่าสุด', 'สาขา', 'รูปภาพ', 'เจ้าของข้อมูล (Username)'],
+      ['BO-001', '2026-12-26', 'PO-1', '19-7670002', 'ประเสริฐ การค้า 2002 จำกัด', '', '', 599.39, '[]', '', 'รอดำเนินการ', 'admin', '', 'ราไวย์', '', ''],
+    ],
+  });
+
+  // Put stale payment-term Data Validation on customer owner column I2 (row 2, col 9)
+  const custSheet = sheets.get('ลูกค้า')!;
+  custSheet.validations.set('2:9', makeListValidationRule(['เงินสด', '30', '60', '90']));
+
+  const adminToken = loginToken(gas, 'admin', '1234');
+
+  // 1. Unknown owner must return 400 (never silently blank)
+  const badOwner = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers',
+    sessionToken: adminToken,
+    body: {
+      id: 'cust-row-2',
+      code: '19-7670002',
+      name: 'ประเสริฐ การค้า 2002 จำกัด',
+      ownerUsername: 'ghost_user',
+      compactResponse: true,
+    },
+  });
+  assert.equal(badOwner.success, false);
+  assert.equal(badOwner.status, 400);
+
+  // 2. Add a brand-new user directly to the Users sheet while Users cache is still warm (60s TTL)
+  sheets.get('Users')!.rows.push(['Sale03', '123', 'Sale', 'ธนัช', 'Active']);
+
+  // 3. Assign customer owner to Sale03 via Edit Customer (POST /api/customers) with compactResponse: true
+  const assignRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers',
+    sessionToken: adminToken,
+    body: {
+      id: 'cust-row-2',
+      code: '19-7670002',
+      name: 'ประเสริฐ การค้า 2002 จำกัด',
+      branch: 'ราไวย์',
+      paymentTerm: '90',
+      ownerUsername: 'sale03',
+      compactResponse: true,
+    },
+  });
+  assert.equal(assignRes.success, true);
+  assert.equal(assignRes.ownerChanged, true);
+  assert.equal(assignRes.updatedQuotationsCount, 1);
+  assert.equal(assignRes.updatedBackordersCount, 1);
+  assert.equal((assignRes.customer as { ownerUsername?: string }).ownerUsername, 'Sale03');
+  assert.equal(custSheet.rows[1][8], 'Sale03');
+  assert.equal(sheets.get('QuotationHistory')!.rows[1][18], 'Sale03');
+  assert.equal(sheets.get('รายการค้างส่ง')!.rows[1][15], 'Sale03');
+  assert.equal(custSheet.validations.has('2:9'), false);
+  assert.equal((assignRes.quotations as Array<{ ownerUsername?: string }>)[0]?.ownerUsername, 'Sale03');
+  assert.equal((assignRes.backorders as Array<{ ownerUsername?: string }>)[0]?.ownerUsername, 'Sale03');
+
+  // 4. Clearing ownerUsername cascades clearing to quotation & backorder rows
+  const clearRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers',
+    sessionToken: adminToken,
+    body: {
+      id: 'cust-row-2',
+      code: '19-7670002',
+      name: 'ประเสริฐ การค้า 2002 จำกัด',
+      ownerUsername: '',
+      compactResponse: true,
+    },
+  });
+  assert.equal(clearRes.success, true);
+  assert.equal(clearRes.ownerChanged, true);
+  assert.equal(clearRes.updatedQuotationsCount, 1);
+  assert.equal(clearRes.updatedBackordersCount, 1);
+  assert.equal(custSheet.rows[1][8], '');
+  assert.equal(sheets.get('QuotationHistory')!.rows[1][18], '');
+  assert.equal(sheets.get('รายการค้างส่ง')!.rows[1][15], '');
+});
+
+test('GAS bulk-assign-owner falls back to customerRefs.code when Express ID differs without colliding same-name branches', () => {
+  const { gas, sheets } = createMockGasEnvironment({
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Admin', 'Admin', 'Active'],
+      ['Sale03', '123', 'Sale', 'ธนัช', 'Active'],
+    ],
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา']],
+    'ลูกค้า': [
+      ['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ', 'สาขา', 'เจ้าของข้อมูล (Username)'],
+      ['19-7670001', 'ประเสริฐ การค้า 2002 จำกัด', 'ภูเก็ต', '', '', '', '90', 'เมือง', ''],
+      ['19-7670002', 'ประเสริฐ การค้า 2002 จำกัด', 'ภูเก็ต', '', '', '', '90', 'ราไวย์', ''],
+    ],
+    QuotationHistory: [
+      ['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'ยอดสุทธิ', 'เจ้าของข้อมูล (Username)', 'ผู้สร้าง (Username)'],
+      ['QT-A', '2026-12-26', '19-7670001', 'ประเสริฐ การค้า 2002 จำกัด', 100, '', 'admin'],
+      ['QT-B', '2026-12-26', '19-7670002', 'ประเสริฐ การค้า 2002 จำกัด', 200, '', 'admin'],
+    ],
+    'รายการค้างส่ง': [['รหัสอ้างอิง', 'วันที่', 'เลขที่ PO', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'เจ้าของข้อมูล (Username)']],
+  });
+
+  const adminToken = loginToken(gas, 'admin', '1234');
+  const bulkRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/customers/bulk-assign-owner',
+    sessionToken: adminToken,
+    body: {
+      customerIds: ['cust-express-id-999'],
+      customerRefs: [{ id: 'cust-express-id-999', code: '19-7670002', name: 'ประเสริฐ การค้า 2002 จำกัด' }],
+      ownerUsername: 'sale03',
+    },
+  });
+  assert.equal(bulkRes.success, true);
+  assert.equal(bulkRes.assignedCount, 1);
+  assert.equal(bulkRes.updatedQuotationsCount, 1);
+  // Branch 1 must stay untouched; only branch 2 (19-7670002) moves to Sale03
+  assert.equal(sheets.get('ลูกค้า')!.rows[1][8], '');
+  assert.equal(sheets.get('ลูกค้า')!.rows[2][8], 'Sale03');
+  assert.equal(sheets.get('QuotationHistory')!.rows[1][5], '');
+  assert.equal(sheets.get('QuotationHistory')!.rows[2][5], 'Sale03');
+});
+

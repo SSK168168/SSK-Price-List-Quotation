@@ -137,6 +137,18 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
     [assignableUsers]
   );
 
+  const editAssignableUsers = useMemo(() => {
+    const currentKey = String(ownerUsername || '').trim().toLowerCase();
+    if (!currentKey) return activeAssignableUsers;
+    if (activeAssignableUsers.some((u) => u.username.trim().toLowerCase() === currentKey)) {
+      return activeAssignableUsers;
+    }
+    const existingInactive = assignableUsers.find(
+      (u) => u.username.trim().toLowerCase() === currentKey
+    );
+    return existingInactive ? [...activeAssignableUsers, existingInactive] : activeAssignableUsers;
+  }, [activeAssignableUsers, assignableUsers, ownerUsername]);
+
   const resolveOwnerDisplay = (rawOwner?: string) => {
     const clean = String(rawOwner || '').trim();
     if (!clean) return '';
@@ -1233,7 +1245,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                     {canAssignOwner && (
                       <div className="px-3.5 py-2.5 min-w-0">
                         <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-1">
-                          {t('ผู้รับผิดชอบ (Owner Username)', 'Assigned Owner')}
+                          {t('ผู้รับผิดชอบ', 'Assigned Owner')}
                         </label>
                         <select
                           value={ownerUsername}
@@ -1241,9 +1253,10 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
                           className="w-full min-h-[34px] bg-transparent text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
                         >
                           <option value="">{t('-- ยังไม่ระบุ --', '-- Unassigned --')}</option>
-                          {activeAssignableUsers.map((u) => (
+                          {editAssignableUsers.map((u) => (
                             <option key={u.username} value={u.username}>
                               {u.name ? `${u.name} (${u.username})` : u.username} · {u.role}
+                              {u.status === 'Inactive' ? ` (${t('ปิดใช้งาน', 'Inactive')})` : ''}
                             </option>
                           ))}
                         </select>

@@ -924,31 +924,67 @@ export async function startServer(options: StartServerOptions = {}) {
       return;
     }
     const prevTopAuditId = store.getAuditLogs()[0]?.id;
-    const result = store.upsertCustomer(req.body || {}, actor.username, false);
+    const reqBody = req.body || {};
+    const reqCode = String(reqBody.code || '').trim().toLowerCase();
+    const reqName = String(reqBody.name || '').trim().toLowerCase();
+    const prevCustomer = store.getSnapshot().customers.find(
+      (c) =>
+        (reqBody.id && c.id === reqBody.id) ||
+        (reqCode && c.code.toLowerCase() === reqCode) ||
+        (reqName && c.name.toLowerCase() === reqName)
+    );
+    const result = store.upsertCustomer(reqBody, actor.username, false);
     if (!result.success) {
       res.status(result.forbidden ? 403 : 400).json(result);
       return;
     }
     const snap = store.getSnapshot();
     broadcastCustomersForClients(snap.customers);
+    if (result.ownerChanged) {
+      broadcastQuotationsForClients(snap.quotations, snap.customers);
+      broadcastBackordersForClients(snap.backorders, snap.customers);
+    }
     if (snap.auditLogs[0]?.id && snap.auditLogs[0].id !== prevTopAuditId) {
       broadcastToAuditRoles(snap.auditLogs, snap);
     }
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
-    queueServerAutoPush(['customers'], actor.role);
+    queueServerAutoPush(
+      result.ownerChanged ? ['customers', 'quotations', 'backorders'] : ['customers'],
+      actor.role
+    );
+    const mirrorBody: Record<string, unknown> = {
+      ...reqBody,
+      compactResponse: !result.ownerChanged,
+    };
+    if (canAssignCustomerOwners(actor.role) && reqBody.ownerUsername !== undefined) {
+      mirrorBody.ownerUsername = result.customer.ownerUsername ?? '';
+    }
+    if (prevCustomer) {
+      if (prevCustomer.code && prevCustomer.code !== result.customer.code) {
+        mirrorBody.previousCode = prevCustomer.code;
+      }
+      if (prevCustomer.name && prevCustomer.name !== result.customer.name) {
+        mirrorBody.previousName = prevCustomer.name;
+      }
+    }
     gasMirror.enqueueMutation({
       method: 'POST',
       path: '/api/customers',
-      body: { ...(req.body || {}), ownerUsername: result.customer.ownerUsername, compactResponse: true },
+      body: mirrorBody,
       username: actor.username,
       label: `upsertCustomer:${result.customer.code}`,
     });
-    await sendJsonWithOptionalGzip(req, res, {
+    const payload: Record<string, unknown> = {
       ...result,
       ...(canViewAuditLogs(actor.role)
         ? { auditLogs: filterAuditLogsForActor(actor, snap.auditLogs, snap) }
         : {}),
-    });
+    };
+    if (result.ownerChanged) {
+      payload.quotations = filterQuotationsForActor(actor, snap.quotations, snap.customers);
+      payload.backorders = filterBackordersForActor(actor, snap.backorders, snap.customers);
+    }
+    await sendJsonWithOptionalGzip(req, res, payload);
   });
 
   app.post('/api/customers/bulk-assign-owner', async (req, res) => {
@@ -976,6 +1012,10 @@ export async function startServer(options: StartServerOptions = {}) {
       return;
     }
     const snap = store.getSnapshot();
+    const selectedIdSet = new Set(customerIds.map((id: unknown) => String(id || '').trim()).filter(Boolean));
+    const customerRefs = snap.customers
+      .filter((c) => selectedIdSet.has(c.id))
+      .map((c) => ({ id: c.id, code: c.code, name: c.name }));
     broadcastCustomersForClients(snap.customers);
     broadcastQuotationsForClients(snap.quotations, snap.customers);
     broadcastBackordersForClients(snap.backorders, snap.customers);
@@ -984,7 +1024,7 @@ export async function startServer(options: StartServerOptions = {}) {
     gasMirror.enqueueMutation({
       method: 'POST',
       path: '/api/customers/bulk-assign-owner',
-      body: { customerIds, ownerUsername: result.ownerUsername },
+      body: { customerIds, customerRefs, ownerUsername: result.ownerUsername },
       username: actor.username,
       label: `bulkAssignOwner:${result.assignedCount}`,
     });

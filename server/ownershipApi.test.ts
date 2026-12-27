@@ -348,6 +348,166 @@ test('Express API and WebSocket enforce signed sessions, per-Sale isolation, cas
       headers: { [SESSION_TOKEN_HEADER]: saleAToken },
     });
     assert.equal(saleFilterSyncRes.status, 403);
+
+    // 12. Editing a customer's ownerUsername cascades quotations & backorders (assign -> clear -> reject unknown)
+    const editQuoteRes = await fetch(`${baseUrl}/api/quotations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: saleAToken },
+      body: JSON.stringify({
+        quoteNumber: 'QT-MOV-01',
+        date: '2026-12-27',
+        customerId: custLegacy.code,
+        customerName: 'Customer Legacy',
+        items: [{ id: 'mi1', productId: 'p1', code: '01', name: 'Item M', pkg: '1', unit: 'pcs', basePrice: 100, customPrice: 100, qty: 1, customDiscount: '', itemDiscVal: 0, statusMode: 'normal', includeCash: false, cashPercent: '', note: '' }],
+        includeVat: false,
+        expectNew: true,
+      }),
+    });
+    assert.equal(editQuoteRes.status, 200);
+
+    const adminQuoteRes = await fetch(`${baseUrl}/api/quotations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        quoteNumber: 'QT-ADM-01',
+        date: '2026-12-27',
+        customerId: custLegacy.code,
+        customerName: 'Customer Legacy',
+        items: [{ id: 'mi2', productId: 'p1', code: '01', name: 'Item M2', pkg: '1', unit: 'pcs', basePrice: 150, customPrice: 150, qty: 1, customDiscount: '', itemDiscVal: 0, statusMode: 'normal', includeCash: false, cashPercent: '', note: '' }],
+        includeVat: false,
+        expectNew: true,
+      }),
+    });
+    assert.equal(adminQuoteRes.status, 200);
+
+    // Editing non-owner field does not flag ownerChanged
+    const phoneOnlyRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        id: custLegacy.id,
+        code: custLegacy.code,
+        name: 'Customer Legacy',
+        phone: '081-000-1111',
+        ownerUsername: 'salea',
+      }),
+    });
+    assert.equal(phoneOnlyRes.status, 200);
+    const phoneOnlyJson = (await phoneOnlyRes.json()) as { ownerChanged?: boolean };
+    assert.equal(Boolean(phoneOnlyJson.ownerChanged), false);
+
+    // Unknown non-empty ownerUsername is rejected with 400 (no silent blanking)
+    const badOwnerRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        id: custLegacy.id,
+        code: custLegacy.code,
+        name: 'Customer Legacy',
+        ownerUsername: 'nonexistent_sale',
+      }),
+    });
+    assert.equal(badOwnerRes.status, 400);
+
+    // Admin reassigns custLegacy from salea -> saleb via edit customer form (POST /api/customers)
+    const reassignRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        id: custLegacy.id,
+        code: custLegacy.code,
+        name: 'Customer Legacy',
+        ownerUsername: 'SALEB',
+      }),
+    });
+    assert.equal(reassignRes.status, 200);
+    const reassignJson = (await reassignRes.json()) as {
+      customer: { ownerUsername?: string };
+      ownerChanged?: boolean;
+      updatedQuotationsCount?: number;
+      updatedBackordersCount?: number;
+      quotations?: Array<{ quoteNumber: string; ownerUsername?: string }>;
+      backorders?: Array<{ id: string; ownerUsername?: string }>;
+    };
+    assert.equal(reassignJson.customer.ownerUsername, 'saleb');
+    assert.equal(reassignJson.ownerChanged, true);
+    assert.equal(reassignJson.updatedQuotationsCount, 2);
+    assert.equal(reassignJson.updatedBackordersCount, 1);
+    assert.equal(
+      reassignJson.quotations?.find((q) => q.quoteNumber === 'QT-MOV-01')?.ownerUsername,
+      'saleb'
+    );
+    assert.equal(
+      reassignJson.quotations?.find((q) => q.quoteNumber === 'QT-ADM-01')?.ownerUsername,
+      'saleb'
+    );
+    assert.equal(
+      reassignJson.backorders?.find((b) => b.id === 'BO-LEG-01')?.ownerUsername,
+      'saleb'
+    );
+
+    // Sale B now sees the moved customer, both quotations, and backorder; Sale A loses customer, admin-created quote, and backorder
+    const syncBAfterMove = (await (
+      await fetch(`${baseUrl}/api/sync`, { headers: { [SESSION_TOKEN_HEADER]: saleBToken } })
+    ).json()) as {
+      customers: Array<{ code: string }>;
+      quotations: Array<{ quoteNumber: string }>;
+      backorders: Array<{ id: string }>;
+    };
+    assert.ok(syncBAfterMove.customers.some((c) => c.code === 'CL-01'));
+    assert.ok(syncBAfterMove.quotations.some((q) => q.quoteNumber === 'QT-MOV-01'));
+    assert.ok(syncBAfterMove.quotations.some((q) => q.quoteNumber === 'QT-ADM-01'));
+    assert.ok(syncBAfterMove.backorders.some((b) => b.id === 'BO-LEG-01'));
+
+    const syncAAfterMove = (await (
+      await fetch(`${baseUrl}/api/sync`, { headers: { [SESSION_TOKEN_HEADER]: saleAToken } })
+    ).json()) as {
+      customers: Array<{ code: string }>;
+      quotations: Array<{ quoteNumber: string }>;
+      backorders: Array<{ id: string }>;
+    };
+    assert.equal(syncAAfterMove.customers.some((c) => c.code === 'CL-01'), false);
+    assert.equal(syncAAfterMove.quotations.some((q) => q.quoteNumber === 'QT-ADM-01'), false);
+    // Sale A retains view access to QT-MOV-01 because createdBy === 'salea' (existing RBAC contract)
+    assert.equal(syncAAfterMove.quotations.some((q) => q.quoteNumber === 'QT-MOV-01'), true);
+    assert.equal(syncAAfterMove.backorders.some((b) => b.id === 'BO-LEG-01'), false);
+
+    // Admin clears ownerUsername to empty string -> cascades clearing to quotations & backorder
+    const clearOwnerRes = await fetch(`${baseUrl}/api/customers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [SESSION_TOKEN_HEADER]: adminToken },
+      body: JSON.stringify({
+        id: custLegacy.id,
+        code: custLegacy.code,
+        name: 'Customer Legacy',
+        ownerUsername: '',
+      }),
+    });
+    assert.equal(clearOwnerRes.status, 200);
+    const clearOwnerJson = (await clearOwnerRes.json()) as {
+      customer: { ownerUsername?: string };
+      ownerChanged?: boolean;
+      updatedQuotationsCount?: number;
+      updatedBackordersCount?: number;
+      quotations?: Array<{ quoteNumber: string; ownerUsername?: string }>;
+      backorders?: Array<{ id: string; ownerUsername?: string }>;
+    };
+    assert.equal(clearOwnerJson.customer.ownerUsername, undefined);
+    assert.equal(clearOwnerJson.ownerChanged, true);
+    assert.equal(clearOwnerJson.updatedQuotationsCount, 2);
+    assert.equal(clearOwnerJson.updatedBackordersCount, 1);
+    assert.equal(
+      clearOwnerJson.quotations?.find((q) => q.quoteNumber === 'QT-MOV-01')?.ownerUsername,
+      undefined
+    );
+    assert.equal(
+      clearOwnerJson.quotations?.find((q) => q.quoteNumber === 'QT-ADM-01')?.ownerUsername,
+      undefined
+    );
+    assert.equal(
+      clearOwnerJson.backorders?.find((b) => b.id === 'BO-LEG-01')?.ownerUsername,
+      undefined
+    );
   } finally {
     await running.close();
     fs.rmSync(tempDir, { recursive: true, force: true });
