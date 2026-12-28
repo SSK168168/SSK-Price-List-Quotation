@@ -874,7 +874,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Main Column */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden print:block print:h-auto print:overflow-visible">
         {/* Top Bar (Edge-to-edge on mobile below Notch/Dynamic Island, floating glass toolbar on md+) */}
-        <header className="shrink-0 relative z-30 w-full md:w-auto pt-[var(--safe-area-top)] md:pt-0 pl-[max(0.75rem,var(--safe-area-left))] sm:pl-[max(1.25rem,var(--safe-area-left))] md:pl-5 pr-[max(0.75rem,var(--safe-area-right))] sm:pr-[max(1.25rem,var(--safe-area-right))] md:pr-5 macos-chrome-bar border-b border-[var(--macos-hairline)] md:border md:ml-3 md:mr-[max(0.75rem,var(--safe-area-right))] lg:ml-4 lg:mr-[max(1rem,var(--safe-area-right))] md:mt-[max(0.625rem,var(--safe-area-top))] md:rounded-[18px] print:hidden">
+        <header className="shrink-0 relative z-30 w-full md:w-auto pt-[var(--header-safe-top)] md:pt-0 pl-[max(0.75rem,var(--safe-area-left))] sm:pl-[max(1.25rem,var(--safe-area-left))] md:pl-5 pr-[max(0.75rem,var(--safe-area-right))] sm:pr-[max(1.25rem,var(--safe-area-right))] md:pr-5 macos-chrome-bar border-b border-[var(--macos-hairline)] md:border md:ml-3 md:mr-[max(0.75rem,var(--safe-area-right))] lg:ml-4 lg:mr-[max(1rem,var(--safe-area-right))] md:mt-[max(0.625rem,var(--safe-area-top))] md:rounded-[18px] print:hidden">
           {(syncing || sheetsSyncing) && (
             <div
               aria-hidden="true"

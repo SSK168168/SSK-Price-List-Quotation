@@ -9,7 +9,11 @@ import {
 } from './services/sessionAuth';
 import { clearCachedSnapshot } from './services/snapshotCache';
 import { normalizeRoleName } from './shared/quotationMath';
-import { isStandaloneDisplayMode } from './shared/pwaHelpers';
+import {
+  detectIOSDevice,
+  isStandaloneDisplayMode,
+  resolveIOSHeaderTopOffsetPx,
+} from './shared/pwaHelpers';
 import type { UserAccount } from './shared/types';
 
 let appModulePromise: Promise<typeof import('./App')> | null = null;
@@ -88,23 +92,64 @@ export function AppEntry() {
     }
   }, [isDark]);
 
-  // Mark <html> when running as an installed Home Screen / standalone PWA (fixes iOS 18 WebKit 100dvh chin gap)
+  // Mark <html> when running as an installed Home Screen / standalone PWA and compute
+  // safe header top clearance across all iPhone models (SE, Notch, Dynamic Island) & iOS 26+.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const standaloneQuery = window.matchMedia?.('(display-mode: standalone)');
     const fullscreenQuery = window.matchMedia?.('(display-mode: fullscreen)');
+    const measureSafeAreaTopPx = (): number => {
+      const probe = document.createElement('div');
+      probe.style.position = 'fixed';
+      probe.style.top = '0';
+      probe.style.left = '0';
+      probe.style.width = '0';
+      probe.style.height = '0';
+      probe.style.visibility = 'hidden';
+      probe.style.pointerEvents = 'none';
+      probe.style.paddingTop = 'env(safe-area-inset-top, 0px)';
+      document.body.appendChild(probe);
+      const px = Number.parseFloat(window.getComputedStyle(probe).paddingTop) || 0;
+      probe.remove();
+      return px;
+    };
     const updateStandaloneClass = () => {
+      const root = document.documentElement;
       const navStandalone = (window.navigator as unknown as { standalone?: boolean }).standalone;
       const isStandalone = isStandaloneDisplayMode(
         Boolean(standaloneQuery?.matches || fullscreenQuery?.matches),
         navStandalone
       );
-      document.documentElement.classList.toggle('is-standalone', isStandalone);
+      const isIOS = detectIOSDevice(
+        window.navigator.userAgent,
+        window.navigator.maxTouchPoints,
+        window.navigator.platform
+      );
+      root.classList.toggle('is-standalone', isStandalone);
+      root.classList.toggle('is-ios-standalone', isIOS && isStandalone);
+      if (isIOS && isStandalone) {
+        const offsetPx = resolveIOSHeaderTopOffsetPx({
+          isIOS,
+          isStandalone,
+          safeAreaTopPx: measureSafeAreaTopPx(),
+          viewportWidthPx: window.innerWidth,
+        });
+        root.style.setProperty('--header-safe-top', `${offsetPx}px`);
+      } else {
+        root.style.removeProperty('--header-safe-top');
+      }
     };
     updateStandaloneClass();
+    // Re-measure once after layout settles in case WebKit reports 0px on initial standalone frame
+    const settleTimer = window.setTimeout(updateStandaloneClass, 180);
+    window.addEventListener('resize', updateStandaloneClass);
+    window.addEventListener('orientationchange', updateStandaloneClass);
     standaloneQuery?.addEventListener?.('change', updateStandaloneClass);
     fullscreenQuery?.addEventListener?.('change', updateStandaloneClass);
     return () => {
+      window.clearTimeout(settleTimer);
+      window.removeEventListener('resize', updateStandaloneClass);
+      window.removeEventListener('orientationchange', updateStandaloneClass);
       standaloneQuery?.removeEventListener?.('change', updateStandaloneClass);
       fullscreenQuery?.removeEventListener?.('change', updateStandaloneClass);
     };
@@ -154,6 +199,7 @@ export function AppEntry() {
   if (!user) {
     return (
       <>
+        <div className="ios-status-bar-strip" aria-hidden="true" />
         <LoginView
           isDark={isDark}
           onToggleTheme={() => setIsDark((d) => !d)}
@@ -165,19 +211,22 @@ export function AppEntry() {
   }
 
   return (
-    <Suspense
-      fallback={
-        <div className="app-shell-viewport w-full bg-[#F5F5F7] dark:bg-[#161618] p-4 sm:p-6 overflow-hidden">
-          <PageLoadingSkeleton activePage="home" />
-        </div>
-      }
-    >
-      <WorkspaceApp
-        initialUser={user}
-        isDarkExternal={isDark}
-        onToggleThemeExternal={() => setIsDark((d) => !d)}
-        onSessionCleared={handleSessionCleared}
-      />
-    </Suspense>
+    <>
+      <div className="ios-status-bar-strip" aria-hidden="true" />
+      <Suspense
+        fallback={
+          <div className="app-shell-viewport w-full bg-[#F5F5F7] dark:bg-[#161618] p-4 sm:p-6 overflow-hidden">
+            <PageLoadingSkeleton activePage="home" />
+          </div>
+        }
+      >
+        <WorkspaceApp
+          initialUser={user}
+          isDarkExternal={isDark}
+          onToggleThemeExternal={() => setIsDark((d) => !d)}
+          onSessionCleared={handleSessionCleared}
+        />
+      </Suspense>
+    </>
   );
 }

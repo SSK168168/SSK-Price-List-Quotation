@@ -455,7 +455,7 @@ function doGet(e) {
       .addMetaTag('theme-color', '#15181E')
       .addMetaTag('mobile-web-app-capable', 'yes')
       .addMetaTag('apple-mobile-web-app-capable', 'yes')
-      .addMetaTag('apple-mobile-web-app-status-bar-style', 'black-translucent')
+      .addMetaTag('apple-mobile-web-app-status-bar-style', 'default')
       .addMetaTag('apple-mobile-web-app-title', 'SSK');
     var faviconUrl = getAppFaviconUrl_();
     if (faviconUrl && typeof output.setFaviconUrl === 'function') {

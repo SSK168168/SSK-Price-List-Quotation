@@ -65,6 +65,7 @@ html.dark {
 
 :root {
   --safe-area-top: env(safe-area-inset-top, 0px);
+  --header-safe-top: var(--safe-area-top);
   --safe-area-right: env(safe-area-inset-right, 0px);
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --safe-area-left: env(safe-area-inset-left, 0px);
@@ -238,6 +239,25 @@ html.is-standalone .app-shell-viewport {
   height: 100vh;
   min-height: 100vh;
   min-height: -webkit-fill-available;
+}
+
+/* Solid real-DOM backing strip for iOS standalone status bar area.
+   WebKit samples real DOM elements (not pseudo-elements) covering env(safe-area-inset-top)
+   to ground status-bar tinting and prevent scrolling content from bleeding behind the Notch. */
+.ios-status-bar-strip {
+  display: none;
+}
+
+html.is-ios-standalone .ios-status-bar-strip {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--safe-area-top);
+  background-color: var(--macos-toolbar-solid);
+  z-index: 35;
+  pointer-events: none;
 }
 
 .apple-glass,
@@ -968,9 +988,14 @@ html.dark *::-webkit-scrollbar-thumb:active {
 @media print {
   :root {
     --safe-area-top: 0px;
+    --header-safe-top: 0px;
     --safe-area-right: 0px;
     --safe-area-bottom: 0px;
     --safe-area-left: 0px;
+  }
+
+  .ios-status-bar-strip {
+    display: none !important;
   }
 
   @page {

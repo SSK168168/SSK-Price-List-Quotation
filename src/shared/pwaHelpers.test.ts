@@ -5,6 +5,7 @@ import {
   isStandaloneDisplayMode,
   normalizeGasExecUrl,
   resolveInstallMode,
+  resolveIOSHeaderTopOffsetPx,
   upsertQuotationList,
 } from './pwaHelpers';
 import type { QuotationRecord } from './types';
@@ -19,6 +20,23 @@ test('detectIOSDevice recognizes iPhone, iPad, and iPadOS desktop UA', () => {
   assert.equal(detectIOSDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)'), true);
   assert.equal(detectIOSDevice('Mozilla/5.0 (Macintosh; Intel Mac OS X)', 5, 'MacIntel'), true);
   assert.equal(detectIOSDevice('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 0, 'Win32'), false);
+});
+
+test('resolveIOSHeaderTopOffsetPx protects Notch/Dynamic Island standalone PWAs without adding gaps on SE, reinstalled default, Safari tabs, or tablets', () => {
+  // Non-iOS or Safari tab -> 0
+  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: false, isStandalone: true, safeAreaTopPx: 47, viewportWidthPx: 390 }), 0);
+  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: false, safeAreaTopPx: 47, viewportWidthPx: 390 }), 0);
+  // Reinstalled status-bar-style="default" PWA (safeAreaTopPx = 0) -> 0
+  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 0, viewportWidthPx: 375 }), 0);
+  // iPhone SE / 8 (safeAreaTopPx = 20) -> 20
+  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 20, viewportWidthPx: 375 }), 20);
+  // iPhone X/XS/11 Pro/12 mini (measured safeAreaTopPx = 40..44) -> 82 (clears iOS 26 blur zone ~78-80pt)
+  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 40, viewportWidthPx: 375 }), 82);
+  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 47, viewportWidthPx: 390 }), 82);
+  // iPhone 14 Pro / 15 / 16 Dynamic Island (safeAreaTopPx = 59) -> 82
+  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 59, viewportWidthPx: 393 }), 82);
+  // iPad / wide viewport (>= 768) -> keep native safeAreaTopPx
+  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 44, viewportWidthPx: 820 }), 44);
 });
 
 test('resolveInstallMode prioritizes installed > native > ios > gas-guide > browser-guide', () => {

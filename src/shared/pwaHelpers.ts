@@ -27,6 +27,33 @@ export function detectIOSDevice(
   return false;
 }
 
+/**
+ * Computes top clearance (in CSS px) for mobile headers in iOS standalone PWAs.
+ * - Non-iOS, browser tabs, and iPad/desktop widths (>= 768px): returns 0 (CSS uses default env()).
+ * - Reinstalled status-bar-style="default" PWAs (safeAreaTopPx = 0) and non-notched iPhones
+ *   (iPhone SE / 8: safeAreaTopPx = 20): returns safeAreaTopPx as-is with zero extra gap.
+ * - Already-installed black-translucent Notch/Dynamic Island PWAs (safeAreaTopPx >= 32):
+ *   iOS 26+ paints a system progressive blur overlay down to ~78-80pt from the top edge,
+ *   which blurs logos, titles, and buttons inside the header. Enforcing >= 82px clearance
+ *   keeps header content completely crisp below the blur zone on every Notch/Dynamic Island iPhone.
+ */
+export function resolveIOSHeaderTopOffsetPx(params: {
+  isIOS: boolean;
+  isStandalone: boolean;
+  safeAreaTopPx: number;
+  viewportWidthPx?: number;
+}): number {
+  if (!params.isIOS || !params.isStandalone) return 0;
+  const safeTop = Number.isFinite(params.safeAreaTopPx)
+    ? Math.max(0, Math.round(params.safeAreaTopPx))
+    : 0;
+  if (safeTop < 32) return safeTop;
+  if (typeof params.viewportWidthPx === 'number' && params.viewportWidthPx >= 768) {
+    return safeTop;
+  }
+  return Math.max(safeTop, 82);
+}
+
 export function resolveInstallMode(params: {
   isInstalled: boolean;
   hasDeferredPrompt: boolean;
