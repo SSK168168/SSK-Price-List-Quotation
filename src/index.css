@@ -184,6 +184,17 @@ html.dark {
     font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
   }
+
+  /* Prevent iOS Safari / standalone PWA automatic page zoom when focusing controls < 16px */
+  @supports (-webkit-touch-callout: none) {
+    @media (max-width: 1023px) {
+      input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='hidden']),
+      select,
+      textarea {
+        font-size: 16px;
+      }
+    }
+  }
 }
 
 .macos-canvas {
@@ -243,6 +254,17 @@ html.is-standalone .app-shell-viewport {
     -webkit-backdrop-filter: saturate(145%) blur(20px);
     backdrop-filter: saturate(145%) blur(20px);
     box-shadow: var(--macos-inner-highlight), var(--macos-shadow-float);
+  }
+}
+
+/* Crisp solid docked header on mobile (< md) so iOS Notch & Dynamic Island
+   stay sharp with zero backdrop-filter haze or inset highlight glow. */
+@media (max-width: 767px) {
+  .macos-header-mobile-solid {
+    background-color: var(--macos-toolbar-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
   }
 }
 

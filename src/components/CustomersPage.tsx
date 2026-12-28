@@ -623,7 +623,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({
               value={bulkOwnerUsername}
               onChange={(e) => setBulkOwnerUsername(e.target.value)}
               aria-label={t('เลือกพนักงานขายผู้รับผิดชอบ', 'Select owner')}
-              className="min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-none rounded-xl border border-[var(--macos-hairline)] bg-[var(--macos-surface)] px-3 text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
+              className="min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-none rounded-xl border border-[var(--macos-hairline)] bg-[var(--macos-surface)] px-3 text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none focus:border-[#007AFF] dark:focus:border-[#0A84FF]"
             >
               <option value="">{t('-- เลือกผู้รับผิดชอบ --', '-- Select owner --')}</option>
               {activeAssignableUsers.map((u) => (

@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FolderOpen,
   Save,
+  Share2,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -15,7 +16,9 @@ import {
 } from '../services/imageExportClient';
 import {
   buildExportFilename,
+  canShareImageFiles,
   detectSavePickerCapabilities,
+  getExportMimeType,
   saveImageWithPrompt,
   type ImageExportFormat,
   type SaveExportMode,
@@ -75,6 +78,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
   } | null>(null);
 
   const capabilities = useMemo(() => detectSavePickerCapabilities(), [open]);
+  const canShareFiles = useMemo(() => canShareImageFiles(), [open]);
 
   const canOfferNewTabPopout = useMemo(() => {
     if (typeof window === 'undefined' || !capabilities.isInIframe) return false;
@@ -381,6 +385,56 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
     }
   };
 
+  const handleShare = async () => {
+    if (!exportElementRef.current || typeof navigator === 'undefined') return;
+    const finalFileName = buildExportFilename(
+      filename,
+      format,
+      defaultFilename || 'QT'
+    );
+    const mimeType = getExportMimeType(format);
+    setExporting(true);
+    setBlockedReason(null);
+    try {
+      const assets = await renderElementAssets(format);
+      const total = assets.length;
+      const files = assets.map((asset) => {
+        const name =
+          total > 1
+            ? buildPagedExportFilename(finalFileName, asset.pageNumber, total)
+            : finalFileName;
+        return new File([asset.blob], name, { type: mimeType });
+      });
+      if (typeof navigator.canShare === 'function' && !navigator.canShare({ files })) {
+        setPreviewFallbackUrls(assets.map((a) => a.dataUrl));
+        return;
+      }
+      await navigator.share({
+        files,
+        title: finalFileName,
+      });
+      onClose();
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'AbortError') {
+        return;
+      }
+      if (cachedRenderRef.current?.assets.length) {
+        setPreviewFallbackUrls(cachedRenderRef.current.assets.map((a) => a.dataUrl));
+      }
+      onAlert(
+        t('ไม่สามารถเปิดเมนูแชร์ได้', 'Unable to Share'),
+        t(
+          'แตะค้างที่รูปภาพด้านล่างแล้วเลือก "บันทึกรูปภาพ" แทนได้ครับ',
+          'Press and hold the image below to save it instead.'
+        ),
+        'warning'
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const finalPreviewName = buildExportFilename(
     filename,
     format,
@@ -584,11 +638,22 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
               {t('ยกเลิก', 'Cancel')}
             </button>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 order-1 sm:order-2">
+              {canShareFiles && (
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => void handleShare()}
+                  className="macos-btn-secondary order-1 sm:order-1"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('แชร์ / บันทึกรูป', 'Share / Save')}</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={exporting}
                 onClick={() => void handleSave('download')}
-                className="macos-btn-secondary order-2 sm:order-1"
+                className="macos-btn-secondary order-2 sm:order-2"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('ดาวน์โหลดเลย', 'Download')}</span>
@@ -596,7 +661,7 @@ export const SaveImageModal: React.FC<SaveImageModalProps> = ({
               <button
                 type="submit"
                 disabled={exporting}
-                className="macos-btn-primary order-1 sm:order-3"
+                className="macos-btn-primary order-3 sm:order-3"
               >
                 <Save className="w-3.5 h-3.5 shrink-0" />
                 <span>

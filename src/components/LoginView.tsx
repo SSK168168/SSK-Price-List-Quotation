@@ -109,7 +109,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       />
 
       {/* Floating macOS 27 Liquid Glass Menu Bar */}
-      <header className="relative z-10 shrink-0 w-full md:w-auto macos-toolbar border-b border-[var(--macos-hairline)] md:border md:ml-[max(1rem,var(--safe-area-left))] md:mr-[max(1rem,var(--safe-area-right))] md:mt-[max(0.75rem,var(--safe-area-top))] md:rounded-[18px] pt-[var(--safe-area-top)] md:pt-0 pl-[max(0.75rem,var(--safe-area-left))] pr-[max(0.75rem,var(--safe-area-right))] sm:pl-[max(1.25rem,var(--safe-area-left))] sm:pr-[max(1.25rem,var(--safe-area-right))]">
+      <header className="relative z-10 shrink-0 w-full md:w-auto macos-toolbar macos-header-mobile-solid border-b border-[var(--macos-hairline)] md:border md:ml-[max(1rem,var(--safe-area-left))] md:mr-[max(1rem,var(--safe-area-right))] md:mt-[max(0.75rem,var(--safe-area-top))] md:rounded-[18px] pt-[var(--safe-area-top)] md:pt-0 pl-[max(0.75rem,var(--safe-area-left))] pr-[max(0.75rem,var(--safe-area-right))] sm:pl-[max(1.25rem,var(--safe-area-left))] sm:pr-[max(1.25rem,var(--safe-area-right))]">
         <div className="h-12 flex items-center justify-between gap-2 sm:gap-4 max-w-[1440px] mx-auto">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-6 h-6 rounded-md bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 overflow-hidden shrink-0 shadow-xs">

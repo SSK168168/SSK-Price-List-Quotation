@@ -4,6 +4,7 @@ import {
   buildExportFilename,
   buildQuotationExportTitle,
   buildSafeContentDisposition,
+  canShareImageFiles,
   dataUrlToBlob,
   detectSavePickerCapabilities,
   getExportMimeType,
@@ -355,3 +356,31 @@ test('saveImageWithPrompt remembers last saved handle via handleStore and retrie
   assert.equal(startInHistory[2], firstDir);
   assert.equal(startInHistory[3], 'pictures');
 });
+
+test('canShareImageFiles detects native image file sharing cleanly', () => {
+  assert.equal(canShareImageFiles({}), false);
+  assert.equal(
+    canShareImageFiles({
+      share: async () => undefined,
+      canShare: () => false,
+    }),
+    false
+  );
+  assert.equal(
+    canShareImageFiles({
+      share: async () => undefined,
+      canShare: (data) => Boolean(data?.files?.length),
+    }),
+    true
+  );
+  assert.equal(
+    canShareImageFiles({
+      share: async () => undefined,
+      canShare: () => {
+        throw new Error('Not supported');
+      },
+    }),
+    false
+  );
+});
+

@@ -518,3 +518,27 @@ export async function saveBlobWithFilePickerOrDownload(params: {
     fileName: params.filename,
   };
 }
+
+export interface NavigatorShareLike {
+  canShare?: (data?: { files?: File[]; title?: string }) => boolean;
+  share?: (data: { files?: File[]; title?: string }) => Promise<void>;
+}
+
+/**
+ * Checks whether the current browser/device supports sharing image files via the
+ * native Share Sheet (e.g. iPhone/iPad Safari & standalone PWA "Save Image" to Photos).
+ */
+export function canShareImageFiles(nav?: NavigatorShareLike | null): boolean {
+  const target =
+    nav ?? (typeof navigator !== 'undefined' ? (navigator as NavigatorShareLike) : null);
+  if (!target || typeof target.share !== 'function') return false;
+  if (typeof target.canShare !== 'function') return false;
+  try {
+    if (typeof File === 'undefined') return false;
+    const probe = new File([new Uint8Array([0])], 'probe.jpg', { type: 'image/jpeg' });
+    return Boolean(target.canShare({ files: [probe] }));
+  } catch {
+    return false;
+  }
+}
+
