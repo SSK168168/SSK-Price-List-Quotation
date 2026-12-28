@@ -30,11 +30,11 @@ test('resolveIOSHeaderTopOffsetPx protects Notch/Dynamic Island standalone PWAs 
   assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 0, viewportWidthPx: 375 }), 0);
   // iPhone SE / 8 (safeAreaTopPx = 20) -> 20
   assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 20, viewportWidthPx: 375 }), 20);
-  // iPhone X/XS/11 Pro/12 mini (measured safeAreaTopPx = 40..44) -> 82 (clears iOS 26 blur zone ~78-80pt)
-  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 40, viewportWidthPx: 375 }), 82);
-  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 47, viewportWidthPx: 390 }), 82);
-  // iPhone 14 Pro / 15 / 16 Dynamic Island (safeAreaTopPx = 59) -> 82
-  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 59, viewportWidthPx: 393 }), 82);
+  // iPhone X/XS/11 Pro/12 mini (measured safeAreaTopPx = 40..44) -> 64 (tight gap while keeping text crisp)
+  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 40, viewportWidthPx: 375 }), 64);
+  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 47, viewportWidthPx: 390 }), 64);
+  // iPhone 14 Pro / 15 / 16 Dynamic Island (safeAreaTopPx = 59) -> 64 (+5px above native inset)
+  assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 59, viewportWidthPx: 393 }), 64);
   // iPad / wide viewport (>= 768) -> keep native safeAreaTopPx
   assert.equal(resolveIOSHeaderTopOffsetPx({ isIOS: true, isStandalone: true, safeAreaTopPx: 44, viewportWidthPx: 820 }), 44);
 });

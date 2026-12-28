@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|sw\\.js|sw-notifications\\.js|manifest\\.webmanifest|workbox-).*)",
+      "source": "/((?!api/|assets/|sw\\.js|sw-notifications\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-|icon\\.svg|apple-touch-icon\\.png|pwa-).*)",
       "destination": "/index.html"
     }
   ],
@@ -20,7 +20,7 @@
       ]
     },
     {
-      "source": "/(index\\.html|sw\\.js|sw-notifications\\.js|manifest\\.webmanifest)",
+      "source": "/(index\\.html|sw\\.js|sw-notifications\\.js|registerSW\\.js|manifest\\.webmanifest)",
       "headers": [
         {
           "key": "Cache-Control",

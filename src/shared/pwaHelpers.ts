@@ -33,9 +33,10 @@ export function detectIOSDevice(
  * - Reinstalled status-bar-style="default" PWAs (safeAreaTopPx = 0) and non-notched iPhones
  *   (iPhone SE / 8: safeAreaTopPx = 20): returns safeAreaTopPx as-is with zero extra gap.
  * - Already-installed black-translucent Notch/Dynamic Island PWAs (safeAreaTopPx >= 32):
- *   iOS 26+ paints a system progressive blur overlay down to ~78-80pt from the top edge,
- *   which blurs logos, titles, and buttons inside the header. Enforcing >= 82px clearance
- *   keeps header content completely crisp below the blur zone on every Notch/Dynamic Island iPhone.
+ *   iOS 26+ paints a system progressive blur overlay down to ~74-78pt from the top edge.
+ *   Ensuring at least 64px padding (so logo/title text inside the 48px bar sit at ~74-80pt)
+ *   removes blur while keeping the gap tight across Notch (40-47pt) and Dynamic Island (59-62pt).
+ *   Once reinstalled with status-bar-style="default", safeTop becomes 0 and collapses cleanly.
  */
 export function resolveIOSHeaderTopOffsetPx(params: {
   isIOS: boolean;
@@ -51,7 +52,7 @@ export function resolveIOSHeaderTopOffsetPx(params: {
   if (typeof params.viewportWidthPx === 'number' && params.viewportWidthPx >= 768) {
     return safeTop;
   }
-  return Math.max(safeTop, 82);
+  return Math.max(safeTop, 64);
 }
 
 export function resolveInstallMode(params: {
