@@ -9,6 +9,7 @@ import {
 } from './services/sessionAuth';
 import { clearCachedSnapshot } from './services/snapshotCache';
 import { normalizeRoleName } from './shared/quotationMath';
+import { isStandaloneDisplayMode } from './shared/pwaHelpers';
 import type { UserAccount } from './shared/types';
 
 let appModulePromise: Promise<typeof import('./App')> | null = null;
@@ -83,6 +84,28 @@ export function AppEntry() {
     }
   }, [isDark]);
 
+  // Mark <html> when running as an installed Home Screen / standalone PWA (fixes iOS 18 WebKit 100dvh chin gap)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const standaloneQuery = window.matchMedia?.('(display-mode: standalone)');
+    const fullscreenQuery = window.matchMedia?.('(display-mode: fullscreen)');
+    const updateStandaloneClass = () => {
+      const navStandalone = (window.navigator as unknown as { standalone?: boolean }).standalone;
+      const isStandalone = isStandaloneDisplayMode(
+        Boolean(standaloneQuery?.matches || fullscreenQuery?.matches),
+        navStandalone
+      );
+      document.documentElement.classList.toggle('is-standalone', isStandalone);
+    };
+    updateStandaloneClass();
+    standaloneQuery?.addEventListener?.('change', updateStandaloneClass);
+    fullscreenQuery?.addEventListener?.('change', updateStandaloneClass);
+    return () => {
+      standaloneQuery?.removeEventListener?.('change', updateStandaloneClass);
+      fullscreenQuery?.removeEventListener?.('change', updateStandaloneClass);
+    };
+  }, []);
+
   // Warm the main workspace chunk gently in idle time while user is on the login screen
   useEffect(() => {
     if (user || typeof window === 'undefined') return;
@@ -140,7 +163,7 @@ export function AppEntry() {
   return (
     <Suspense
       fallback={
-        <div className="h-dvh w-full bg-[#F5F5F7] dark:bg-[#161618] p-4 sm:p-6 overflow-hidden">
+        <div className="app-shell-viewport w-full bg-[#F5F5F7] dark:bg-[#161618] p-4 sm:p-6 overflow-hidden">
           <PageLoadingSkeleton activePage="home" />
         </div>
       }

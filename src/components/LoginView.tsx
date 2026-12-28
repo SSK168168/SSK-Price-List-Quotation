@@ -101,7 +101,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   return (
-    <div className="relative h-dvh w-full overflow-hidden flex flex-col macos-canvas text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors">
+    <div className="relative app-shell-viewport w-full overflow-hidden flex flex-col macos-canvas text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors">
       {/* Neutral Studio Overhead Key Light */}
       <div
         aria-hidden="true"

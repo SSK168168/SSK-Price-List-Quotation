@@ -617,7 +617,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   };
 
   return (
-    <div className="h-dvh w-full overflow-hidden flex flex-col md:flex-row macos-canvas text-[var(--macos-text)] transition-colors print:block print:h-auto print:w-auto print:overflow-visible print:bg-white print:bg-none">
+    <div className="app-shell-viewport w-full overflow-hidden flex flex-col md:flex-row macos-canvas text-[var(--macos-text)] transition-colors print:block print:h-auto print:w-auto print:overflow-visible print:bg-white print:bg-none">
       {/* Global Product Spotlight Search (Ctrl+Space or '/') */}
       <ProductSpotlight
         open={productSpotlightOpen}
@@ -1144,7 +1144,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Mobile Bottom Tab Bar (Full-bleed docked glass bar extending smoothly behind iOS Home Indicator) */}
       <nav
         aria-label={t('แถบนำทางมือถือ', 'Mobile navigation')}
-        className="md:hidden shrink-0 relative z-30 w-full macos-toolbar border-t border-[var(--macos-hairline)] pt-1 pb-[max(0.3rem,var(--safe-area-bottom))] pl-[max(0.25rem,var(--safe-area-left))] pr-[max(0.25rem,var(--safe-area-right))] grid grid-cols-5 items-center print:hidden"
+        className="md:hidden shrink-0 relative z-30 w-full macos-toolbar border-t border-[var(--macos-hairline)] pt-1 pb-[max(0.3rem,calc(var(--safe-area-bottom)-0.4rem))] pl-[max(0.25rem,var(--safe-area-left))] pr-[max(0.25rem,var(--safe-area-right))] grid grid-cols-5 items-center print:hidden"
       >
         <button
           type="button"
