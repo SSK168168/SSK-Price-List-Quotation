@@ -4,7 +4,6 @@
 html.dark {
   --macos-bg: #0D0F13;
   --macos-bg-mesh:
-    radial-gradient(ellipse 90% 48% at 50% -10%, rgba(226, 232, 240, 0.075), transparent 62%),
     linear-gradient(180deg, #12151B 0%, #0C0E12 100%);
   --macos-surface: rgba(24, 27, 34, 0.84);
   --macos-surface-solid: #181B22;
@@ -71,7 +70,6 @@ html.dark {
   --safe-area-left: env(safe-area-inset-left, 0px);
   --macos-bg: #ECEFF4;
   --macos-bg-mesh:
-    radial-gradient(ellipse 92% 46% at 50% -10%, rgba(255, 255, 255, 0.96), transparent 64%),
     linear-gradient(180deg, #F3F5F8 0%, #E8ECF2 100%);
   --macos-surface: rgba(255, 255, 255, 0.86);
   --macos-surface-solid: #FFFFFF;
@@ -245,26 +243,53 @@ html.is-standalone .app-shell-viewport {
 .apple-glass,
 .macos-toolbar {
   background-color: var(--macos-toolbar-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .apple-glass,
-  .macos-toolbar {
-    background-color: var(--macos-toolbar);
-    -webkit-backdrop-filter: saturate(145%) blur(20px);
-    backdrop-filter: saturate(145%) blur(20px);
-    box-shadow: var(--macos-inner-highlight), var(--macos-shadow-float);
+@media (min-width: 768px) {
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .apple-glass,
+    .macos-toolbar {
+      background-color: var(--macos-toolbar);
+      -webkit-backdrop-filter: saturate(145%) blur(20px);
+      backdrop-filter: saturate(145%) blur(20px);
+      box-shadow: var(--macos-inner-highlight), var(--macos-shadow-float);
+    }
   }
 }
 
-/* Crisp solid docked header on mobile (< md) so iOS Notch & Dynamic Island
-   stay sharp with zero backdrop-filter haze or inset highlight glow. */
-@media (max-width: 767px) {
-  .macos-header-mobile-solid {
-    background-color: var(--macos-toolbar-solid);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: none;
+/* Mobile-first solid chrome bar (zero backdrop-filter / box-shadow on ALL mobile widths
+   and ALL iOS versions including < 16.4 where range media queries are unsupported).
+   Desktop/tablet (>= 768px) progressively upgrades to floating liquid glass. */
+.macos-chrome-bar,
+.macos-header-mobile-solid {
+  background-color: var(--macos-toolbar-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --macos-bg-mesh:
+      radial-gradient(ellipse 92% 46% at 50% -10%, rgba(255, 255, 255, 0.96), transparent 64%),
+      linear-gradient(180deg, #F3F5F8 0%, #E8ECF2 100%);
+  }
+
+  html.dark {
+    --macos-bg-mesh:
+      radial-gradient(ellipse 90% 48% at 50% -10%, rgba(226, 232, 240, 0.075), transparent 62%),
+      linear-gradient(180deg, #12151B 0%, #0C0E12 100%);
+  }
+
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .macos-chrome-bar {
+      background-color: var(--macos-toolbar);
+      -webkit-backdrop-filter: saturate(145%) blur(20px);
+      backdrop-filter: saturate(145%) blur(20px);
+      box-shadow: var(--macos-inner-highlight), var(--macos-shadow-float);
+    }
   }
 }
 
@@ -349,12 +374,16 @@ html.dark .macos-nav-active {
   border-radius: 20px;
 }
 
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .apple-card,
-  .macos-panel {
-    background-color: var(--macos-surface);
-    -webkit-backdrop-filter: saturate(130%) blur(14px);
-    backdrop-filter: saturate(130%) blur(14px);
+/* Solid crisp panels by default on mobile to avoid stacked iOS WebKit
+   backdrop-filter GPU haze inside scrollable containers. Liquid glass applies on md+. */
+@media (min-width: 768px) {
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .apple-card,
+    .macos-panel {
+      background-color: var(--macos-surface);
+      -webkit-backdrop-filter: saturate(130%) blur(14px);
+      backdrop-filter: saturate(130%) blur(14px);
+    }
   }
 }
 

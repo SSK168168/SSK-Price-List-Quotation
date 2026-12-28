@@ -223,6 +223,8 @@ export const PullToRefreshContainer: React.FC<PullToRefreshContainerProps> = ({
         aria-live="polite"
         aria-hidden={!showIndicator}
         className={`pointer-events-none absolute left-1/2 top-0 z-40 print:hidden ${
+          !showIndicator ? 'hidden' : ''
+        } ${
           phase === 'pulling' || phase === 'ready'
             ? ''
             : 'transition-transform duration-200 ease-out'
@@ -236,7 +238,7 @@ export const PullToRefreshContainer: React.FC<PullToRefreshContainerProps> = ({
           className={`flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-semibold whitespace-nowrap ${
             phase === 'ready' || phase === 'refreshing'
               ? 'bg-[#007AFF] dark:bg-[#0A84FF] text-white border-white/20 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.2),0_4px_12px_rgba(15,23,42,0.18),0_1px_3px_rgba(15,23,42,0.12)]'
-              : 'macos-toolbar text-[#1D1D1F] dark:text-[#F5F5F7] border-[var(--macos-hairline)] shadow-[var(--macos-inner-highlight),var(--macos-shadow-card)]'
+              : 'macos-chrome-bar text-[#1D1D1F] dark:text-[#F5F5F7] border-[var(--macos-hairline)] shadow-[var(--macos-inner-highlight),var(--macos-shadow-card)]'
           }`}
         >
           {activeSpin ? (

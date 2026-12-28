@@ -452,7 +452,7 @@ function doGet(e) {
       .setTitle('SSK Price List & Quotation — ระบบบริหารรายการสินค้าและใบเสนอราคา')
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
       .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, viewport-fit=cover')
-      .addMetaTag('theme-color', '#0F213A')
+      .addMetaTag('theme-color', '#15181E')
       .addMetaTag('mobile-web-app-capable', 'yes')
       .addMetaTag('apple-mobile-web-app-capable', 'yes')
       .addMetaTag('apple-mobile-web-app-status-bar-style', 'black-translucent')

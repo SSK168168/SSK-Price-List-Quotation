@@ -101,7 +101,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         onClick={handleClick}
         aria-label={t('ติดตั้งแอปลงเครื่อง', 'Install App')}
         title={t('ติดตั้งแอปลงเครื่อง', 'Install App')}
-        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[var(--macos-hairline)] macos-toolbar text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold hover:bg-white dark:hover:bg-[#323236] transition-colors shadow-[var(--macos-inner-highlight),0_1px_2px_rgba(0,0,0,0.05)]"
+        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full macos-glass-btn text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-semibold transition-colors"
       >
         <Download className="w-3.5 h-3.5 text-[#007AFF] dark:text-[#0A84FF]" />
         <span>{t('ติดตั้งแอป', 'Install App')}</span>

@@ -585,7 +585,7 @@ test('GAS Code.gs doGet configures HtmlService Web App meta tags, Drive-hosted a
   assert.equal(htmlBefore.faviconUrl, '');
   assert.ok((htmlBefore.title || '').includes('SSK Price List & Quotation'));
   assert.ok((htmlBefore.meta || []).some((m) => m.name === 'apple-mobile-web-app-capable' && m.content === 'yes'));
-  assert.ok((htmlBefore.meta || []).some((m) => m.name === 'theme-color' && m.content === '#0F213A'));
+  assert.ok((htmlBefore.meta || []).some((m) => m.name === 'theme-color' && m.content === '#15181E'));
 
   assert.ok((htmlBefore.meta || []).some((m) => m.name === 'apple-mobile-web-app-title' && m.content === 'SSK'));
 

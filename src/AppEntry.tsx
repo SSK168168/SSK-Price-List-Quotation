@@ -73,7 +73,11 @@ export function AppEntry() {
     } else {
       root.classList.remove('dark');
     }
-    const themeHex = isDark ? '#12151B' : '#F3F5F8';
+    const themeHex = isDark ? '#15181E' : '#F9FAFC';
+    root.style.backgroundColor = themeHex;
+    if (document.body) {
+      document.body.style.backgroundColor = themeHex;
+    }
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
       meta.setAttribute('content', themeHex);
     });
