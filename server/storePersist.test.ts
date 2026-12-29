@@ -387,7 +387,7 @@ test('DataStore hashes seed/saved passwords, upgrades legacy plaintext db.json p
   try {
     const testStore = new DataStore(dbPath);
     const seedUsers = testStore.getUsersForAdmin();
-    assert.ok(seedUsers.length >= 3);
+    assert.ok(seedUsers.length >= 1);
     for (const u of seedUsers) {
       assert.ok(String(u.password || '').startsWith('$ssk-pbkdf2$'), `expected hashed password for ${u.username}`);
     }
@@ -425,3 +425,44 @@ test('DataStore hashes seed/saved passwords, upgrades legacy plaintext db.json p
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('DataStore avoids weak hardcoded seed passwords and enforces minimum 8-char password on saveUser', () => {
+  const { dir, dbPath } = makeTempDbPath();
+  try {
+    const prevEnv = process.env.SEED_ADMIN_PASSWORD;
+    delete process.env.SEED_ADMIN_PASSWORD;
+    const testStore = new DataStore(dbPath);
+    if (prevEnv !== undefined) process.env.SEED_ADMIN_PASSWORD = prevEnv;
+
+    assert.equal(testStore.authenticate('admin', '1234').success, false);
+    assert.equal(testStore.authenticate('staff1', '123').success, false);
+    assert.equal(testStore.authenticate('user1', '123').success, false);
+
+    const tooShort = testStore.saveUser(
+      {
+        username: 'shortpw',
+        password: '123',
+        role: 'Sale',
+        name: 'Short PW',
+        status: 'Active',
+      },
+      'admin'
+    );
+    assert.equal(tooShort.success, false);
+
+    const strong = testStore.saveUser(
+      {
+        username: 'strongpw',
+        password: 'StrongPassword!1',
+        role: 'Sale',
+        name: 'Strong PW',
+        status: 'Active',
+      },
+      'admin'
+    );
+    assert.equal(strong.success, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+

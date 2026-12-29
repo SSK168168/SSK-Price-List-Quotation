@@ -882,3 +882,40 @@ export async function createServerExportDownloadUrl(
     }
   }
 }
+
+export async function fetchSyncQueueStatus(): Promise<{
+  success: boolean;
+  deadLetterCount: number;
+  pendingMutationCount: number;
+  lastPullError: string | null;
+} | null> {
+  if (isGasRuntime() || !isExpressApiActive()) return null;
+  try {
+    return await apiFetch<{
+      success: boolean;
+      deadLetterCount: number;
+      pendingMutationCount: number;
+      lastPullError: string | null;
+    }>('/api/sync/status');
+  } catch {
+    return null;
+  }
+}
+
+export async function retrySyncDeadLetters(): Promise<{
+  success: boolean;
+  retriedCount: number;
+  deadLetterCount: number;
+} | null> {
+  if (isGasRuntime() || !isExpressApiActive()) return null;
+  try {
+    return await apiFetch<{
+      success: boolean;
+      retriedCount: number;
+      deadLetterCount: number;
+    }>('/api/sync/retry-dead-letters', { method: 'POST', body: '{}' });
+  } catch {
+    return null;
+  }
+}
+

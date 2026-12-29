@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import {
   mergeBackordersPreservingOmittedImages,
   sanitizeBackorderImages,
@@ -269,38 +270,29 @@ function createSeedDatabase(): DatabaseState {
     },
   ];
 
+  const isProdSeed = process.env.NODE_ENV === 'production';
+  const bootstrapAdminPwd =
+    process.env.SEED_ADMIN_PASSWORD?.trim() ||
+    (isProdSeed
+      ? crypto.randomBytes(16).toString('base64url')
+      : 'ChangeMe-Admin!2026');
   const users: UserAccount[] = [
     {
       id: 'user-1',
       username: 'admin',
-      password: hashPassword('1234'),
+      password: hashPassword(bootstrapAdminPwd),
       role: 'Super Admin',
       name: 'ผู้ดูแลระบบสูงสุด',
       status: 'Active',
       tokenVersion: 1,
       updatedAt: now,
     },
-    {
-      id: 'user-2',
-      username: 'staff1',
-      password: hashPassword('123'),
-      role: 'Admin',
-      name: 'พนักงานขาย 1',
-      status: 'Active',
-      tokenVersion: 1,
-      updatedAt: now,
-    },
-    {
-      id: 'user-3',
-      username: 'user1',
-      password: hashPassword('123'),
-      role: 'Sale',
-      name: 'ผู้ใช้งานทั่วไป',
-      status: 'Active',
-      tokenVersion: 1,
-      updatedAt: now,
-    },
   ];
+  if (isProdSeed && !process.env.SEED_ADMIN_PASSWORD?.trim()) {
+    console.warn(
+      '[DataStore] Generated one-time bootstrap password for admin (set SEED_ADMIN_PASSWORD env to override).'
+    );
+  }
 
   const notifications: RealtimeNotification[] = [
     {
@@ -2112,6 +2104,13 @@ export class DataStore {
       return {
         success: false,
         message: 'กรุณากรอก Username, Password และชื่อ-นามสกุลให้ครบถ้วน',
+      };
+    }
+
+    if (password && !isPasswordHash(password) && password.length < 8) {
+      return {
+        success: false,
+        message: 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร',
       };
     }
 

@@ -693,11 +693,11 @@ test('Session security: HttpOnly cookie login, stripped user passwords, and toke
   const dbPath = createTempDbPath(tempDir);
   const testStore = new DataStore(dbPath);
   testStore.saveUser(
-    { username: 'supertest', password: 'pw1', role: 'Super Admin', name: 'Super Test', status: 'Active' },
+    { username: 'supertest', password: 'StrongPass!1', role: 'Super Admin', name: 'Super Test', status: 'Active' },
     'system'
   );
   testStore.saveUser(
-    { username: 'saleA', password: 'pw3', role: 'Sale', name: 'Sale A', status: 'Active' },
+    { username: 'saleA', password: 'StrongPass!3', role: 'Sale', name: 'Sale A', status: 'Active' },
     'supertest'
   );
 
@@ -716,13 +716,15 @@ test('Session security: HttpOnly cookie login, stripped user passwords, and toke
     const baseUrl = `http://127.0.0.1:${addr.port}`;
     const wsBaseUrl = `ws://127.0.0.1:${addr.port}/ws`;
 
-    // 1. Login sets HttpOnly cookie and omits password
+    // 1. Login sets HttpOnly cookie, emits security headers, and omits password
     const adminLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'supertest', password: 'pw1' }),
+      body: JSON.stringify({ username: 'supertest', password: 'StrongPass!1' }),
     });
     assert.equal(adminLoginRes.status, 200);
+    assert.equal(adminLoginRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(adminLoginRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
     const setCookieHeader = adminLoginRes.headers.get('set-cookie') || '';
     assert.ok(setCookieHeader.includes('ssk_session='), 'expected HttpOnly session cookie');
     assert.ok(setCookieHeader.includes('HttpOnly'), 'expected HttpOnly attribute');
@@ -732,6 +734,20 @@ test('Session security: HttpOnly cookie login, stripped user passwords, and toke
       user: Record<string, unknown>;
     };
     assert.equal('password' in adminLoginJson.user, false);
+
+    // 1b. Non-upload route rejects > 2mb JSON body (P3-PERF-01)
+    const oversizedLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'supertest', password: 'x'.repeat(2_500_000) }),
+    });
+    assert.equal(oversizedLoginRes.status, 413);
+
+    // 1c. /api/sync/status is accessible to Super Admin
+    const statusAdminRes = await fetch(`${baseUrl}/api/sync/status`, {
+      headers: { [SESSION_TOKEN_HEADER]: adminLoginJson.sessionToken },
+    });
+    assert.equal(statusAdminRes.status, 200);
 
     // 2. Cookie-authenticated GET works without x-session-token header
     const cookiePair = setCookieHeader.split(';')[0];
@@ -744,9 +760,13 @@ test('Session security: HttpOnly cookie login, stripped user passwords, and toke
     const saleLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'saleA', password: 'pw3' }),
+      body: JSON.stringify({ username: 'saleA', password: 'StrongPass!3' }),
     });
     assert.equal(saleLoginRes.status, 200);
+    const saleStatusRes = await fetch(`${baseUrl}/api/sync/status`, {
+      headers: { [SESSION_TOKEN_HEADER]: (await saleLoginRes.clone().json() as { sessionToken: string }).sessionToken },
+    });
+    assert.equal(saleStatusRes.status, 403);
     const saleLoginJson = (await saleLoginRes.json()) as {
       sessionToken: string;
       user: { id: string; username: string };

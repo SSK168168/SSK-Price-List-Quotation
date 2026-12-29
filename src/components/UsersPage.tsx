@@ -128,9 +128,12 @@ export const UsersPage: React.FC<UsersPageProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!username.trim() || !name.trim()) return;
+    const trimmedPassword = password.trim();
+    if ((!editingUser && trimmedPassword.length < 8) || (trimmedPassword.length > 0 && trimmedPassword.length < 8)) {
+      return;
+    }
     setSaving(true);
     try {
-      const trimmedPassword = password.trim();
       await onSaveUser({
         id: editingUser?.id,
         username: username.trim(),
@@ -481,10 +484,16 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                         type="password"
                         autoComplete="new-password"
                         required={!editingUser}
+                        minLength={8}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         className="w-full min-h-[28px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] focus:outline-none"
                       />
+                      <p className="mt-0.5 text-[11px] text-[var(--macos-text-secondary)]">
+                        {password.trim().length > 0 && password.trim().length < 8
+                          ? t('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร', 'Password must be at least 8 characters')
+                          : t('อย่างน้อย 8 ตัวอักษรสำหรับรหัสผ่านใหม่', 'At least 8 characters for new passwords')}
+                      </p>
                     </div>
                     <div className="min-w-0 px-3.5 py-2.5 focus-within:bg-[#007AFF]/[0.03] dark:focus-within:bg-[#0A84FF]/[0.05] transition-colors">
                       <label className="block text-[11px] font-semibold text-[var(--macos-text-secondary)] mb-0.5">

@@ -26,6 +26,7 @@ import {
   canViewBackorderRecords,
 } from '../shared/backorderUtils';
 import { canViewAuditLogs } from '../shared/auditLog';
+import { canAssignCustomerOwners } from '../shared/ownershipRules';
 import { resolvePublicAssetUrl } from '../shared/gasRemoteHelpers';
 import { buildSyncStatusDisplay } from '../shared/syncDisplay';
 import {
@@ -80,6 +81,8 @@ interface AppShellProps {
   onOpenSheetsModal: () => void;
   onManualSync: () => void | Promise<unknown>;
   onLogout: () => void;
+  deadLetterCount?: number;
+  onRetryDeadLetters?: () => void | Promise<unknown>;
   children: React.ReactNode;
 }
 
@@ -105,6 +108,8 @@ const AppShellComponent: React.FC<AppShellProps> = ({
   onOpenSheetsModal,
   onManualSync,
   onLogout,
+  deadLetterCount = 0,
+  onRetryDeadLetters,
   children,
 }) => {
   const { lang, t } = useLanguage();
@@ -1095,6 +1100,25 @@ const AppShellComponent: React.FC<AppShellProps> = ({
                         <p className="text-[11px] text-[#FF3B30] dark:text-[#FF453A] break-words">
                           {sheetsConfig.lastError}
                         </p>
+                      )}
+                    </div>
+                  )}
+                  {deadLetterCount > 0 && canAssignCustomerOwners(user.role) && (
+                    <div className="rounded-2xl border border-[#FF9500]/40 bg-[#FF9500]/[0.1] dark:bg-[#FF9F0A]/[0.14] p-3 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-[#9A4E00] dark:text-[#FFD60A] break-words">
+                        {t(
+                          `มีรายการรอซิงค์ไป Sheets ไม่สำเร็จ ${deadLetterCount} รายการ`,
+                          `${deadLetterCount} failed sync item(s) queued`
+                        )}
+                      </span>
+                      {onRetryDeadLetters && (
+                        <button
+                          type="button"
+                          onClick={() => void onRetryDeadLetters()}
+                          className="shrink-0 min-h-[30px] px-2.5 rounded-full bg-[#FF9500] text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          {t('ลองซิงค์ซ้ำ', 'Retry')}
+                        </button>
                       )}
                     </div>
                   )}

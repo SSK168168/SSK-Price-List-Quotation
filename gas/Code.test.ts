@@ -3091,6 +3091,7 @@ test('GAS security: GAS_MIRROR_SECRET isolation, PBKDF2 Node parity, stripped Ca
       ['Username', 'Password', 'Role', 'Name', 'Status'],
       ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
       ['sale1', 'pw-sale1', 'Sale', 'พนักงานขาย 1', 'Active'],
+      ['throttle1', 'pw-throttle1', 'Sale', 'ทดสอบล็อก', 'Active'],
     ],
   });
 
@@ -3156,24 +3157,24 @@ test('GAS security: GAS_MIRROR_SECRET isolation, PBKDF2 Node parity, stripped Ca
   assert.equal(wrongPwFail.status, 401);
   assert.equal(unknownFail.message, wrongPwFail.message);
 
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 10; i++) {
     gas.gasApiDispatch({
       method: 'POST',
       path: '/api/auth/login',
-      body: { username: 'sale1', password: `wrong-${i}` },
-      clientId: 'brute-client',
+      body: { username: 'throttle1', password: `wrong-${i}` },
+      clientId: `brute-client-${i}`,
     });
   }
   const throttled = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/auth/login',
-    body: { username: 'sale1', password: 'pw-sale1' },
-    clientId: 'brute-client',
+    body: { username: 'throttle1', password: 'pw-throttle1' },
+    clientId: 'fresh-rotating-client',
   });
   assert.equal(throttled.success, false);
   assert.equal(throttled.status, 429);
 
-  // Different clientId can log in cleanly
+  // Different username can still log in cleanly
   const saleLogin = gas.gasApiDispatch({
     method: 'POST',
     path: '/api/auth/login',
@@ -3252,3 +3253,131 @@ test('GAS security: GAS_MIRROR_SECRET isolation, PBKDF2 Node parity, stripped Ca
   assert.equal(staleSaleCall.success, false);
   assert.equal(staleSaleCall.status, 401);
 });
+
+test('GAS security & parity: login throttle ignores clientId, legacy password auto-upgrades to PBKDF2, min 8 chars enforced, and quotation math matches TS', async () => {
+  const { calculateQuotationTotals } = await import('../src/shared/quotationMath.ts');
+  const code = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
+  const hashFnMatch = code.match(/function hashPasswordGas_\(plaintext\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(hashFnMatch, 'expected hashPasswordGas_ function');
+  assert.equal(hashFnMatch[0].includes('Math.random'), false, 'hashPasswordGas_ should not use Math.random()');
+
+  const { gas, sheets } = createMockGasEnvironment({
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ', 'หน่วย', 'ราคา', 'ส่วนลด', 'เงินสด', 'หมายเหตุ', 'หมวด']],
+    'ลูกค้า': [['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์ติดต่อ', 'ขนส่ง', 'เครดิต', 'สาขา', 'ผู้รับผิดชอบ']],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'รวมสุทธิ', 'VAT', 'รายการสินค้า']],
+    Users: [
+      ['username', 'password', 'role', 'name', 'status', 'phone'],
+      ['admin', 'StrongAdmin!1', 'Super Admin', 'Admin', 'Active', ''],
+      ['legacyuser', 'LegacyPlain!9', 'Sale', 'Legacy User', 'Active', ''],
+    ],
+  });
+
+  // 1. Plaintext password auto-upgrades to PBKDF2 hash upon successful login
+  const legacyLogin = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/auth/login',
+    clientId: 'client-1',
+    body: { username: 'legacyuser', password: 'LegacyPlain!9' },
+  }) as { success: boolean; sessionToken?: string };
+  assert.equal(legacyLogin.success, true);
+  const upgradedRow = sheets.get('Users')!.rows.find((r) => r[0] === 'legacyuser');
+  assert.ok(String(upgradedRow?.[1] || '').startsWith('$ssk-pbkdf2$10000$'));
+
+  // 2. Login brute-force throttle ignores rotating clientId values
+  let lastStatus = 200;
+  for (let i = 0; i < 12; i += 1) {
+    const failRes = gas.gasApiDispatch({
+      method: 'POST',
+      path: '/api/auth/login',
+      clientId: `rotating-attacker-${i}`,
+      body: { username: 'admin', password: `WrongPass!${i}` },
+    }) as { success: boolean; status: number };
+    lastStatus = failRes.status;
+  }
+  assert.equal(lastStatus, 429);
+
+  // 3. handleSaveUser_ rejects short passwords (< 8 chars) and upgraded legacy password still logs in
+  const legacyRelogin = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/auth/login',
+    clientId: 'fresh-client',
+    body: { username: 'legacyuser', password: 'LegacyPlain!9' },
+  }) as { success: boolean };
+  assert.equal(legacyRelogin.success, true);
+
+  // Use a separate admin account that is not throttled
+  const { gas: gas2 } = createMockGasEnvironment({
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ', 'หน่วย', 'ราคา', 'ส่วนลด', 'เงินสด', 'หมายเหตุ', 'หมวด']],
+    'ลูกค้า': [['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์ติดต่อ', 'ขนส่ง', 'เครดิต', 'สาขา', 'ผู้รับผิดชอบ']],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'รวมสุทธิ', 'VAT', 'รายการสินค้า']],
+    Users: [
+      ['username', 'password', 'role', 'name', 'status', 'phone'],
+      ['admin2', 'StrongAdmin!2', 'Super Admin', 'Admin 2', 'Active', ''],
+    ],
+  });
+  const admin2Token = loginToken(gas2, 'admin2', 'StrongAdmin!2', 'admin2-c');
+  const shortPwRes = gas2.gasApiDispatch({
+    method: 'POST',
+    path: '/api/users',
+    sessionToken: admin2Token,
+    body: {
+      username: 'shortu',
+      password: '123',
+      role: 'Sale',
+      name: 'Short Pw',
+      status: 'Active',
+    },
+  }) as { success: boolean; status: number };
+  assert.equal(shortPwRes.success, false);
+  assert.equal(shortPwRes.status, 400);
+
+  // 4. Parity test: GAS computeQuotationGrandTotalFallback_ matches TS calculateQuotationTotals
+  const sampleItems = [
+    {
+      id: 'i1',
+      productId: 'p1',
+      code: '01-01',
+      name: 'Item 1',
+      pkg: '1',
+      unit: 'pcs',
+      basePrice: 100,
+      customPrice: 100,
+      qty: 5,
+      customDiscount: '10%',
+      itemDiscVal: 5,
+      statusMode: 'normal' as const,
+      includeCash: true,
+      cashPercent: '3%',
+      note: '',
+    },
+    {
+      id: 'i2',
+      productId: 'p2',
+      code: '01-02',
+      name: 'Free Item',
+      pkg: '1',
+      unit: 'pcs',
+      basePrice: 50,
+      customPrice: 50,
+      qty: 2,
+      customDiscount: '',
+      itemDiscVal: 0,
+      statusMode: 'free' as const,
+      includeCash: false,
+      cashPercent: '',
+      note: '',
+    },
+  ];
+  const gasTotalVat = (
+    gas as unknown as { computeQuotationGrandTotalFallback_: (items: unknown[], vat: boolean) => number }
+  ).computeQuotationGrandTotalFallback_(sampleItems, true);
+  const tsTotalVat = calculateQuotationTotals(sampleItems, true).grandTotal;
+  assert.equal(gasTotalVat, tsTotalVat);
+
+  const gasTotalNoVat = (
+    gas as unknown as { computeQuotationGrandTotalFallback_: (items: unknown[], vat: boolean) => number }
+  ).computeQuotationGrandTotalFallback_(sampleItems, false);
+  const tsTotalNoVat = calculateQuotationTotals(sampleItems, false).grandTotal;
+  assert.equal(gasTotalNoVat, tsTotalNoVat);
+});
+

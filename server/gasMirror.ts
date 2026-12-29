@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { resolveGasMirrorSecret } from './gasPushSecret.ts';
 import { DEFAULT_GAS_WEB_APP_URL } from '../src/shared/defaultGasConfig.ts';
 import { normalizeGasExecUrl } from '../src/shared/pwaHelpers.ts';
@@ -48,6 +50,38 @@ export interface QueuedMirrorMutation {
   username: string;
   label: string;
   retries?: number;
+  lastError?: string;
+  failedAt?: string;
+}
+
+interface PersistedMirrorState {
+  knownHashes: SyncEntityHashes;
+  lastPullAt: string | null;
+  pendingMutations: QueuedMirrorMutation[];
+  deadLetterMutations: QueuedMirrorMutation[];
+}
+
+function sanitizeMutationForDisk(mutation: QueuedMirrorMutation): QueuedMirrorMutation | null {
+  // Never persist plaintext passwords inside the mirror queue file on disk.
+  if (
+    mutation.body &&
+    typeof mutation.body === 'object' &&
+    'password' in mutation.body &&
+    typeof mutation.body.password === 'string' &&
+    mutation.body.password.trim().length > 0
+  ) {
+    return null;
+  }
+  return {
+    method: mutation.method,
+    path: mutation.path,
+    body: mutation.body,
+    username: mutation.username,
+    label: mutation.label,
+    ...(typeof mutation.retries === 'number' ? { retries: mutation.retries } : {}),
+    ...(mutation.lastError ? { lastError: mutation.lastError } : {}),
+    ...(mutation.failedAt ? { failedAt: mutation.failedAt } : {}),
+  };
 }
 
 interface GasSyncResponsePayload {
@@ -94,11 +128,14 @@ export class GasMirrorService {
   private readonly fetchFn: typeof fetch;
   private readonly onSnapshotApplied?: (applied: ReturnType<MirrorStoreAdapter['applyRemoteMirrorSnapshot']>) => void;
   private readonly onMutationConflict?: (info: { label: string; message: string; nextQuoteNumber?: string }) => void;
+  private readonly onMutationDropped?: (info: { label: string; message: string; deadLetterCount: number }) => void;
+  private readonly stateFilePath: string | null;
 
   private knownHashes: SyncEntityHashes = {};
   private hasCompletedInitialPull = false;
   private pullInFlight: Promise<boolean> | null = null;
   private pendingMutations: QueuedMirrorMutation[] = [];
+  private deadLetterMutations: QueuedMirrorMutation[] = [];
   private processingQueue = false;
   private mutatedDuringPull = false;
   private lastPullError: string | null = null;
@@ -112,18 +149,110 @@ export class GasMirrorService {
     store: MirrorStoreAdapter;
     isServiceAccountConfigured: () => boolean;
     fetchFn?: typeof fetch;
+    stateFilePath?: string | null;
     onSnapshotApplied?: (applied: ReturnType<MirrorStoreAdapter['applyRemoteMirrorSnapshot']>) => void;
     onMutationConflict?: (info: { label: string; message: string; nextQuoteNumber?: string }) => void;
+    onMutationDropped?: (info: { label: string; message: string; deadLetterCount: number }) => void;
   }) {
     this.gasUrl = params.gasUrl !== undefined ? normalizeGasExecUrl(params.gasUrl) : resolveServerGasUrl();
     this.store = params.store;
     this.isServiceAccountConfigured = params.isServiceAccountConfigured;
     this.fetchFn = params.fetchFn ?? fetch;
+    this.stateFilePath =
+      params.stateFilePath !== undefined
+        ? params.stateFilePath
+        : null;
     this.onSnapshotApplied = params.onSnapshotApplied;
     this.onMutationConflict = params.onMutationConflict;
+    this.onMutationDropped = params.onMutationDropped;
     this.mirrorSecret = String(
       process.env.GAS_MIRROR_SECRET || resolveGasMirrorSecret() || ''
     ).trim();
+    this.loadPersistedState();
+  }
+
+  private loadPersistedState(): void {
+    if (!this.stateFilePath) return;
+    try {
+      if (!fs.existsSync(this.stateFilePath)) return;
+      const raw = fs.readFileSync(this.stateFilePath, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<PersistedMirrorState>;
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.knownHashes && typeof parsed.knownHashes === 'object') {
+          this.knownHashes = { ...parsed.knownHashes };
+          if (Object.keys(this.knownHashes).length > 0) {
+            this.hasCompletedInitialPull = true;
+          }
+        }
+        if (typeof parsed.lastPullAt === 'string' && parsed.lastPullAt.trim()) {
+          this.lastPullAt = parsed.lastPullAt;
+        }
+        if (Array.isArray(parsed.pendingMutations)) {
+          this.pendingMutations = parsed.pendingMutations.filter(
+            (m): m is QueuedMirrorMutation => Boolean(m && typeof m.path === 'string' && typeof m.username === 'string')
+          );
+        }
+        if (Array.isArray(parsed.deadLetterMutations)) {
+          this.deadLetterMutations = parsed.deadLetterMutations.filter(
+            (m): m is QueuedMirrorMutation => Boolean(m && typeof m.path === 'string' && typeof m.username === 'string')
+          );
+        }
+      }
+    } catch {
+      // Ignore corrupt queue file safely and start fresh
+    }
+  }
+
+  private persistState(): void {
+    if (!this.stateFilePath) return;
+    const safePending = this.pendingMutations
+      .map(sanitizeMutationForDisk)
+      .filter((m): m is QueuedMirrorMutation => m !== null);
+    const safeDeadLetter = this.deadLetterMutations
+      .slice(-100)
+      .map(sanitizeMutationForDisk)
+      .filter((m): m is QueuedMirrorMutation => m !== null);
+    const payload: PersistedMirrorState = {
+      knownHashes: this.knownHashes,
+      lastPullAt: this.lastPullAt,
+      pendingMutations: safePending,
+      deadLetterMutations: safeDeadLetter,
+    };
+    const tmpPath = `${this.stateFilePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    try {
+      const dir = path.dirname(this.stateFilePath);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(tmpPath, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmpPath, this.stateFilePath);
+    } catch {
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore cleanup error
+      }
+    }
+  }
+
+  public getDeadLetterMutations(): QueuedMirrorMutation[] {
+    return this.deadLetterMutations.map((m) => ({ ...m }));
+  }
+
+  public retryDeadLetterMutations(): number {
+    if (this.deadLetterMutations.length === 0) return 0;
+    const toRetry = this.deadLetterMutations.splice(0, this.deadLetterMutations.length);
+    for (const item of toRetry) {
+      this.pendingMutations.push({
+        ...item,
+        retries: 0,
+        lastError: undefined,
+        failedAt: undefined,
+      });
+    }
+    this.persistState();
+    if (!this.processingQueue && this.isEnabled()) {
+      void this.drainMutationQueue();
+    }
+    return toRetry.length;
   }
 
   public isEnabled(): boolean {
@@ -136,6 +265,7 @@ export class GasMirrorService {
       gasUrl: this.gasUrl,
       hasCompletedInitialPull: this.hasCompletedInitialPull,
       pendingMutationCount: this.pendingMutations.length,
+      deadLetterCount: this.deadLetterMutations.length,
       processingQueue: this.processingQueue,
       lastPullAt: this.lastPullAt,
       lastPullError: this.lastPullError,
@@ -298,6 +428,7 @@ export class GasMirrorService {
       if (response.hashes && typeof response.hashes === 'object') {
         this.knownHashes = { ...this.knownHashes, ...response.hashes };
       }
+      this.persistState();
 
       const applied = this.store.applyRemoteMirrorSnapshot({
         products:
@@ -394,6 +525,7 @@ export class GasMirrorService {
     if (!this.isEnabled()) return;
     this.mutatedDuringPull = true;
     this.pendingMutations.push(mutation);
+    this.persistState();
     if (!this.processingQueue) {
       void this.drainMutationQueue();
     }
@@ -413,8 +545,13 @@ export class GasMirrorService {
           next.path === '/api/notifications/read-all' ||
           /^\/api\/notifications\/[^/]+\/read$/.test(next.path);
 
-        const userObj = this.store.getUsersForAdmin().find(u => u.username.toLowerCase() === next.username.toLowerCase());
-        const isAdminOrSuperAdmin = !userObj || userObj.role === 'Admin' || userObj.role === 'Super Admin' || next.username === 'admin';
+        const userObj = this.store
+          .getUsersForAdmin()
+          .find((u) => u.username.trim().toLowerCase() === next.username.trim().toLowerCase());
+        const isAdminOrSuperAdmin =
+          Boolean(userObj) &&
+          userObj!.status === 'Active' &&
+          (userObj!.role === 'Admin' || userObj!.role === 'Super Admin');
         const actorCandidates = isPerUserReadState || !isAdminOrSuperAdmin
           ? [next.username]
           : this.pickPullActorCandidates(next.username);
@@ -476,6 +613,7 @@ export class GasMirrorService {
 
         if (succeeded || skippedLocalActor || conflictInfo) {
           this.pendingMutations.shift();
+          this.persistState();
           if (conflictInfo) {
             this.onMutationConflict?.({
               label: next.label,
@@ -485,13 +623,26 @@ export class GasMirrorService {
           }
         } else {
           next.retries = (next.retries || 0) + 1;
+          next.lastError = lastErrMsg;
           if (next.retries >= 5) {
             this.pendingMutations.shift();
-            this.lastPullError = `Mutation sync (${next.label}) dropped after 5 retries: ${lastErrMsg}`;
-            console.warn('[GasMirror] Dropping mutation after max retries:', next.label, lastErrMsg);
+            next.failedAt = new Date().toISOString();
+            this.deadLetterMutations.push(next);
+            if (this.deadLetterMutations.length > 100) {
+              this.deadLetterMutations.splice(0, this.deadLetterMutations.length - 100);
+            }
+            this.persistState();
+            this.lastPullError = `Mutation sync (${next.label}) moved to dead-letter queue after 5 retries: ${lastErrMsg}`;
+            console.warn('[GasMirror] Moved mutation to dead-letter queue after max retries:', next.label, lastErrMsg);
+            this.onMutationDropped?.({
+              label: next.label,
+              message: lastErrMsg,
+              deadLetterCount: this.deadLetterMutations.length,
+            });
           } else {
             this.pendingMutations.shift();
             this.pendingMutations.push(next);
+            this.persistState();
             await new Promise((r) => setTimeout(r, 2000 * (next.retries || 1)));
           }
         }

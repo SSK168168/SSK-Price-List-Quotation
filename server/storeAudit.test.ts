@@ -9,6 +9,22 @@ function withTempStore(fn: (store: DataStore, dbPath: string) => void | Promise<
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ssk-audit-test-'));
   const dbPath = path.join(dir, 'db.json');
   const store = new DataStore(dbPath);
+  store.upsertSyncedUser({
+    id: 'test-staff1',
+    username: 'staff1',
+    password: 'StrongPassword!1',
+    role: 'Admin',
+    name: 'Staff Admin',
+    status: 'Active',
+  });
+  store.upsertSyncedUser({
+    id: 'test-user1',
+    username: 'user1',
+    password: 'StrongPassword!2',
+    role: 'Sale',
+    name: 'Sale User',
+    status: 'Active',
+  });
   return Promise.resolve(fn(store, dbPath)).finally(() => {
     store.flushPersistSync();
     fs.rmSync(dir, { recursive: true, force: true });

@@ -65,3 +65,53 @@ test('ClientMutationQueue invokes onError on non-retryable 409 conflicts without
   assert.equal((capturedConflict as { nextQuoteNumber?: string }).nextQuoteNumber, 'QT6912009');
   assert.equal(queue.hasPendingMutations(), false);
 });
+
+test('ClientMutationQueue persists offline outbox without passwords and replays entries with retry cleanup', async () => {
+  const { loadOfflineOutbox } = await import('./mutationQueue');
+  const map = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      map.set(k, v);
+    },
+    removeItem: (k: string) => {
+      map.delete(k);
+    },
+  };
+
+  const queue = new ClientMutationQueue();
+  // Password-bearing payloads must never be persisted to offline storage
+  assert.equal(
+    queue.persistOfflineEntry(
+      { label: 'saveUser', method: 'POST', path: '/api/users', body: { username: 'x', password: 'secret-password' } },
+      mockStorage
+    ),
+    null
+  );
+  assert.equal(loadOfflineOutbox(mockStorage).length, 0);
+
+  queue.persistOfflineEntry(
+    { label: 'saveQuote1', method: 'POST', path: '/api/quotations', body: { quoteNumber: 'QT-1' } },
+    mockStorage
+  );
+  queue.persistOfflineEntry(
+    { label: 'saveQuote2', method: 'POST', path: '/api/quotations', body: { quoteNumber: 'QT-2' } },
+    mockStorage
+  );
+  assert.equal(loadOfflineOutbox(mockStorage).length, 2);
+
+  const replayed: string[] = [];
+  const res = await queue.replayOfflineOutbox(async (entry) => {
+    if (entry.label === 'saveQuote2') {
+      throw Object.assign(new Error('network error'), { status: 503 });
+    }
+    replayed.push(entry.label);
+  }, mockStorage);
+
+  assert.deepEqual(replayed, ['saveQuote1']);
+  assert.equal(res.succeeded, 1);
+  assert.equal(res.remaining, 1);
+  assert.equal(loadOfflineOutbox(mockStorage)[0].label, 'saveQuote2');
+  assert.equal(loadOfflineOutbox(mockStorage)[0].retries, 1);
+});
+

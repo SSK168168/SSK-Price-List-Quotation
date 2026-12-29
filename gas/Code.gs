@@ -993,9 +993,9 @@ function hashPasswordGas_(plaintext) {
     ':' +
     Utilities.getUuid() +
     ':' +
-    String(new Date().getTime()) +
+    Utilities.getUuid() +
     ':' +
-    String(Math.random());
+    String(new Date().getTime());
   var saltBytes = sha256BytesGas_(utf8StringToBytesGas_(entropy)).slice(0, 16);
   var derived = pbkdf2HmacSha256Gas_(pwd, saltBytes, PASSWORD_PBKDF2_ITERATIONS_, 32);
   return (
@@ -5053,10 +5053,10 @@ function writeSheetMatrix_(sheet, matrix) {
 var GAS_LOGIN_WINDOW_MS_ = 15 * 60 * 1000;
 var GAS_LOGIN_MAX_FAILURES_ = 10;
 
-function getGasLoginFailCacheKey_(username, clientId) {
-  var norm = String(username || '').trim().toLowerCase() + '|' + String(clientId || 'web').trim().toLowerCase();
+function getGasLoginFailCacheKey_(username) {
+  var norm = String(username || '').trim().toLowerCase();
   var digestHex = bytesToHexGas_(sha256BytesGas_(utf8StringToBytesGas_(norm)));
-  return 'SSK_LOGIN_FAIL_' + digestHex.slice(0, 24);
+  return 'SSK_LOGIN_FAIL_USER_' + digestHex.slice(0, 24);
 }
 
 function readGasLoginFailures_(failKey, nowMs) {
@@ -5105,7 +5105,7 @@ function handleLogin_(body, clientId) {
     return errRes_(401, 'กรุณากรอกชื่อผู้ใช้งานและรหัสผ่าน');
   }
   var nowMs = new Date().getTime();
-  var failKey = getGasLoginFailCacheKey_(uname, clientId);
+  var failKey = getGasLoginFailCacheKey_(uname);
   if (readGasLoginFailures_(failKey, nowMs).length >= GAS_LOGIN_MAX_FAILURES_) {
     return errRes_(429, 'เข้าสู่ระบบผิดพลาดเกินจำนวนที่กำหนด กรุณารอ 15 นาทีแล้วลองใหม่อีกครั้ง');
   }
@@ -5129,6 +5129,41 @@ function handleLogin_(body, clientId) {
         return errRes_(401, 'บัญชีผู้ใช้งานนี้ถูกระงับการใช้งาน');
       }
       clearGasLoginFailures_(failKey);
+      // Auto-upgrade legacy plaintext passwords to PBKDF2 hash on successful login
+      if (!isPasswordHashGas_(users[i].password)) {
+        try {
+          var upgradeLock = acquireWriteLock_();
+          if (upgradeLock) {
+            try {
+              var uSheet = ss.getSheetByName(mapping.users);
+              if (uSheet) {
+                var uRows = readSheetRows_(uSheet);
+                if (uRows.length > 0) {
+                  var uMap = resolveHeaderColumnMap_(uRows[0], USER_ALIASES_, USER_ORDER_);
+                  var uStart = uMap.isHeader ? 1 : 0;
+                  var uCol = uMap.indices.username;
+                  var pCol = uMap.indices.password;
+                  if (uCol >= 0 && pCol >= 0) {
+                    for (var rIdx = uStart; rIdx < uRows.length; rIdx++) {
+                      if (String(uRows[rIdx][uCol] || '').trim().toLowerCase() === uname.toLowerCase()) {
+                        var upgradedHash = hashPasswordGas_(pwd);
+                        uSheet.getRange(rIdx + 1, pCol + 1, 1, 1).setValues([[upgradedHash]]);
+                        users[i].password = upgradedHash;
+                        invalidateEntityCache_(ss.getId(), 'users');
+                        break;
+                      }
+                    }
+                  }
+                }
+              }
+            } finally {
+              upgradeLock.releaseLock();
+            }
+          }
+        } catch (upgradeErr) {
+          // Do not block valid login if Sheet write fails temporarily
+        }
+      }
       var safeUser = stripPassword_(users[i]);
       var tokenVersion = getUserTokenVersionGas_(safeUser.username);
       var session = signGasSessionToken_(safeUser.username, safeUser.role, undefined, tokenVersion);
@@ -7526,6 +7561,9 @@ function handleSaveUser_(ss, mapping, actor, clientId, body) {
     var password = String(body.password || '').trim();
     if (idx === -1 && !password) {
       return errRes_(400, 'กรุณากำหนดรหัสผ่านสำหรับผู้ใช้ใหม่');
+    }
+    if (password && !isPasswordHashGas_(password) && password.length < 8) {
+      return errRes_(400, 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
     }
 
     var base = idx !== -1 ? users[idx] : null;

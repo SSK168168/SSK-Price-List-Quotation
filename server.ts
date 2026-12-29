@@ -111,7 +111,29 @@ export async function startServer(options: StartServerOptions = {}) {
   const listenPort = options.port ?? PORT;
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '25mb' }));
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (isProd) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+  const standardJsonParser = express.json({ limit: '2mb' });
+  const largeJsonParser = express.json({ limit: '25mb' });
+  app.use((req, res, next) => {
+    if (
+      req.method === 'POST' &&
+      (req.path === '/api/export-file' ||
+        req.path === '/api/backorders' ||
+        req.path === '/api/products/import-csv')
+    ) {
+      largeJsonParser(req, res, next);
+      return;
+    }
+    standardJsonParser(req, res, next);
+  });
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: true });
@@ -420,6 +442,21 @@ export async function startServer(options: StartServerOptions = {}) {
     gasUrl: options.gasMirrorUrl,
     store,
     isServiceAccountConfigured: () => serviceAccountProvider.getPublicStatus().configured,
+    stateFilePath:
+      options.gasMirrorUrl === null
+        ? null
+        : path.resolve(process.cwd(), 'data', 'gas-mirror-queue.json'),
+    onMutationDropped: (info) => {
+      const notif = store.addNotification({
+        category: 'system',
+        action: 'status',
+        title: 'ซิงค์ข้อมูลไป Google Sheets ไม่สำเร็จ',
+        message: `${info.label}: ${info.message} (ค้างในคิว ${info.deadLetterCount} รายการ)`,
+        actor: 'System',
+      });
+      broadcastNotificationsForClients(store.getSnapshot().notifications);
+      emitRealtimeNotification(notif, { excludeUsername: '' });
+    },
     onSnapshotApplied: (applied) => {
       const nextSnap = store.getSnapshot();
       if (applied.productsUpdated) {
@@ -991,6 +1028,39 @@ export async function startServer(options: StartServerOptions = {}) {
     }
     const { payload, preencodedJson, cacheKey } = buildSyncPayloadForActor(actor);
     await sendJsonWithOptionalGzip(req, res, payload, cacheKey, preencodedJson);
+  });
+
+  app.get('/api/sync/status', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({ success: false, message: 'เฉพาะ Admin หรือ Super Admin เท่านั้น' });
+      return;
+    }
+    const status = gasMirror.getStatus();
+    res.json({
+      success: true,
+      ...status,
+      deadLetters: gasMirror.getDeadLetterMutations().map((m) => ({
+        label: m.label,
+        path: m.path,
+        lastError: m.lastError || '',
+        failedAt: m.failedAt || '',
+      })),
+    });
+  });
+
+  app.post('/api/sync/retry-dead-letters', (req, res) => {
+    const actor = getActor(req);
+    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+      res.status(403).json({ success: false, message: 'เฉพาะ Admin หรือ Super Admin เท่านั้น' });
+      return;
+    }
+    const retriedCount = gasMirror.retryDeadLetterMutations();
+    res.json({
+      success: true,
+      retriedCount,
+      ...gasMirror.getStatus(),
+    });
   });
 
   // Products
@@ -2215,6 +2285,10 @@ export async function startServer(options: StartServerOptions = {}) {
           allowedTargets,
           actorRole === 'Super Admin'
         );
+        const partialErr =
+          pushRes.failedTargets.length > 0
+            ? `ซิงค์ไม่สำเร็จบางส่วน: ${pushRes.failedTargets.map((f) => `${f.target} (${f.error})`).join('; ')}`
+            : null;
         const saved = store.setSheetsConfig({
           ...latestConfig,
           tabMapping: pushRes.tabMapping,
@@ -2222,7 +2296,7 @@ export async function startServer(options: StartServerOptions = {}) {
           lastSyncedAt: pushRes.syncedAt,
           lastSyncDirection: 'app-to-sheets',
           lastSyncSummary: pushRes.summary,
-          lastError: null,
+          lastError: partialErr,
         });
         broadcast({ type: 'sheets:status', payload: saved });
       })
@@ -2847,6 +2921,10 @@ export async function startServer(options: StartServerOptions = {}) {
         actor.role === 'Super Admin'
       );
 
+      const partialErr =
+        pushRes.failedTargets.length > 0
+          ? `ซิงค์ไม่สำเร็จบางส่วน: ${pushRes.failedTargets.map((f) => `${f.target} (${f.error})`).join('; ')}`
+          : null;
       const saved = store.setSheetsConfig({
         ...config,
         tabMapping: pushRes.tabMapping,
@@ -2854,15 +2932,17 @@ export async function startServer(options: StartServerOptions = {}) {
         lastSyncedAt: pushRes.syncedAt,
         lastSyncDirection: 'app-to-sheets',
         lastSyncSummary: pushRes.summary,
-        lastError: null,
+        lastError: partialErr,
       });
       broadcast({ type: 'sheets:status', payload: saved });
 
       if (req.body?.notify) {
         const notif = store.addNotification({
           category: 'system',
-          action: 'updated',
-          title: 'อัปเดตข้อมูลไป Google Sheets สำเร็จ',
+          action: partialErr ? 'status' : 'updated',
+          title: partialErr
+            ? 'อัปเดตข้อมูลไป Google Sheets สำเร็จบางส่วน'
+            : 'อัปเดตข้อมูลไป Google Sheets สำเร็จ',
           message: `${actor.username}: ${pushRes.summary}`,
           actor: actor.username,
         });
@@ -2870,7 +2950,10 @@ export async function startServer(options: StartServerOptions = {}) {
       }
 
       res.json({
-        success: true,
+        success: pushRes.failedTargets.length === 0,
+        partialSuccess: pushRes.succeededTargets.length > 0 && pushRes.failedTargets.length > 0,
+        succeededTargets: pushRes.succeededTargets,
+        failedTargets: pushRes.failedTargets,
         summary: pushRes.summary,
         sheetsConfig: saved,
       });

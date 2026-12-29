@@ -6,6 +6,61 @@ export interface BackgroundMutationTask<T> {
   maxRetries?: number;
 }
 
+export interface OfflineOutboxEntry {
+  id: string;
+  label: string;
+  method: 'POST' | 'PUT' | 'DELETE';
+  path: string;
+  body: Record<string, unknown> | null;
+  createdAt: string;
+  retries?: number;
+}
+
+export const OFFLINE_OUTBOX_STORAGE_KEY = 'sskOfflineMutationOutboxV1';
+const MAX_OUTBOX_ENTRIES = 50;
+
+function hasSensitiveCredentialField(body: Record<string, unknown> | null): boolean {
+  if (!body || typeof body !== 'object') return false;
+  return 'password' in body && typeof body.password === 'string' && body.password.trim().length > 0;
+}
+
+export function loadOfflineOutbox(
+  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined' ? window.localStorage : null
+): OfflineOutboxEntry[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(OFFLINE_OUTBOX_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (entry): entry is OfflineOutboxEntry =>
+        Boolean(entry && typeof entry.id === 'string' && typeof entry.path === 'string' && typeof entry.method === 'string')
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveOfflineOutbox(
+  entries: OfflineOutboxEntry[],
+  storage: Pick<Storage, 'setItem' | 'removeItem'> | null = typeof window !== 'undefined' ? window.localStorage : null
+): void {
+  if (!storage) return;
+  try {
+    const safeEntries = entries
+      .filter((entry) => !hasSensitiveCredentialField(entry.body))
+      .slice(-MAX_OUTBOX_ENTRIES);
+    if (safeEntries.length === 0) {
+      storage.removeItem(OFFLINE_OUTBOX_STORAGE_KEY);
+    } else {
+      storage.setItem(OFFLINE_OUTBOX_STORAGE_KEY, JSON.stringify(safeEntries));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 type PendingChangeListener = (pendingCount: number) => void;
 
 class ClientMutationQueue {
@@ -27,6 +82,52 @@ class ClientMutationQueue {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  public persistOfflineEntry(
+    entry: Omit<OfflineOutboxEntry, 'id' | 'createdAt'>,
+    storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null
+  ): OfflineOutboxEntry | null {
+    if (hasSensitiveCredentialField(entry.body)) return null;
+    const created: OfflineOutboxEntry = {
+      ...entry,
+      id: `outbox-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      createdAt: new Date().toISOString(),
+      retries: entry.retries ?? 0,
+    };
+    const existing = loadOfflineOutbox(storage);
+    saveOfflineOutbox([...existing, created], storage);
+    return created;
+  }
+
+  public removeOfflineEntry(
+    id: string,
+    storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null
+  ): void {
+    const next = loadOfflineOutbox(storage).filter((e) => e.id !== id);
+    saveOfflineOutbox(next, storage);
+  }
+
+  public async replayOfflineOutbox(
+    executor: (entry: OfflineOutboxEntry) => Promise<void>,
+    storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null
+  ): Promise<{ succeeded: number; remaining: number }> {
+    const entries = loadOfflineOutbox(storage);
+    if (entries.length === 0) return { succeeded: 0, remaining: 0 };
+    const remaining: OfflineOutboxEntry[] = [];
+    let succeeded = 0;
+    for (const entry of entries) {
+      try {
+        await executor(entry);
+        succeeded += 1;
+      } catch (err) {
+        if (this.isRetryableError(err) && (entry.retries ?? 0) < 5) {
+          remaining.push({ ...entry, retries: (entry.retries ?? 0) + 1 });
+        }
+      }
+    }
+    saveOfflineOutbox(remaining, storage);
+    return { succeeded, remaining: remaining.length };
   }
 
   private handleBeforeUnload = (event: BeforeUnloadEvent) => {

@@ -66,6 +66,7 @@ import {
   disconnectGoogleSheetRequest,
   fetchAuditLogsRequest,
   fetchNextQuoteNumber,
+  fetchSyncQueueStatus,
   fetchSyncSnapshot,
   fetchUsersRequest,
   importProductsCsvRequest,
@@ -75,6 +76,7 @@ import {
   markNotificationReadRequest,
   pullFromGoogleSheetsRequest,
   pushToGoogleSheetsRequest,
+  retrySyncDeadLetters,
   saveBackorderRequest,
   saveQuotationRequest,
   saveUserRequest,
@@ -423,6 +425,7 @@ export default function App({
   const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
   const [sheetsSyncing, setSheetsSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [deadLetterCount, setDeadLetterCount] = useState(0);
 
   const initialRestoredDraft = useMemo(
     () =>
@@ -1060,6 +1063,15 @@ export default function App({
       applyLatestSnapshot(snap);
 
       const activeRole = snap.currentUser?.role || currentUser.role;
+      if (canAssignCustomerOwners(activeRole) && !useGasTransport) {
+        void fetchSyncQueueStatus().then((st) => {
+          if (st && typeof st.deadLetterCount === 'number') {
+            setDeadLetterCount(st.deadLetterCount);
+          }
+        });
+      } else {
+        setDeadLetterCount(0);
+      }
       if (!canViewBackorderRecords(activeRole)) {
         setActivePage((prev) =>
           prev === 'backorders' || prev === 'backorder-records' ? 'products' : prev
@@ -4468,6 +4480,14 @@ export default function App({
         showAlert(t('ข้อผิดพลาด', 'Error'), t('กรุณากำหนดรหัสผ่านสำหรับผู้ใช้ใหม่', 'Password is required for new users'), 'error');
         return;
       }
+      if (password && password.length < 8) {
+        showAlert(
+          t('ข้อผิดพลาด', 'Error'),
+          t('รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร', 'Password must be at least 8 characters'),
+          'error'
+        );
+        return;
+      }
       const nextRole = normalizeRoleName(data.role !== undefined ? data.role : existing?.role || 'Sale');
       const nextStatus: UserStatus =
         String(data.status !== undefined ? data.status : existing?.status || 'Active').toLowerCase() === 'inactive'
@@ -5014,6 +5034,12 @@ export default function App({
   const handleOpenSheetsModalToolbar = useCallback(() => setSheetsModalOpen(true), []);
   const handleManualSyncToolbar = useCallback(() => syncDataRef.current(true), []);
   const handleLogoutToolbar = useCallback(() => handleLogoutRef.current(), []);
+  const handleRetryDeadLettersToolbar = useCallback(async () => {
+    const res = await retrySyncDeadLetters();
+    if (res) {
+      setDeadLetterCount(res.deadLetterCount);
+    }
+  }, []);
 
   if (!user) {
     return (
@@ -5052,6 +5078,8 @@ export default function App({
         onOpenSheetsModal={handleOpenSheetsModalToolbar}
         onManualSync={handleManualSyncToolbar}
         onLogout={handleLogoutToolbar}
+        deadLetterCount={deadLetterCount}
+        onRetryDeadLetters={handleRetryDeadLettersToolbar}
       >
         {!initialDataLoaded && syncing && activePage !== 'guide' ? (
           <PageLoadingSkeleton activePage={activePage} />

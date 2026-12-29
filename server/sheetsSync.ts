@@ -88,56 +88,107 @@ function computeMatrixHash(matrices: Record<string, (string | number)[][]>): str
   return hash.digest('hex');
 }
 
+const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
+const MAX_SHEETS_FETCH_RETRIES = 3;
+
+function parseRetryAfterMs(headerVal: string | null): number | null {
+  if (!headerVal) return null;
+  const trimmed = headerVal.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(10_000, Math.round(seconds * 1000));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    return Math.min(10_000, Math.max(0, dateMs - Date.now()));
+  }
+  return null;
+}
+
+async function sleepMs(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function sheetsFetch<T>(
   url: string,
   accessToken: string,
   init: RequestInit = {}
 ): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-      ...((init.headers as Record<string, string>) || {}),
-    },
-  });
-
-  const text = await res.text();
-  let data: any = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { error: { message: text } };
-  }
-
-  if (!res.ok) {
-    const apiMessage =
-      data?.error?.message || `Google Sheets API error (${res.status})`;
-    if (res.status === 401) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= MAX_SHEETS_FETCH_RETRIES; attempt += 1) {
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+          ...((init.headers as Record<string, string>) || {}),
+        },
+      });
+    } catch (networkErr) {
+      lastError = networkErr;
+      if (attempt < MAX_SHEETS_FETCH_RETRIES) {
+        await sleepMs(400 * Math.pow(2, attempt) + Math.floor(Math.random() * 150));
+        continue;
+      }
       throw new SheetsApiError(
-        'สิทธิ์การเชื่อมต่อ Google หมดอายุ กรุณากด Sign in with Google ใหม่อีกครั้ง',
-        401,
-        true
-      );
-    }
-    if (res.status === 403) {
-      throw new SheetsApiError(
-        `ไม่มีสิทธิ์เข้าถึง Google Sheet นี้ (${apiMessage})`,
-        403,
+        networkErr instanceof Error ? networkErr.message : 'ไม่สามารถเชื่อมต่อ Google Sheets API ได้',
+        503,
         false
       );
     }
-    if (res.status === 404) {
-      throw new SheetsApiError(
-        'ไม่พบ Google Sheet ตามรหัสหรือลิงก์ที่ระบุ กรุณาตรวจสอบอีกครั้ง',
-        404,
-        false
-      );
+
+    const text = await res.text();
+    let data: any = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = { error: { message: text } };
     }
-    throw new SheetsApiError(apiMessage, res.status, false);
+
+    if (!res.ok) {
+      if (RETRYABLE_HTTP_STATUSES.has(res.status) && attempt < MAX_SHEETS_FETCH_RETRIES) {
+        const retryAfter = parseRetryAfterMs(res.headers?.get?.('retry-after') ?? null);
+        const waitMs =
+          retryAfter !== null
+            ? retryAfter
+            : 400 * Math.pow(2, attempt) + Math.floor(Math.random() * 150);
+        await sleepMs(waitMs);
+        continue;
+      }
+      const apiMessage =
+        data?.error?.message || `Google Sheets API error (${res.status})`;
+      if (res.status === 401) {
+        throw new SheetsApiError(
+          'สิทธิ์การเชื่อมต่อ Google หมดอายุ กรุณากด Sign in with Google ใหม่อีกครั้ง',
+          401,
+          true
+        );
+      }
+      if (res.status === 403) {
+        throw new SheetsApiError(
+          `ไม่มีสิทธิ์เข้าถึง Google Sheet นี้ (${apiMessage})`,
+          403,
+          false
+        );
+      }
+      if (res.status === 404) {
+        throw new SheetsApiError(
+          'ไม่พบ Google Sheet ตามรหัสหรือลิงก์ที่ระบุ กรุณาตรวจสอบอีกครั้ง',
+          404,
+          false
+        );
+      }
+      throw new SheetsApiError(apiMessage, res.status, false);
+    }
+
+    return data as T;
   }
 
-  return data as T;
+  throw lastError instanceof Error
+    ? lastError
+    : new SheetsApiError('Google Sheets API request failed', 503, false);
 }
 
 export function validateSpreadsheetIdOrThrow(input: string): string {
@@ -192,18 +243,12 @@ async function writeTabValuesInChunks(
   rows: (string | number)[][],
   accessToken: string
 ): Promise<void> {
-  // 1. Clear entire sheet tab first so deleted/shrunk rows are removed cleanly
-  const clearRange = encodeURIComponent(quoteTabRange(tabName));
-  await sheetsFetch(
-    `${SHEETS_API_BASE}/${spreadsheetId}/values/${clearRange}:clear`,
-    accessToken,
-    { method: 'POST', body: '{}' }
-  );
-
+  // 1. Guard empty payload so we never wipe an existing sheet tab unintentionally
   if (rows.length === 0) return;
   const maxCols = Math.max(...rows.map((r) => r.length), 1);
   const endCol = columnIndexToLetter(maxCols);
 
+  // 2. Overwrite all chunks FIRST so a mid-write failure never leaves a blank tab
   for (let start = 0; start < rows.length; start += CHUNK_ROWS) {
     const chunk = rows.slice(start, start + CHUNK_ROWS);
     const startRowNum = start + 1;
@@ -224,6 +269,14 @@ async function writeTabValuesInChunks(
       }
     );
   }
+
+  // 3. Only after EVERY chunk succeeds, clear any leftover trailing rows
+  const trailingRange = encodeURIComponent(quoteTabRange(tabName, `A${rows.length + 1}:ZZ`));
+  await sheetsFetch(
+    `${SHEETS_API_BASE}/${spreadsheetId}/values/${trailingRange}:clear`,
+    accessToken,
+    { method: 'POST', body: '{}' }
+  );
 }
 
 export async function ensureMissingTabsOnSheet(
@@ -464,6 +517,15 @@ export type SyncTargetKey =
   | 'users';
 
 
+export interface PushDataResult {
+  availableTabs: string[];
+  tabMapping: SheetsTabMapping;
+  summary: string;
+  syncedAt: string;
+  succeededTargets: SyncTargetKey[];
+  failedTargets: Array<{ target: SyncTargetKey; error: string }>;
+}
+
 export async function pushDataToSpreadsheet(
   config: SheetsSyncConfig,
   accessToken: string,
@@ -476,12 +538,7 @@ export async function pushDataToSpreadsheet(
   },
   targets: SyncTargetKey[],
   includeUsersData: boolean
-): Promise<{
-  availableTabs: string[];
-  tabMapping: SheetsTabMapping;
-  summary: string;
-  syncedAt: string;
-}> {
+): Promise<PushDataResult> {
   const inspected = await inspectSpreadsheet(config.spreadsheetId, accessToken);
   const mapping = resolveTabMapping(inspected.availableTabs, config.tabMapping);
   const updatedTabs = await ensureMissingTabsOnSheet(
@@ -493,38 +550,57 @@ export async function pushDataToSpreadsheet(
   const effectiveConfig: SheetsSyncConfig = { ...config, tabMapping: mapping };
 
   const parts: string[] = [];
+  const succeededTargets: SyncTargetKey[] = [];
+  const failedTargets: Array<{ target: SyncTargetKey; error: string }> = [];
+  const matrices: Record<string, (string | number)[][]> = {};
+
+  const runTarget = async (
+    target: SyncTargetKey,
+    tabName: string,
+    rows: (string | number)[][],
+    label: string
+  ) => {
+    matrices[target] = rows;
+    try {
+      await writeTabValuesInChunks(config.spreadsheetId, tabName, rows, accessToken);
+      succeededTargets.push(target);
+      parts.push(label);
+    } catch (err) {
+      failedTargets.push({
+        target,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
 
   if (targets.includes('products')) {
     const rows = productsToRows(data.products);
-    await writeTabValuesInChunks(
-      config.spreadsheetId,
+    await runTarget(
+      'products',
       mapping.products,
       rows,
-      accessToken
+      `สินค้า ${data.products.length.toLocaleString('en-US')} รายการ`
     );
-    parts.push(`สินค้า ${data.products.length.toLocaleString('en-US')} รายการ`);
   }
 
   if (targets.includes('customers')) {
     const rows = customersToRows(data.customers);
-    await writeTabValuesInChunks(
-      config.spreadsheetId,
+    await runTarget(
+      'customers',
       mapping.customers,
       rows,
-      accessToken
+      `ลูกค้า ${data.customers.length} รายการ`
     );
-    parts.push(`ลูกค้า ${data.customers.length} รายการ`);
   }
 
   if (targets.includes('quotations')) {
     const rows = quotationsToRows(data.quotations);
-    await writeTabValuesInChunks(
-      config.spreadsheetId,
+    await runTarget(
+      'quotations',
       mapping.quotations,
       rows,
-      accessToken
+      `ใบเสนอราคา ${data.quotations.length} ใบ`
     );
-    parts.push(`ใบเสนอราคา ${data.quotations.length} ใบ`);
   }
 
   const backordersTab = mapping.backorders || DEFAULT_TAB_MAPPING.backorders || 'รายการค้างส่ง';
@@ -534,54 +610,49 @@ export async function pushDataToSpreadsheet(
     const list = data.backorders || [];
     if (targets.includes('backorders')) {
       const rows = backordersToRows(list);
-      await writeTabValuesInChunks(
-        config.spreadsheetId,
-        backordersTab,
-        rows,
-        accessToken
-      );
-      parts.push(`รายการค้างส่ง ${list.length} รายการ`);
+      await runTarget('backorders', backordersTab, rows, `รายการค้างส่ง ${list.length} รายการ`);
     }
     const imageRows = backorderImagesToRows(list);
-    await writeTabValuesInChunks(
-      config.spreadsheetId,
+    const totalImages = Math.max(0, imageRows.length - 1);
+    await runTarget(
+      'backorderImages',
       backorderImagesTab,
       imageRows,
-      accessToken
+      targets.includes('backorderImages') && !targets.includes('backorders')
+        ? `รูปภาพค้างส่ง ${totalImages} ชิ้นส่วน`
+        : ''
     );
-    const totalImages = Math.max(0, imageRows.length - 1);
-    if (targets.includes('backorderImages') && !targets.includes('backorders')) {
-      parts.push(`รูปภาพค้างส่ง ${totalImages} ชิ้นส่วน`);
-    }
   }
 
   if (targets.includes('users') && includeUsersData) {
     const rows = usersToRows(data.users);
-    await writeTabValuesInChunks(
-      config.spreadsheetId,
-      mapping.users,
-      rows,
-      accessToken
-    );
-    parts.push(`ผู้ใช้งาน ${data.users.length} บัญชี`);
+    await runTarget('users', mapping.users, rows, `ผู้ใช้งาน ${data.users.length} บัญชี`);
   }
 
-  // Update hash snapshot using full state so subsequent 12s poll matches cleanly
-  const matrices: Record<string, (string | number)[][]> = {
-    products: productsToRows(data.products),
-    customers: customersToRows(data.customers),
-    quotations: quotationsToRows(data.quotations),
-    backorders: backordersToRows(data.backorders || []),
-    backorderImages: backorderImagesToRows(data.backorders || []),
-  };
-  if (includeUsersData) matrices.users = usersToRows(data.users);
-  lastSyncedHashes.set(getSyncHashKey(effectiveConfig, includeUsersData), computeMatrixHash(matrices));
+  // Only advance lastSyncedHashes when ALL requested targets succeeded; reuse already-built matrices
+  if (failedTargets.length === 0) {
+    if (!matrices.products) matrices.products = productsToRows(data.products);
+    if (!matrices.customers) matrices.customers = customersToRows(data.customers);
+    if (!matrices.quotations) matrices.quotations = quotationsToRows(data.quotations);
+    if (!matrices.backorders) matrices.backorders = backordersToRows(data.backorders || []);
+    if (!matrices.backorderImages) matrices.backorderImages = backorderImagesToRows(data.backorders || []);
+    if (includeUsersData && !matrices.users) matrices.users = usersToRows(data.users);
+    lastSyncedHashes.set(getSyncHashKey(effectiveConfig, includeUsersData), computeMatrixHash(matrices));
+  }
+
+  const nonEmptyParts = parts.filter(Boolean);
+  const failedSummary =
+    failedTargets.length > 0
+      ? ` · ล้มเหลว: ${failedTargets.map((f) => f.target).join(', ')}`
+      : '';
 
   return {
     availableTabs: updatedTabs,
     tabMapping: mapping,
-    summary: `ส่งข้อมูลไป Google Sheets (${parts.join(', ')})`,
+    summary: `ส่งข้อมูลไป Google Sheets (${nonEmptyParts.join(', ')})${failedSummary}`,
     syncedAt: new Date().toISOString(),
+    succeededTargets,
+    failedTargets,
   };
 }
 
