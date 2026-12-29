@@ -4,6 +4,7 @@ import {
   sanitizeBackorderImages,
 } from '../src/shared/imageUpload.ts';
 import path from 'node:path';
+import { hashPassword, isPasswordHash, verifyPassword } from './passwordHash.ts';
 import { parsePriceListCsv } from '../src/shared/csvPriceList.ts';
 import {
   calculateQuotationTotals,
@@ -272,28 +273,31 @@ function createSeedDatabase(): DatabaseState {
     {
       id: 'user-1',
       username: 'admin',
-      password: '1234',
+      password: hashPassword('1234'),
       role: 'Super Admin',
       name: 'ผู้ดูแลระบบสูงสุด',
       status: 'Active',
+      tokenVersion: 1,
       updatedAt: now,
     },
     {
       id: 'user-2',
       username: 'staff1',
-      password: '123',
+      password: hashPassword('123'),
       role: 'Admin',
       name: 'พนักงานขาย 1',
       status: 'Active',
+      tokenVersion: 1,
       updatedAt: now,
     },
     {
       id: 'user-3',
       username: 'user1',
-      password: '123',
+      password: hashPassword('123'),
       role: 'Sale',
       name: 'ผู้ใช้งานทั่วไป',
       status: 'Active',
+      tokenVersion: 1,
       updatedAt: now,
     },
   ];
@@ -354,8 +358,13 @@ export class DataStore {
       }
       if (!fs.existsSync(this.dbPath)) {
         const seed = createSeedDatabase();
-        fs.writeFileSync(this.dbPath, JSON.stringify(seed), 'utf8');
+        fs.writeFileSync(this.dbPath, JSON.stringify(seed), { encoding: 'utf8', mode: 0o600 });
         return seed;
+      }
+      try {
+        fs.chmodSync(this.dbPath, 0o600);
+      } catch {
+        // ignore chmod errors on unsupported filesystems
       }
       const raw = fs.readFileSync(this.dbPath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<DatabaseState>;
@@ -399,13 +408,26 @@ export class DataStore {
       }
 
       let migratedUserRoles = false;
+      let migratedUserPasswords = false;
       const loadedUsers =
         Array.isArray(parsed.users) && parsed.users.length > 0
           ? parsed.users.map((u) => {
               const nextRole = normalizeRoleName(u.role);
               if (nextRole !== u.role) {
                 migratedUserRoles = true;
-                return { ...u, role: nextRole };
+              }
+              const rawPwd = typeof u.password === 'string' ? u.password.trim() : '';
+              let nextPwd = rawPwd;
+              if (rawPwd && !isPasswordHash(rawPwd)) {
+                nextPwd = hashPassword(rawPwd);
+                migratedUserPasswords = true;
+              }
+              const nextVer =
+                typeof u.tokenVersion === 'number' && Number.isFinite(u.tokenVersion)
+                  ? Math.max(1, Math.floor(u.tokenVersion))
+                  : 1;
+              if (nextRole !== u.role || nextPwd !== u.password || nextVer !== u.tokenVersion) {
+                return { ...u, role: nextRole, password: nextPwd, tokenVersion: nextVer };
               }
               return u;
             })
@@ -462,9 +484,10 @@ export class DataStore {
         migratedCashNet ||
         upgradedNewCsv ||
         migratedUserRoles ||
+        migratedUserPasswords ||
         filteredAuditLogs.length !== rawAuditLogs.length
       ) {
-        fs.writeFileSync(this.dbPath, JSON.stringify(loaded), 'utf8');
+        fs.writeFileSync(this.dbPath, JSON.stringify(loaded), { encoding: 'utf8', mode: 0o600 });
       }
       return loaded;
     } catch {
@@ -493,6 +516,11 @@ export class DataStore {
     }
   }
 
+  public async close(): Promise<void> {
+    this.closed = true;
+    await this.flushPersistAsync();
+  }
+
   public async flushPersistAsync(): Promise<void> {
     if (this.persistTimer !== null) {
       clearTimeout(this.persistTimer);
@@ -503,9 +531,17 @@ export class DataStore {
         this.persistDirty = false;
         const snapshotJson = JSON.stringify(this.state);
         await fs.promises.mkdir(this.dataDir, { recursive: true });
-        const tmpPath = `${this.dbPath}.${process.pid}.tmp`;
-        await fs.promises.writeFile(tmpPath, snapshotJson, 'utf8');
-        await fs.promises.rename(tmpPath, this.dbPath);
+        const tmpPath = `${this.dbPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+        try {
+          await fs.promises.writeFile(tmpPath, snapshotJson, {
+            encoding: 'utf8',
+            mode: 0o600,
+          });
+          await fs.promises.rename(tmpPath, this.dbPath);
+        } catch (err) {
+          await fs.promises.unlink(tmpPath).catch(() => undefined);
+          throw err;
+        }
       }
     };
     this.persistInFlight = this.persistInFlight.then(runWrite, runWrite);
@@ -519,15 +555,22 @@ export class DataStore {
     }
     if (!this.persistDirty) return;
     this.persistDirty = false;
+    const tmpPath = `${this.dbPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
     try {
       if (!fs.existsSync(this.dataDir)) {
         fs.mkdirSync(this.dataDir, { recursive: true });
       }
-      const tmpPath = `${this.dbPath}.${process.pid}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(this.state), 'utf8');
+      fs.writeFileSync(tmpPath, JSON.stringify(this.state), {
+        encoding: 'utf8',
+        mode: 0o600,
+      });
       fs.renameSync(tmpPath, this.dbPath);
     } catch {
-      // ignore synchronous exit flush error
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -541,6 +584,10 @@ export class DataStore {
       status: u.status,
       updatedAt: u.updatedAt,
     }));
+  }
+
+  public getSafeUsersForAdmin(): UserAccount[] {
+    return this.getSafeUsers();
   }
 
   public getUsersForAdmin(): UserAccount[] {
@@ -614,6 +661,10 @@ export class DataStore {
       name: found.name,
       phone: String(found.phone || '').trim(),
       status: found.status,
+      tokenVersion:
+        typeof found.tokenVersion === 'number' && Number.isFinite(found.tokenVersion)
+          ? Math.max(1, Math.floor(found.tokenVersion))
+          : 1,
       updatedAt: found.updatedAt,
     };
   }
@@ -625,10 +676,14 @@ export class DataStore {
       return { success: false as const, message: 'กรุณากรอกชื่อผู้ใช้งานและรหัสผ่าน' };
     }
     const found = this.state.users.find(
-      (u) => u.username.toLowerCase() === uIn.toLowerCase() && u.password === pIn
+      (u) => u.username.toLowerCase() === uIn.toLowerCase()
     );
-    if (!found) {
+    if (!found || !verifyPassword(pIn, found.password)) {
       return { success: false as const, message: 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง' };
+    }
+    if (!isPasswordHash(found.password)) {
+      found.password = hashPassword(pIn);
+      this.persist();
     }
     if (found.status === 'Inactive') {
       return {
@@ -636,6 +691,10 @@ export class DataStore {
         message: 'บัญชีผู้ใช้งานนี้ถูกระงับการใช้งาน (Inactive)',
       };
     }
+    const tokenVersion =
+      typeof found.tokenVersion === 'number' && Number.isFinite(found.tokenVersion)
+        ? Math.max(1, Math.floor(found.tokenVersion))
+        : 1;
     return {
       success: true as const,
       user: {
@@ -645,6 +704,7 @@ export class DataStore {
         name: found.name,
         phone: String(found.phone || '').trim(),
         status: found.status,
+        tokenVersion,
       },
     };
   }
@@ -662,10 +722,27 @@ export class DataStore {
     const nextStatus = incoming.status === 'Inactive' ? 'Inactive' : 'Active';
     const nextName = String(incoming.name || existing?.name || uname).trim() || uname;
     const nextPhone = String(incoming.phone ?? existing?.phone ?? '').trim();
-    const nextPassword =
-      typeof incoming.password === 'string' && incoming.password.trim()
-        ? incoming.password.trim()
-        : existing?.password || '1234';
+    const rawPwd = typeof incoming.password === 'string' ? incoming.password.trim() : '';
+    let nextPassword = existing?.password || '';
+    if (rawPwd) {
+      if (isPasswordHash(rawPwd)) {
+        nextPassword = rawPwd;
+      } else if (existing?.password && verifyPassword(rawPwd, existing.password)) {
+        nextPassword = existing.password;
+      } else {
+        nextPassword = hashPassword(rawPwd);
+      }
+    }
+    const prevVersion =
+      existing && typeof existing.tokenVersion === 'number' && Number.isFinite(existing.tokenVersion)
+        ? Math.max(1, Math.floor(existing.tokenVersion))
+        : 1;
+    const shouldBumpVersion =
+      Boolean(existing) &&
+      (nextPassword !== (existing?.password || '') ||
+        normalizedRole !== normalizeRoleName(existing?.role) ||
+        (nextStatus === 'Inactive' && existing?.status !== 'Inactive'));
+    const nextTokenVersion = shouldBumpVersion ? prevVersion + 1 : prevVersion;
 
     const nextUser: UserAccount = {
       id: existing?.id || incoming.id || `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -675,6 +752,7 @@ export class DataStore {
       name: nextName,
       phone: nextPhone,
       status: nextStatus,
+      tokenVersion: nextTokenVersion,
       updatedAt: incoming.updatedAt || new Date().toISOString(),
     };
 
@@ -685,7 +763,8 @@ export class DataStore {
       existing.role === nextUser.role &&
       existing.name === nextUser.name &&
       (existing.phone || '') === (nextUser.phone || '') &&
-      existing.status === nextUser.status
+      existing.status === nextUser.status &&
+      (existing.tokenVersion ?? 1) === nextUser.tokenVersion
     ) {
       return false;
     }
@@ -762,13 +841,34 @@ export class DataStore {
         const existing = this.state.users.find(
           (eu) => eu.username.trim().toLowerCase() === String(u.username || '').trim().toLowerCase()
         );
+        const rawPwd = typeof u.password === 'string' ? u.password.trim() : '';
+        let nextPwd = existing?.password || '';
+        if (rawPwd) {
+          if (isPasswordHash(rawPwd)) {
+            nextPwd = rawPwd;
+          } else if (existing?.password && verifyPassword(rawPwd, existing.password)) {
+            nextPwd = existing.password;
+          } else {
+            nextPwd = hashPassword(rawPwd);
+          }
+        }
+        const nextRole = normalizeRoleName(u.role);
+        const nextStatus = u.status === 'Inactive' ? 'Inactive' : 'Active';
+        const prevVer =
+          existing && typeof existing.tokenVersion === 'number' && Number.isFinite(existing.tokenVersion)
+            ? Math.max(1, Math.floor(existing.tokenVersion))
+            : 1;
+        const bumped =
+          Boolean(existing) &&
+          (nextPwd !== (existing?.password || '') ||
+            nextRole !== normalizeRoleName(existing?.role) ||
+            (nextStatus === 'Inactive' && existing?.status !== 'Inactive'));
         return {
           ...u,
-          role: normalizeRoleName(u.role),
-          password:
-            typeof u.password === 'string' && u.password.trim()
-              ? u.password
-              : existing?.password || '1234',
+          role: nextRole,
+          status: nextStatus,
+          password: nextPwd,
+          tokenVersion: bumped ? prevVer + 1 : prevVer,
         };
       });
       usersUpdated = true;
@@ -2044,14 +2144,29 @@ export class DataStore {
         };
       }
     }
+    const nextPassword = password
+      ? isPasswordHash(password)
+        ? password
+        : hashPassword(password)
+      : base?.password || '';
+    const prevVersion =
+      base && typeof base.tokenVersion === 'number' && Number.isFinite(base.tokenVersion)
+        ? Math.max(1, Math.floor(base.tokenVersion))
+        : 1;
+    const shouldInvalidateSessions =
+      isUpdate &&
+      (Boolean(password) ||
+        role !== normalizeRoleName(base?.role) ||
+        (status === 'Inactive' && base?.status !== 'Inactive'));
     const saved: UserAccount = {
       id: base?.id || `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       username,
-      password: password || base?.password || '1234',
+      password: nextPassword,
       role,
       name,
       phone: String(input.phone !== undefined ? input.phone : base?.phone || '').trim(),
       status,
+      tokenVersion: shouldInvalidateSessions ? prevVersion + 1 : prevVersion,
       updatedAt: new Date().toISOString(),
     };
 
@@ -2188,7 +2303,40 @@ export class DataStore {
       categoryRulesUpdated = true;
     }
     if (params.users && params.users.length > 0) {
-      this.state.users = params.users;
+      this.state.users = params.users.map((u) => {
+        const existing = this.state.users.find(
+          (eu) => eu.username.trim().toLowerCase() === String(u.username || '').trim().toLowerCase()
+        );
+        const rawPwd = typeof u.password === 'string' ? u.password.trim() : '';
+        let nextPwd = existing?.password || '';
+        if (rawPwd) {
+          if (isPasswordHash(rawPwd)) {
+            nextPwd = rawPwd;
+          } else if (existing?.password && verifyPassword(rawPwd, existing.password)) {
+            nextPwd = existing.password;
+          } else {
+            nextPwd = hashPassword(rawPwd);
+          }
+        }
+        const nextRole = normalizeRoleName(u.role);
+        const nextStatus = u.status === 'Inactive' ? 'Inactive' : 'Active';
+        const prevVer =
+          existing && typeof existing.tokenVersion === 'number' && Number.isFinite(existing.tokenVersion)
+            ? Math.max(1, Math.floor(existing.tokenVersion))
+            : 1;
+        const bumped =
+          Boolean(existing) &&
+          (nextPwd !== (existing?.password || '') ||
+            nextRole !== normalizeRoleName(existing?.role) ||
+            (nextStatus === 'Inactive' && existing?.status !== 'Inactive'));
+        return {
+          ...u,
+          role: nextRole,
+          status: nextStatus,
+          password: nextPwd,
+          tokenVersion: bumped ? prevVer + 1 : prevVer,
+        };
+      });
       usersUpdated = true;
     }
 

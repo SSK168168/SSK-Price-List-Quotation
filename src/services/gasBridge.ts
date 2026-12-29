@@ -1,8 +1,5 @@
 import { DEFAULT_GAS_WEB_APP_URL } from '../shared/defaultGasConfig';
-import {
-  extractGasExecUrlFromSearch,
-  REMOTE_GAS_URL_STORAGE_KEY,
-} from '../shared/gasRemoteHelpers';
+import { REMOTE_GAS_URL_STORAGE_KEY } from '../shared/gasRemoteHelpers';
 import { normalizeGasExecUrl } from '../shared/pwaHelpers';
 
 export interface GasApiRunner {
@@ -57,15 +54,16 @@ export function getDefaultEnvGasUrl(): string | null {
 export function syncRemoteGasUrlFromWindowSearch(): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    const fromQuery = extractGasExecUrlFromSearch(window.location.search);
-    if (!fromQuery) return null;
-    window.localStorage.setItem(REMOTE_GAS_URL_STORAGE_KEY, fromQuery);
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('gas') && !params.has('gasUrl') && !params.has('webapp')) {
+      return null;
+    }
     const cleaned = new URL(window.location.href);
     cleaned.searchParams.delete('gas');
     cleaned.searchParams.delete('gasUrl');
     cleaned.searchParams.delete('webapp');
     window.history.replaceState({}, '', cleaned.toString());
-    return fromQuery;
+    return null;
   } catch {
     return null;
   }

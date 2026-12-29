@@ -95,17 +95,6 @@ export function getPushApiBaseUrl(): string {
   }
   if (typeof window !== 'undefined') {
     try {
-      const search = window.location.search;
-      if (search) {
-        const params = new URLSearchParams(search);
-        const fromQuery = normalizePushServerUrl(
-          params.get('push') || params.get('pushServer')
-        );
-        if (fromQuery) {
-          window.localStorage.setItem(PUSH_SERVER_URL_STORAGE_KEY, fromQuery);
-          return fromQuery;
-        }
-      }
       const stored = normalizePushServerUrl(
         window.localStorage.getItem(PUSH_SERVER_URL_STORAGE_KEY)
       );
@@ -193,14 +182,14 @@ export async function registerAppServiceWorker(): Promise<ServiceWorkerRegistrat
       const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> })?.env;
       const basePath =
         typeof metaEnv?.BASE_URL === 'string' && metaEnv.BASE_URL ? metaEnv.BASE_URL : '/';
-      const swUrl = metaEnv?.DEV ? `${basePath}dev-sw.js?dev-sw` : `${basePath}sw.js`;
+      const swUrl = metaEnv?.DEV ? `${basePath}sw-notifications.js` : `${basePath}sw.js`;
       try {
         reg = await navigator.serviceWorker.register(swUrl, {
           scope: basePath,
           type: 'classic',
         });
       } catch {
-        // Fallback directly to standalone push worker if dev-sw.js / sw.js fails to register
+        // Fallback directly to standalone push worker if sw.js fails to register
         reg = await navigator.serviceWorker.register(`${basePath}sw-notifications.js`, {
           scope: basePath,
           type: 'classic',

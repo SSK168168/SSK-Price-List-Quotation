@@ -54,3 +54,19 @@ test('applyPushCorsHeaders does not emit ACAO header for invalid or missing orig
   assert.equal(applied, false);
   assert.equal(headers.has('Access-Control-Allow-Origin'), false);
 });
+
+test('isAllowedPushOrigin disables wildcard deploy suffix matching when ALLOWED_ORIGINS is explicitly configured', () => {
+  const prevAllowed = process.env.ALLOWED_ORIGINS;
+  process.env.ALLOWED_ORIGINS = 'https://trusted-app.vercel.app';
+  try {
+    assert.equal(isAllowedPushOrigin('https://trusted-app.vercel.app'), true);
+    assert.equal(isAllowedPushOrigin('https://attacker-app.vercel.app'), false);
+    assert.equal(isAllowedPushOrigin('https://random.github.io'), false);
+  } finally {
+    if (prevAllowed === undefined) {
+      delete process.env.ALLOWED_ORIGINS;
+    } else {
+      process.env.ALLOWED_ORIGINS = prevAllowed;
+    }
+  }
+});

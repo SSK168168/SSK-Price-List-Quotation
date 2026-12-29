@@ -88,14 +88,25 @@ export async function renderElementToImageAsset(
   format: ImageExportFormat
 ): Promise<{ dataUrl: string; blob: Blob }> {
   const renderFn = format === 'png' ? toPng : toJpeg;
-  const dataUrl = await renderFn(target, {
+  const baseOptions = {
     quality: 0.94,
     pixelRatio: 2,
     backgroundColor: '#ffffff',
     cacheBust: false,
-    skipFonts: true,
     includeStyleProperties: EXPORT_STYLE_PROPERTIES,
-  });
+  };
+  let dataUrl: string;
+  try {
+    dataUrl = await renderFn(target, {
+      ...baseOptions,
+      skipFonts: false,
+    });
+  } catch {
+    dataUrl = await renderFn(target, {
+      ...baseOptions,
+      skipFonts: true,
+    });
+  }
 
   const blob = dataUrlToBlob(dataUrl);
   if (!blob || blob.size === 0) {

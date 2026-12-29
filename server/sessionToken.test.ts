@@ -79,3 +79,22 @@ test('verifySessionToken rejects expired, tampered, wrong-secret, or bare-userna
   });
   assert.equal(bareUsername.valid, false);
 });
+
+test('signSessionToken and verifySessionToken preserve tokenVersion claim', () => {
+  const issued = signSessionToken({
+    username: 'admin',
+    role: 'Super Admin',
+    tokenVersion: 4,
+    ttlMs: 60_000,
+    nowMs: 1_700_000_000_000,
+    secret: TEST_SECRET,
+  });
+  const verified = verifySessionToken(issued.token, {
+    nowMs: 1_700_000_010_000,
+    secret: TEST_SECRET,
+  });
+  assert.equal(verified.valid, true);
+  if (verified.valid) {
+    assert.equal(verified.tokenVersion, 4);
+  }
+});

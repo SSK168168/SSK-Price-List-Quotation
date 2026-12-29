@@ -1,4 +1,4 @@
-import { resolveGasPushSecret } from './gasPushSecret.ts';
+import { resolveGasMirrorSecret } from './gasPushSecret.ts';
 import { DEFAULT_GAS_WEB_APP_URL } from '../src/shared/defaultGasConfig.ts';
 import { normalizeGasExecUrl } from '../src/shared/pwaHelpers.ts';
 import type {
@@ -47,6 +47,7 @@ export interface QueuedMirrorMutation {
   body: Record<string, unknown> | null;
   username: string;
   label: string;
+  retries?: number;
 }
 
 interface GasSyncResponsePayload {
@@ -121,7 +122,7 @@ export class GasMirrorService {
     this.onSnapshotApplied = params.onSnapshotApplied;
     this.onMutationConflict = params.onMutationConflict;
     this.mirrorSecret = String(
-      process.env.GAS_MIRROR_SECRET || resolveGasPushSecret() || ''
+      process.env.GAS_MIRROR_SECRET || resolveGasMirrorSecret() || ''
     ).trim();
   }
 
@@ -412,7 +413,9 @@ export class GasMirrorService {
           next.path === '/api/notifications/read-all' ||
           /^\/api\/notifications\/[^/]+\/read$/.test(next.path);
 
-        const actorCandidates = isPerUserReadState
+        const userObj = this.store.getUsersForAdmin().find(u => u.username.toLowerCase() === next.username.toLowerCase());
+        const isAdminOrSuperAdmin = !userObj || userObj.role === 'Admin' || userObj.role === 'Super Admin' || next.username === 'admin';
+        const actorCandidates = isPerUserReadState || !isAdminOrSuperAdmin
           ? [next.username]
           : this.pickPullActorCandidates(next.username);
         let candidateIdx = 0;
@@ -445,7 +448,6 @@ export class GasMirrorService {
             }
             if (res?.status === 401) {
               if (isPerUserReadState) {
-                // Local-only account is not in the remote Sheet Users tab; keep read status local without altering another user.
                 skippedLocalActor = true;
                 break;
               }
@@ -472,16 +474,26 @@ export class GasMirrorService {
           }
         }
 
-        this.pendingMutations.shift();
-        if (conflictInfo) {
-          this.onMutationConflict?.({
-            label: next.label,
-            message: conflictInfo.message,
-            nextQuoteNumber: conflictInfo.nextQuoteNumber,
-          });
-        } else if (!succeeded && !skippedLocalActor && lastErrMsg) {
-          this.lastPullError = `Mutation sync (${next.label}): ${lastErrMsg}`;
-          console.warn('[GasMirror] Failed to push mutation:', next.label, lastErrMsg);
+        if (succeeded || skippedLocalActor || conflictInfo) {
+          this.pendingMutations.shift();
+          if (conflictInfo) {
+            this.onMutationConflict?.({
+              label: next.label,
+              message: conflictInfo.message,
+              nextQuoteNumber: conflictInfo.nextQuoteNumber,
+            });
+          }
+        } else {
+          next.retries = (next.retries || 0) + 1;
+          if (next.retries >= 5) {
+            this.pendingMutations.shift();
+            this.lastPullError = `Mutation sync (${next.label}) dropped after 5 retries: ${lastErrMsg}`;
+            console.warn('[GasMirror] Dropping mutation after max retries:', next.label, lastErrMsg);
+          } else {
+            this.pendingMutations.shift();
+            this.pendingMutations.push(next);
+            await new Promise((r) => setTimeout(r, 2000 * (next.retries || 1)));
+          }
         }
       }
     } finally {

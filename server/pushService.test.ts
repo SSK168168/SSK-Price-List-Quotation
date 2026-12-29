@@ -31,9 +31,13 @@ function sampleSub(endpoint = VALID_ENDPOINT_A) {
   };
 }
 
-test('isValidPushEndpoint accepts HTTPS push endpoints and rejects insecure/local URLs', () => {
+test('isValidPushEndpoint accepts HTTPS trusted push endpoints and rejects untrusted/insecure/local URLs', () => {
   assert.equal(isValidPushEndpoint(VALID_ENDPOINT_A), true);
   assert.equal(isValidPushEndpoint(VALID_ENDPOINT_B), true);
+  assert.equal(isValidPushEndpoint('https://wns2-bl2p.notify.windows.com/w/?token=abc'), true);
+  assert.equal(isValidPushEndpoint('https://updates.push.services.mozilla.com/wpush/v2/xyz'), true);
+  assert.equal(isValidPushEndpoint('https://evil.example.com/hook'), false);
+  assert.equal(isValidPushEndpoint('https://169.254.169.254/latest/meta-data'), false);
   assert.equal(isValidPushEndpoint('http://fcm.googleapis.com/fcm/send/abc'), false);
   assert.equal(isValidPushEndpoint('https://localhost/push'), false);
   assert.equal(isValidPushEndpoint('https://127.0.0.1/push'), false);

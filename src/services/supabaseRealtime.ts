@@ -368,6 +368,31 @@ export function shouldUseRealtimeChannelSend(
   return Boolean(hasChannel && isSubscribed);
 }
 
+let supabaseSdkLoadInjected = false;
+
+function ensureSupabaseSdkLoaded(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (window.supabase?.createClient || supabaseSdkLoadInjected) return;
+  if (!readSupabaseConfig()) return;
+  const existing = document.querySelector<HTMLScriptElement>(
+    'script[data-ssk-supabase-sdk="true"], script[src*="@supabase/supabase-js"]'
+  );
+  if (existing) {
+    supabaseSdkLoadInjected = true;
+    return;
+  }
+  supabaseSdkLoadInjected = true;
+  const script = document.createElement('script');
+  script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+  script.async = true;
+  script.defer = true;
+  script.dataset.sskSupabaseSdk = 'true';
+  script.onerror = () => {
+    supabaseSdkLoadInjected = false;
+  };
+  (document.head || document.body)?.appendChild(script);
+}
+
 function getSupabaseClient(): SupabaseClientLike | null {
   if (typeof window === 'undefined' || !window.supabase?.createClient) {
     return null;
@@ -444,6 +469,7 @@ export function subscribeSupabaseLiveAlerts(
 
     const client = getSupabaseClient();
     if (!client) {
+      ensureSupabaseSdkLoaded();
       // Deferred CDN script may still be loading; poll fast without blocking paint.
       if (sdkWaitAttempts < 80) {
         sdkWaitAttempts += 1;

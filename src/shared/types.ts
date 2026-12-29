@@ -23,6 +23,7 @@ export interface UserAccount {
   name: string;
   phone?: string;
   status: UserStatus;
+  tokenVersion?: number;
   updatedAt?: string;
 }
 

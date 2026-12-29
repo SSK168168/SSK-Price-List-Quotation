@@ -72,6 +72,7 @@ import {
 } from '../shared/quotationHistoryHelpers';
 import {
   canUseSmartPriceSearch,
+  findProductMatchesWithLimit,
   rankSmartProductMatches,
 } from '../shared/smartSearch';
 // [PROMO_HINT_START]
@@ -301,17 +302,18 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
     return DEFAULT_PRESET_REMARKS;
   });
 
-  useEffect(() => {
-    const trimmed = draft.note?.trim();
+  const persistPresetRemark = (noteText?: string) => {
+    const trimmed = String(noteText ?? '').trim();
     if (!trimmed || trimmed === '-') return;
-    if (!presetRemarks.includes(trimmed)) {
-      const updated = [trimmed, ...presetRemarks].slice(0, 25);
-      setPresetRemarks(updated);
+    setPresetRemarks((prev) => {
+      if (prev.includes(trimmed)) return prev;
+      const updated = [trimmed, ...prev].slice(0, 25);
       try {
         window.localStorage.setItem('ssk_preset_document_remarks', JSON.stringify(updated));
       } catch {}
-    }
-  }, [draft.note]);
+      return updated;
+    });
+  };
 
   const canUseSmartSearch = canUseSmartPriceSearch(userRole);
 
@@ -361,6 +363,21 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   const [pickerActiveIdx, setPickerActiveIdx] = useState(0);
   const [recentlyPickedIds, setRecentlyPickedIds] = useState<Record<string, boolean>>({});
   const pickTimerRef = useRef<Record<string, number>>({});
+  const blurTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    const pickTimers = pickTimerRef.current;
+    return () => {
+      Object.values(pickTimers).forEach((id) => window.clearTimeout(id));
+      blurTimersRef.current.forEach((id) => window.clearTimeout(id));
+      blurTimersRef.current = [];
+    };
+  }, []);
+
+  const scheduleBlurAction = (fn: () => void) => {
+    const id = window.setTimeout(fn, 180);
+    blurTimersRef.current.push(id);
+  };
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [a4PreviewOpen, setA4PreviewOpen] = useState(false);
   const allPickerDialogRef = useRef<HTMLDivElement | null>(null);
@@ -1309,28 +1326,14 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   const productSearchMatches = useMemo(() => {
     const kw = deferredProductQuery.toLowerCase().trim();
     if (!kw) return [];
-    const filtered = products
-      .filter(
-        (p) =>
-          p.code.toLowerCase().includes(kw) ||
-          p.name.toLowerCase().includes(kw) ||
-          p.note.toLowerCase().includes(kw)
-      )
-      .slice(0, 60);
+    const filtered = findProductMatchesWithLimit(products, kw, 60);
     return rankSmartProductMatches(filtered, pastItemHistoryMap, kw).slice(0, 50);
   }, [products, deferredProductQuery, pastItemHistoryMap]);
 
   const pickerMatches = useMemo(() => {
     const kw = deferredPickerQuery.toLowerCase().trim();
     if (!kw) return products.slice(0, 100);
-    const filtered = products
-      .filter(
-        (p) =>
-          p.code.toLowerCase().includes(kw) ||
-          p.name.toLowerCase().includes(kw) ||
-          p.note.toLowerCase().includes(kw)
-      )
-      .slice(0, 120);
+    const filtered = findProductMatchesWithLimit(products, kw, 120);
     return rankSmartProductMatches(filtered, pastItemHistoryMap, kw).slice(0, 100);
   }, [products, deferredPickerQuery, pastItemHistoryMap]);
 
@@ -1726,6 +1729,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   };
 
   const executeSaveQuotation = async () => {
+    persistPresetRemark(draft.note);
     setSaving(true);
     try {
       await onSaveQuotation();
@@ -2181,9 +2185,9 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                         selectCustomer(matched);
                       }
                     }
-                    setTimeout(() => {
+                    scheduleBlurAction(() => {
                       setCustIdSuggestionsOpen(false);
-                    }, 180);
+                    });
                   }}
                   onChange={(e) => {
                     onUpdateDraft((p) => ({ ...p, customerId: e.target.value }));
@@ -2289,9 +2293,9 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                         selectCustomer(matched);
                       }
                     }
-                    setTimeout(() => {
+                    scheduleBlurAction(() => {
                       setCustNameSuggestionsOpen(false);
-                    }, 180);
+                    });
                   }}
                   onChange={(e) => {
                     onUpdateDraft((p) => ({ ...p, customerName: e.target.value }));
@@ -2665,7 +2669,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
             data-search-input="true"
             value={productSearchQuery}
             onFocus={() => setProductSearchOpen(true)}
-            onBlur={() => setTimeout(() => setProductSearchOpen(false), 180)}
+            onBlur={() => scheduleBlurAction(() => setProductSearchOpen(false))}
             onChange={(e) => {
               setProductSearchQuery(e.target.value);
               setProductSearchOpen(true);
@@ -3794,6 +3798,7 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
               onChange={(e) =>
                 onUpdateDraft((p) => ({ ...p, note: e.target.value }))
               }
+              onBlur={(e) => persistPresetRemark(e.currentTarget.value)}
               placeholder={t('ระบุหมายเหตุเพิ่มเติม หรือคลิกเงื่อนไขด้านบน...', 'Add remarks or click condition chips above...')}
               className="w-full min-h-[34px] bg-transparent px-1 -mx-1 rounded-md text-base sm:text-sm text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[#86868B] dark:placeholder:text-[#98989D] focus:outline-none"
             />

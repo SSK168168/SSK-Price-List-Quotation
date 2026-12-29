@@ -382,8 +382,18 @@ function createMockGasEnvironment(
           : Buffer.from(input as Uint8Array)
         ).toString('base64url'),
       base64Decode: (b64: string) => Buffer.from(b64, 'base64'),
-      computeHmacSha256Signature: (value: string, key: string) =>
-        crypto.createHmac('sha256', String(key)).update(String(value), 'utf8').digest(),
+      computeHmacSha256Signature: (
+        value: string | Buffer | number[] | Uint8Array,
+        key: string | Buffer | number[] | Uint8Array
+      ) => {
+        const toBuf = (v: string | Buffer | number[] | Uint8Array) =>
+          typeof v === 'string'
+            ? Buffer.from(v, 'utf8')
+            : Buffer.isBuffer(v)
+              ? v
+              : Buffer.from(Uint8Array.from(v as number[], (b) => b & 0xff));
+        return crypto.createHmac('sha256', toBuf(key)).update(toBuf(value)).digest();
+      },
       newBlob: (bytes: Buffer, mime: string, name: string) => ({
         bytes,
         mime,
@@ -3067,4 +3077,178 @@ test('GAS POST /api/customers syncs customer fields into QuotationHistory sheet 
   assert.equal(qSheet.rows[1][12], '30');
   assert.equal(qSheet.rows[1][8], sampleItemsJson);
   assert.equal(qSheet.rows[1][17], 'โน้ตภายในห้ามหาย');
+});
+
+test('GAS security: GAS_MIRROR_SECRET isolation, PBKDF2 Node parity, stripped CacheService/API passwords, login rate limiting, tokenVersion revocation, and /api/sheets/pull RBAC', () => {
+  const { gas, scriptProps, cacheMap, sheets } = createMockGasEnvironment({
+    'Price list': [
+      ['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ/ลัง', 'หน่วยนับ', 'ราคา', 'ส่วนลด', 'เงินสด', 'หมายเหตุ', 'ประเภทสินค้า'],
+      ['P-1', 'ค้อน', '-', 'อัน', '100', 'net', '3%', '-', 'เครื่องมือ'],
+    ],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า']],
+    ลูกค้า: [['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์โทร', 'การขนส่ง', 'เงื่อนไขชำระ', 'สาขา', 'เจ้าของข้อมูล (Username)']],
+    Users: [
+      ['Username', 'Password', 'Role', 'Name', 'Status'],
+      ['admin', '1234', 'Super Admin', 'ผู้ดูแลสูงสุด', 'Active'],
+      ['sale1', 'pw-sale1', 'Sale', 'พนักงานขาย 1', 'Active'],
+    ],
+  });
+
+  // 1. Node crypto.pbkdf2Sync === GAS pbkdf2HmacSha256Gas_ parity
+  const saltBytes = Buffer.from('00112233445566778899aabbccddeeff', 'hex');
+  const nodeDerived = crypto.pbkdf2Sync('สวัสดี-Test!123', saltBytes, 10000, 32, 'sha256').toString('hex');
+  const gasHash = (gas as unknown as { hashPasswordGas_: (p: string) => string }).hashPasswordGas_('สวัสดี-Test!123');
+  assert.ok(gasHash.startsWith('$ssk-pbkdf2$10000$'));
+  assert.equal(
+    (gas as unknown as { verifyPasswordGas_: (p: string, s: string) => boolean }).verifyPasswordGas_('สวัสดี-Test!123', gasHash),
+    true
+  );
+  assert.equal(
+    (gas as unknown as { verifyPasswordGas_: (p: string, s: string) => boolean }).verifyPasswordGas_('wrong', gasHash),
+    false
+  );
+  const gasParityDerived = (gas as unknown as {
+    bytesToHexGas_: (b: number[]) => string;
+    pbkdf2HmacSha256Gas_: (p: string, s: number[], i: number, d: number) => number[];
+  });
+  assert.equal(
+    gasParityDerived.bytesToHexGas_(gasParityDerived.pbkdf2HmacSha256Gas_('สวัสดี-Test!123', Array.from(saltBytes), 10000, 32)),
+    nodeDerived
+  );
+
+  // 2. SEC-CRIT-01: GAS_MIRROR_SECRET must NOT fall back to GAS_PUSH_SECRET
+  scriptProps.set('GAS_PUSH_SECRET', 'push-secret-0123456789abcdef');
+  scriptProps.set('GAS_MIRROR_SECRET', 'mirror-secret-0123456789abcdef');
+
+  const mirrorWithPushSecret = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    username: 'admin',
+    clientId: 'express-mirror',
+    mirrorSecret: 'push-secret-0123456789abcdef',
+  });
+  assert.equal(mirrorWithPushSecret.success, false);
+  assert.equal(mirrorWithPushSecret.status, 401);
+
+  const mirrorWithValidSecret = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    username: 'admin',
+    clientId: 'express-mirror',
+    mirrorSecret: 'mirror-secret-0123456789abcdef',
+  });
+  assert.equal(mirrorWithValidSecret.success, true);
+
+  // 3. SEC-HIGH-02: Unified login error message + 429 rate limit after 10 failures
+  const unknownFail = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/auth/login',
+    body: { username: 'no_such_user', password: 'abc' },
+    clientId: 'brute-client',
+  });
+  const wrongPwFail = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/auth/login',
+    body: { username: 'sale1', password: 'wrong' },
+    clientId: 'brute-client',
+  });
+  assert.equal(unknownFail.status, 401);
+  assert.equal(wrongPwFail.status, 401);
+  assert.equal(unknownFail.message, wrongPwFail.message);
+
+  for (let i = 0; i < 9; i++) {
+    gas.gasApiDispatch({
+      method: 'POST',
+      path: '/api/auth/login',
+      body: { username: 'sale1', password: `wrong-${i}` },
+      clientId: 'brute-client',
+    });
+  }
+  const throttled = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/auth/login',
+    body: { username: 'sale1', password: 'pw-sale1' },
+    clientId: 'brute-client',
+  });
+  assert.equal(throttled.success, false);
+  assert.equal(throttled.status, 429);
+
+  // Different clientId can log in cleanly
+  const saleLogin = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/auth/login',
+    body: { username: 'sale1', password: 'pw-sale1' },
+    clientId: 'clean-client',
+  }) as { success: boolean; sessionToken: string };
+  assert.equal(saleLogin.success, true);
+  const saleToken = saleLogin.sessionToken;
+
+  // 4. SEC-HIGH-04: Sale cannot call POST /api/sheets/pull (403)
+  const salePullRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/sheets/pull',
+    sessionToken: saleToken,
+  });
+  assert.equal(salePullRes.success, false);
+  assert.equal(salePullRes.status, 403);
+
+  // 5. SEC-CRIT-02 + SEC-HIGH-03: Create/update user hashes password in Sheet, strips passwords in CacheService & API, and revokes old session token
+  const adminToken = loginToken(gas, 'admin', '1234');
+  const createUserRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/users',
+    sessionToken: adminToken,
+    body: {
+      username: 'newuser',
+      password: 'newuser-pass-99',
+      role: 'Sale',
+      name: 'New User',
+      status: 'Active',
+    },
+  }) as { success: boolean; user: Record<string, unknown>; users: Array<Record<string, unknown>> };
+  assert.equal(createUserRes.success, true);
+  assert.equal('password' in createUserRes.user, false);
+  assert.equal(createUserRes.users.some((u) => 'password' in u), false);
+
+  const usersSheetRows = sheets.get('Users')!.rows;
+  const newUserRow = usersSheetRows.find((r) => r[0] === 'newuser');
+  assert.ok(newUserRow);
+  assert.ok(String(newUserRow[1]).startsWith('$ssk-pbkdf2$10000$'));
+
+  const getUsersRes = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/users',
+    sessionToken: adminToken,
+  }) as { users: Array<Record<string, unknown>> };
+  assert.equal(getUsersRes.users.some((u) => 'password' in u), false);
+
+  // Ensure CacheService holds zero passwords or hashes
+  for (const [k, v] of cacheMap.entries()) {
+    assert.equal(v.includes('pw-sale1'), false, `cache key ${k} leaked plaintext password`);
+    assert.equal(v.includes('$ssk-pbkdf2$'), false, `cache key ${k} leaked password hash`);
+  }
+
+  // Admin resets sale1 password -> existing saleToken must be revoked with 401
+  const resetSaleRes = gas.gasApiDispatch({
+    method: 'POST',
+    path: '/api/users',
+    sessionToken: adminToken,
+    body: {
+      id: 'user-row-3',
+      username: 'sale1',
+      password: 'brand-new-password',
+      role: 'Sale',
+      name: 'พนักงานขาย 1',
+      status: 'Active',
+    },
+  });
+  assert.equal(resetSaleRes.success, true);
+
+  const staleSaleCall = gas.gasApiDispatch({
+    method: 'GET',
+    path: '/api/sync',
+    sessionToken: saleToken,
+  });
+  assert.equal(staleSaleCall.success, false);
+  assert.equal(staleSaleCall.status, 401);
 });

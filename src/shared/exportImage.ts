@@ -107,9 +107,14 @@ export function printWithQuotationTitle(
   document.title = exportTitle;
 
   let restored = false;
+  let restoreTimer: number | null = null;
   const restore = () => {
     if (restored) return;
     restored = true;
+    if (restoreTimer !== null) {
+      window.clearTimeout(restoreTimer);
+      restoreTimer = null;
+    }
     document.title = prevTitle;
     window.removeEventListener('afterprint', restore);
   };
@@ -118,7 +123,7 @@ export function printWithQuotationTitle(
   try {
     window.print();
   } finally {
-    window.setTimeout(restore, 1500);
+    restoreTimer = window.setTimeout(restore, 1500);
   }
 }
 

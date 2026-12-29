@@ -878,7 +878,7 @@ export function rowsToUsers(
     out.push({
       id: prev?.id || `user-row-${i + 1}`,
       username,
-      password: rawPwd || prev?.password || '1234',
+      password: rawPwd || prev?.password || '',
       role: normalizeRoleName(get('role')),
       name: rawName || prev?.name || username,
       phone: rawPhone,

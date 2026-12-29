@@ -688,7 +688,7 @@ export async function pullDataFromSpreadsheet(
 
   if (rawByKey.customers) {
     const parsed = rowsToCustomers(rawByKey.customers, currentData.customers, nowIso);
-    if (rawByKey.customers.length >= 1) {
+    if (parsed.length > 0 || rawByKey.customers.length > 1 || !currentData.customers || currentData.customers.length === 0) {
       nextCustomers = parsed;
       normalizedMatrices.customers = customersToRows(parsed);
       summaryParts.push(`ลูกค้า ${parsed.length} รายการ`);
@@ -697,7 +697,7 @@ export async function pullDataFromSpreadsheet(
 
   if (rawByKey.quotations) {
     const parsed = rowsToQuotations(rawByKey.quotations, nowIso);
-    if (rawByKey.quotations.length >= 1) {
+    if (parsed.length > 0 || rawByKey.quotations.length > 1 || !currentData.quotations || currentData.quotations.length === 0) {
       nextQuotations = parsed;
       normalizedMatrices.quotations = quotationsToRows(parsed);
       summaryParts.push(`ใบเสนอราคา ${parsed.length} ใบ`);
@@ -706,7 +706,7 @@ export async function pullDataFromSpreadsheet(
 
   if (rawByKey.backorders) {
     const parsed = rowsToBackorders(rawByKey.backorders, nowIso);
-    if (rawByKey.backorders.length >= 1) {
+    if (parsed.length > 0 || rawByKey.backorders.length > 1 || !currentData.backorders || currentData.backorders.length === 0) {
       let merged = parsed;
       if (rawByKey.backorderImages) {
         merged = mergeBackorderImageRowsIntoRecords(parsed, rawByKey.backorderImages);
@@ -734,7 +734,7 @@ export async function pullDataFromSpreadsheet(
   let nextCategoryRules: CategoryRuleItem[] | undefined;
   if (rawByKey.categoryRules) {
     const parsed = rowsToCategoryRules(rawByKey.categoryRules);
-    if (rawByKey.categoryRules.length >= 1) {
+    if (parsed.length > 0 || rawByKey.categoryRules.length > 1 || !currentData.categoryRules || currentData.categoryRules.length === 0) {
       nextCategoryRules = parsed;
       normalizedMatrices.categoryRules = categoryRulesToRows(parsed);
       summaryParts.push(`ประเภทสินค้าหลัก ${parsed.length} ประเภท`);

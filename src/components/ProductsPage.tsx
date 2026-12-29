@@ -32,6 +32,7 @@ import {
   normalizeDiscountColumn,
 } from '../shared/quotationMath';
 import { inspectNoteInterpretation } from '../shared/promoHint';
+import { getProductSearchIndexText } from '../shared/smartSearch';
 import type { NotificationFocusTarget } from '../shared/notificationHelpers';
 import type { CategoryRuleItem, Product, UserRole } from '../shared/types';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -148,11 +149,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
         : activeCategoryCard
           ? matchesCategoryCard(p, activeCategoryCard)
           : p.category === categoryFilter;
-      const matchKw =
-        !kw ||
-        p.code.toLowerCase().includes(kw) ||
-        p.name.toLowerCase().includes(kw) ||
-        p.note.toLowerCase().includes(kw);
+      const matchKw = !kw || getProductSearchIndexText(p).includes(kw);
       return matchCat && matchKw;
     });
   }, [products, categoryFilter, activeCategoryCard, deferredSearchQuery]);

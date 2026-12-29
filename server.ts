@@ -23,9 +23,9 @@ import {
   isValidPushSubscriptionInput,
   isValidPushUsername,
 } from './server/pushService.ts';
-import { pushCorsMiddleware } from './server/pushCors.ts';
+import { isAllowedPushOrigin, pushCorsMiddleware } from './server/pushCors.ts';
 import {
-  compressJsonBufferCached,
+  compressPreencodedJsonCached,
   createStaticGzipMiddleware,
   sendJsonWithOptionalGzip,
 } from './server/httpCompression.ts';
@@ -34,8 +34,12 @@ import { startSupabaseRealtimeListener } from './server/supabaseRealtimeListener
 import { pathToFileURL } from 'node:url';
 import { store as defaultStore, DataStore } from './server/store.ts';
 import {
+  DEFAULT_SESSION_TTL_MS,
   SESSION_TOKEN_HEADER,
+  hashSessionToken,
+  isSessionTokenRevoked,
   resolveSessionSecret,
+  revokeSessionToken,
   signSessionToken,
   verifySessionToken,
 } from './server/sessionToken.ts';
@@ -53,6 +57,7 @@ import {
   filterCustomersForActor,
   filterNotificationsForActor,
   filterQuotationsForActor,
+  isPrivilegedRole,
 } from './src/shared/ownershipRules.ts';
 import { filterCustomersByOwner } from './src/shared/customerOwnerFilter.ts';
 import {
@@ -77,6 +82,7 @@ import type {
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
+const SESSION_COOKIE_NAME = 'ssk_session';
 
 interface TrackedClient {
   ws: WebSocket;
@@ -84,6 +90,9 @@ interface TrackedClient {
   name: string;
   role: UserRole;
   connectedAt: string;
+  tokenHash: string;
+  tokenVersion: number;
+  isAlive: boolean;
 }
 
 export interface StartServerOptions {
@@ -93,6 +102,7 @@ export interface StartServerOptions {
   disableVite?: boolean;
   disableBackgroundSync?: boolean;
   gasMirrorUrl?: string | null;
+  wsHeartbeatIntervalMs?: number;
 }
 
 export async function startServer(options: StartServerOptions = {}) {
@@ -108,6 +118,21 @@ export async function startServer(options: StartServerOptions = {}) {
   server.on('upgrade', (req, socket, head) => {
     const pathname = (req.url || '').split('?')[0];
     if (pathname === '/ws') {
+      const rawOrigin = req.headers.origin;
+      const origin = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin;
+      if (origin) {
+        const rawFwdHost = req.headers['x-forwarded-host'];
+        const rawHost = req.headers.host;
+        const requestHost =
+          (Array.isArray(rawFwdHost) ? rawFwdHost[0] : rawFwdHost) ||
+          (Array.isArray(rawHost) ? rawHost[0] : rawHost) ||
+          '';
+        if (!isAllowedPushOrigin(origin, { requestHost })) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+      }
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws, req);
       });
@@ -145,13 +170,71 @@ export async function startServer(options: StartServerOptions = {}) {
     }
   }
 
-  function broadcastCustomersForClients(customers: readonly Customer[]) {
+  function pruneStaleUserSockets(reason = 'Session invalidated') {
+    let closedAny = false;
+    for (const client of Array.from(clients)) {
+      const activeUser = store.getSafeUserByUsername(client.username);
+      const activeVersion = activeUser?.tokenVersion ?? 1;
+      if (!activeUser || activeVersion !== client.tokenVersion) {
+        clients.delete(client);
+        closedAny = true;
+        try {
+          client.ws.close(4001, reason);
+        } catch {
+          // ignore close errors
+        }
+      }
+    }
+    if (closedAny) {
+      broadcast({ type: 'presence:updated', payload: getOnlineUsers() });
+    }
+  }
+
+  function broadcastUsersUpdated() {
+    const allSafeUsers = store.getSafeUsers();
+    const fullEncoded = JSON.stringify({
+      type: 'users:updated',
+      payload: allSafeUsers,
+    } satisfies ServerWsMessage);
     for (const client of clients) {
       if (client.ws.readyState !== WebSocket.OPEN) continue;
-      const filtered = filterCustomersForActor(client, customers);
-      client.ws.send(
-        JSON.stringify({ type: 'customers:updated', payload: filtered } satisfies ServerWsMessage)
+      if (client.role === 'Super Admin') {
+        client.ws.send(fullEncoded);
+        continue;
+      }
+      const selfUser = allSafeUsers.find(
+        (u) => u.username.toLowerCase() === client.username.toLowerCase()
       );
+      client.ws.send(
+        JSON.stringify({
+          type: 'users:updated',
+          payload: selfUser ? [selfUser] : [],
+        } satisfies ServerWsMessage)
+      );
+    }
+  }
+
+  function getBroadcastCacheKey(client: Pick<TrackedClient, 'username' | 'role'>): string {
+    return isPrivilegedRole(client.role)
+      ? '__privileged__'
+      : `${client.role}:${client.username.toLowerCase()}`;
+  }
+
+  function broadcastCustomersForClients(customers: readonly Customer[]) {
+    const encodedByKey = new Map<string, string>();
+    for (const client of clients) {
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+      const key = getBroadcastCacheKey(client);
+      let encoded = encodedByKey.get(key);
+      if (encoded === undefined) {
+        const filtered = filterCustomersForActor(client, customers);
+        encoded = JSON.stringify({
+          type: 'customers:updated',
+          payload: filtered,
+        } satisfies ServerWsMessage);
+        encodedByKey.set(key, encoded);
+      }
+      client.ws.send(encoded);
     }
   }
 
@@ -159,12 +242,20 @@ export async function startServer(options: StartServerOptions = {}) {
     quotations: readonly QuotationRecord[],
     customers: readonly Customer[]
   ) {
+    const encodedByKey = new Map<string, string>();
     for (const client of clients) {
       if (client.ws.readyState !== WebSocket.OPEN) continue;
-      const filtered = filterQuotationsForActor(client, quotations, customers);
-      client.ws.send(
-        JSON.stringify({ type: 'quotations:updated', payload: filtered } satisfies ServerWsMessage)
-      );
+      const key = getBroadcastCacheKey(client);
+      let encoded = encodedByKey.get(key);
+      if (encoded === undefined) {
+        const filtered = filterQuotationsForActor(client, quotations, customers);
+        encoded = JSON.stringify({
+          type: 'quotations:updated',
+          payload: filtered,
+        } satisfies ServerWsMessage);
+        encodedByKey.set(key, encoded);
+      }
+      client.ws.send(encoded);
     }
   }
 
@@ -172,12 +263,20 @@ export async function startServer(options: StartServerOptions = {}) {
     backorders: readonly BackorderRecord[],
     customers: readonly Customer[]
   ) {
+    const encodedByKey = new Map<string, string>();
     for (const client of clients) {
       if (client.ws.readyState !== WebSocket.OPEN || !canViewBackorderRecords(client.role)) continue;
-      const filtered = filterBackordersForActor(client, backorders, customers);
-      client.ws.send(
-        JSON.stringify({ type: 'backorders:updated', payload: filtered } satisfies ServerWsMessage)
-      );
+      const key = getBroadcastCacheKey(client);
+      let encoded = encodedByKey.get(key);
+      if (encoded === undefined) {
+        const filtered = filterBackordersForActor(client, backorders, customers);
+        encoded = JSON.stringify({
+          type: 'backorders:updated',
+          payload: filtered,
+        } satisfies ServerWsMessage);
+        encodedByKey.set(key, encoded);
+      }
+      client.ws.send(encoded);
     }
   }
 
@@ -185,15 +284,20 @@ export async function startServer(options: StartServerOptions = {}) {
     notifications: readonly RealtimeNotification[],
     snap = store.getSnapshot()
   ) {
+    const encodedByKey = new Map<string, string>();
     for (const client of clients) {
       if (client.ws.readyState !== WebSocket.OPEN) continue;
-      const filtered = filterNotificationsForActor(client, notifications, snap);
-      client.ws.send(
-        JSON.stringify({
+      const key = getBroadcastCacheKey(client);
+      let encoded = encodedByKey.get(key);
+      if (encoded === undefined) {
+        const filtered = filterNotificationsForActor(client, notifications, snap);
+        encoded = JSON.stringify({
           type: 'notifications:updated',
           payload: filtered,
-        } satisfies ServerWsMessage)
-      );
+        } satisfies ServerWsMessage);
+        encodedByKey.set(key, encoded);
+      }
+      client.ws.send(encoded);
     }
   }
 
@@ -201,12 +305,20 @@ export async function startServer(options: StartServerOptions = {}) {
     auditLogs: readonly AuditLogEntry[],
     snap = store.getSnapshot()
   ) {
+    const encodedByKey = new Map<string, string>();
     for (const client of clients) {
       if (client.ws.readyState !== WebSocket.OPEN || !canViewAuditLogs(client.role)) continue;
-      const filtered = filterAuditLogsForActor(client, auditLogs, snap);
-      client.ws.send(
-        JSON.stringify({ type: 'auditLogs:updated', payload: filtered } satisfies ServerWsMessage)
-      );
+      const key = getBroadcastCacheKey(client);
+      let encoded = encodedByKey.get(key);
+      if (encoded === undefined) {
+        const filtered = filterAuditLogsForActor(client, auditLogs, snap);
+        encoded = JSON.stringify({
+          type: 'auditLogs:updated',
+          payload: filtered,
+        } satisfies ServerWsMessage);
+        encodedByKey.set(key, encoded);
+      }
+      client.ws.send(encoded);
     }
   }
 
@@ -223,42 +335,62 @@ export async function startServer(options: StartServerOptions = {}) {
     }
   }
 
+  const syncPrefixCache = new Map<string, string>();
+  const MAX_SYNC_PREFIX_CACHE = 16;
+
   function buildSyncPayloadForActor(actor: { username: string; role: UserRole }) {
     const onlineUsers = getOnlineUsers();
     const onlineKey = onlineUsers
       .map((u) => u.username.trim().toLowerCase())
       .sort()
       .join(',');
-    const snap = store.getSnapshot();
-    const visibleCustomers = filterCustomersForActor(actor, snap.customers);
-    const visibleQuotations = filterQuotationsForActor(actor, snap.quotations, snap.customers);
-    const visibleNotifications = filterNotificationsForActor(actor, snap.notifications, snap);
-    const payload: Record<string, unknown> = {
-      success: true,
-      products: snap.products,
-      customers: visibleCustomers,
-      quotations: visibleQuotations,
-      categoryRules: snap.categoryRules,
-      notifications: visibleNotifications,
-      sheetsConfig: snap.sheetsConfig,
-      serviceAccount: serviceAccountProvider.getPublicStatus(),
-      currentUser: store.getSafeUserByUsername(actor.username),
-      onlineUsers,
-    };
-    if (canViewBackorderRecords(actor.role)) {
-      payload.backorders = filterBackordersForActor(actor, snap.backorders, snap.customers);
+    const saConfigured = serviceAccountProvider.getPublicStatus().configured ? 1 : 0;
+    const baseKey = `sync:v2:rev=${store.getRevision()}:user=${actor.username.toLowerCase()}:role=${actor.role}:sa=${saConfigured}`;
+    let basePrefix = syncPrefixCache.get(baseKey);
+    if (basePrefix !== undefined) {
+      // Refresh LRU position
+      syncPrefixCache.delete(baseKey);
+      syncPrefixCache.set(baseKey, basePrefix);
+    } else {
+      const snap = store.getSnapshot();
+      const visibleCustomers = filterCustomersForActor(actor, snap.customers);
+      const visibleQuotations = filterQuotationsForActor(actor, snap.quotations, snap.customers);
+      const visibleNotifications = filterNotificationsForActor(actor, snap.notifications, snap);
+      const basePayload: Record<string, unknown> = {
+        success: true,
+        products: snap.products,
+        customers: visibleCustomers,
+        quotations: visibleQuotations,
+        categoryRules: snap.categoryRules,
+        notifications: visibleNotifications,
+        sheetsConfig: snap.sheetsConfig,
+        serviceAccount: serviceAccountProvider.getPublicStatus(),
+        currentUser: store.getSafeUserByUsername(actor.username),
+      };
+      if (canViewBackorderRecords(actor.role)) {
+        basePayload.backorders = filterBackordersForActor(actor, snap.backorders, snap.customers);
+      }
+      if (canViewAuditLogs(actor.role)) {
+        basePayload.auditLogs = filterAuditLogsForActor(actor, snap.auditLogs, snap);
+      }
+      if (canAssignCustomerOwners(actor.role)) {
+        basePayload.assignableUsers = store.getAssignableUsers();
+      }
+      if (actor.role === 'Super Admin') {
+        basePayload.users = store.getSafeUsersForAdmin();
+      }
+      const baseJson = JSON.stringify(basePayload);
+      basePrefix = baseJson.slice(0, -1);
+      if (syncPrefixCache.size >= MAX_SYNC_PREFIX_CACHE) {
+        const oldestPrefix = syncPrefixCache.keys().next().value;
+        if (oldestPrefix !== undefined) syncPrefixCache.delete(oldestPrefix);
+      }
+      syncPrefixCache.set(baseKey, basePrefix);
     }
-    if (canViewAuditLogs(actor.role)) {
-      payload.auditLogs = filterAuditLogsForActor(actor, snap.auditLogs, snap);
-    }
-    if (canAssignCustomerOwners(actor.role)) {
-      payload.assignableUsers = store.getAssignableUsers();
-    }
-    if (actor.role === 'Super Admin') {
-      payload.users = store.getUsersForAdmin();
-    }
-    const cacheKey = `sync:v2:rev=${store.getRevision()}:user=${actor.username.toLowerCase()}:role=${actor.role}:sa=${serviceAccountProvider.getPublicStatus().configured ? 1 : 0}:online=${onlineKey}`;
-    return { payload, cacheKey };
+
+    const preencodedJson = `${basePrefix},"onlineUsers":${JSON.stringify(onlineUsers)}}`;
+    const cacheKey = `${baseKey}:online=${onlineKey}`;
+    return { payload: null as unknown, preencodedJson, cacheKey };
   }
 
   let prewarmInFlight = false;
@@ -271,11 +403,11 @@ export async function startServer(options: StartServerOptions = {}) {
         .filter((u) => u.status === 'Active')
         .slice(0, 4);
       for (const u of activeUsers) {
-        const { payload, cacheKey } = buildSyncPayloadForActor({
+        const { preencodedJson, cacheKey } = buildSyncPayloadForActor({
           username: u.username,
           role: u.role,
         });
-        await compressJsonBufferCached(payload, cacheKey);
+        await compressPreencodedJsonCached(preencodedJson, cacheKey);
       }
     } catch {
       // ignore prewarm failures
@@ -309,7 +441,8 @@ export async function startServer(options: StartServerOptions = {}) {
         });
       }
       if (applied.usersUpdated) {
-        broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+        pruneStaleUserSockets();
+        broadcastUsersUpdated();
         broadcastAssignableUsers();
       }
       if (applied.notificationsUpdated) {
@@ -496,72 +629,263 @@ export async function startServer(options: StartServerOptions = {}) {
     });
   }
 
-  wss.on('connection', (ws, req) => {
-    const url = new URL(req.url || '/ws', `http://${req.headers.host || 'localhost'}`);
-    const token = String(url.searchParams.get('token') || '').trim();
-    const verified = verifySessionToken(token, { secret: sessionSecret });
-    const storeUser = verified.valid ? store.getSafeUserByUsername(verified.username) : null;
-    if (!verified.valid || !storeUser) {
-      ws.close(4001, 'Unauthorized session token');
-      return;
-    }
-
-    const tracked: TrackedClient = {
-      ws,
-      username: storeUser.username,
-      name: storeUser.name,
-      role: storeUser.role,
-      connectedAt: new Date().toISOString(),
+  function sendWsSnapshot(
+    ws: WebSocket,
+    actor: { username: string; role: UserRole }
+  ) {
+    const snap = store.getSnapshot();
+    const initMsg: ServerWsMessage = {
+      type: 'snapshot',
+      payload: {
+        products: snap.products,
+        customers: filterCustomersForActor(actor, snap.customers),
+        quotations: filterQuotationsForActor(actor, snap.quotations, snap.customers),
+        categoryRules: snap.categoryRules,
+        notifications: filterNotificationsForActor(actor, snap.notifications, snap),
+        sheetsConfig: snap.sheetsConfig,
+        ...(canViewBackorderRecords(actor.role)
+          ? { backorders: filterBackordersForActor(actor, snap.backorders, snap.customers) }
+          : {}),
+        ...(canViewAuditLogs(actor.role)
+          ? { auditLogs: filterAuditLogsForActor(actor, snap.auditLogs, snap) }
+          : {}),
+        ...(canAssignCustomerOwners(actor.role)
+          ? { assignableUsers: store.getAssignableUsers() }
+          : {}),
+        onlineUsers: getOnlineUsers(),
+      },
     };
-    clients.add(tracked);
+    ws.send(JSON.stringify(initMsg));
+  }
 
-    if (url.searchParams.get('skipSnapshot') !== '1') {
-      const snap = store.getSnapshot();
-      const actor = { username: storeUser.username, role: storeUser.role };
-      const initMsg: ServerWsMessage = {
-        type: 'snapshot',
-        payload: {
-          products: snap.products,
-          customers: filterCustomersForActor(actor, snap.customers),
-          quotations: filterQuotationsForActor(actor, snap.quotations, snap.customers),
-          categoryRules: snap.categoryRules,
-          notifications: filterNotificationsForActor(actor, snap.notifications, snap),
-          sheetsConfig: snap.sheetsConfig,
-          ...(canViewBackorderRecords(actor.role)
-            ? { backorders: filterBackordersForActor(actor, snap.backorders, snap.customers) }
-            : {}),
-          ...(canViewAuditLogs(actor.role)
-            ? { auditLogs: filterAuditLogsForActor(actor, snap.auditLogs, snap) }
-            : {}),
-          ...(canAssignCustomerOwners(actor.role)
-            ? { assignableUsers: store.getAssignableUsers() }
-            : {}),
-          onlineUsers: getOnlineUsers(),
-        },
-      };
-      ws.send(JSON.stringify(initMsg));
+  const wsHeartbeatMs =
+    typeof options.wsHeartbeatIntervalMs === 'number' && options.wsHeartbeatIntervalMs > 0
+      ? options.wsHeartbeatIntervalMs
+      : 30_000;
+  const wsHeartbeatTimer = setInterval(() => {
+    let removedAny = false;
+    for (const client of Array.from(clients)) {
+      if (client.ws.readyState !== WebSocket.OPEN || !client.isAlive) {
+        clients.delete(client);
+        removedAny = true;
+        try {
+          client.ws.terminate();
+        } catch {
+          // ignore terminate errors
+        }
+        continue;
+      }
+      client.isAlive = false;
+      try {
+        client.ws.ping();
+      } catch {
+        clients.delete(client);
+        removedAny = true;
+        try {
+          client.ws.terminate();
+        } catch {
+          // ignore terminate errors
+        }
+      }
     }
+    if (removedAny) {
+      broadcast({ type: 'presence:updated', payload: getOnlineUsers() });
+    }
+  }, wsHeartbeatMs);
+  if (typeof wsHeartbeatTimer.unref === 'function') {
+    wsHeartbeatTimer.unref();
+  }
 
-    broadcast({ type: 'presence:updated', payload: getOnlineUsers() });
+  wss.on('connection', (ws, _req) => {
+    let authenticated = false;
+    let tracked: TrackedClient | null = null;
+    const authTimer = setTimeout(() => {
+      if (!authenticated) {
+        try {
+          ws.close(4001, 'Unauthorized session token');
+        } catch {
+          // ignore close errors
+        }
+      }
+    }, 5000);
 
-    ws.on('close', () => {
-      clients.delete(tracked);
+    ws.on('pong', () => {
+      if (tracked) {
+        tracked.isAlive = true;
+      }
+    });
+
+    ws.on('message', (rawData) => {
+      if (authenticated) return;
+      let parsed: Record<string, unknown> | null = null;
+      try {
+        const text = typeof rawData === 'string' ? rawData : rawData.toString('utf8');
+        if (text.length > 8192) {
+          clearTimeout(authTimer);
+          ws.close(4001, 'Unauthorized session token');
+          return;
+        }
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        clearTimeout(authTimer);
+        ws.close(4001, 'Unauthorized session token');
+        return;
+      }
+
+      if (!parsed || parsed.type !== 'auth' || typeof parsed.token !== 'string') {
+        clearTimeout(authTimer);
+        ws.close(4001, 'Unauthorized session token');
+        return;
+      }
+
+      const token = parsed.token.trim();
+      const verified = verifySessionToken(token, { secret: sessionSecret });
+      const revoked = token ? isSessionTokenRevoked(token) : false;
+      const storeUser = verified.valid && !revoked ? store.getSafeUserByUsername(verified.username) : null;
+      const expectedVersion = storeUser?.tokenVersion ?? 1;
+      const tokenVersion = verified.valid ? (verified.tokenVersion ?? 1) : -1;
+      if (!verified.valid || revoked || !storeUser || tokenVersion !== expectedVersion) {
+        clearTimeout(authTimer);
+        ws.close(4001, 'Unauthorized session token');
+        return;
+      }
+
+      authenticated = true;
+      clearTimeout(authTimer);
+      tracked = {
+        ws,
+        username: storeUser.username,
+        name: storeUser.name,
+        role: storeUser.role,
+        connectedAt: new Date().toISOString(),
+        tokenHash: hashSessionToken(token),
+        tokenVersion: expectedVersion,
+        isAlive: true,
+      };
+      clients.add(tracked);
+
+      if (!parsed.skipSnapshot) {
+        sendWsSnapshot(ws, { username: storeUser.username, role: storeUser.role });
+      }
       broadcast({ type: 'presence:updated', payload: getOnlineUsers() });
     });
 
+    ws.on('close', () => {
+      clearTimeout(authTimer);
+      if (tracked && clients.delete(tracked)) {
+        broadcast({ type: 'presence:updated', payload: getOnlineUsers() });
+      }
+    });
+
     ws.on('error', () => {
-      clients.delete(tracked);
+      clearTimeout(authTimer);
+      if (tracked) {
+        clients.delete(tracked);
+      }
     });
   });
 
+  function readSessionCookie(req: express.Request): string {
+    const rawCookie = String(req.header('cookie') || '').trim();
+    if (!rawCookie) return '';
+    for (const part of rawCookie.split(';')) {
+      const eqIdx = part.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const name = part.slice(0, eqIdx).trim();
+      if (name !== SESSION_COOKIE_NAME) continue;
+      const val = part.slice(eqIdx + 1).trim();
+      try {
+        return decodeURIComponent(val);
+      } catch {
+        return val;
+      }
+    }
+    return '';
+  }
+
+  function extractSessionToken(req: express.Request): { token: string; fromCookie: boolean } {
+    const headerToken = String(req.header(SESSION_TOKEN_HEADER) || '').trim();
+    if (headerToken) {
+      return { token: headerToken, fromCookie: false };
+    }
+    const cookieToken = readSessionCookie(req).trim();
+    if (cookieToken) {
+      return { token: cookieToken, fromCookie: true };
+    }
+    return { token: '', fromCookie: false };
+  }
+
+  function isAllowedCookieStateChangeRequest(req: express.Request): boolean {
+    const method = req.method.toUpperCase();
+    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+      return true;
+    }
+    const origin = String(req.header('origin') || '').trim();
+    if (origin) {
+      const requestHost = String(req.header('x-forwarded-host') || req.header('host') || '');
+      return isAllowedPushOrigin(origin, { requestHost });
+    }
+    const fetchSite = String(req.header('sec-fetch-site') || '').trim().toLowerCase();
+    if (fetchSite && fetchSite === 'cross-site') {
+      return false;
+    }
+    return true;
+  }
+
+  function buildSessionCookieHeader(token: string, req: express.Request, clear = false): string {
+    const fwdProto = String(req.header('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+    const isHttps = req.secure || fwdProto === 'https';
+    const secureAttr = isHttps ? '; Secure' : '';
+    if (clear) {
+      return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureAttr}`;
+    }
+    const maxAgeSec = Math.max(60, Math.floor(DEFAULT_SESSION_TTL_MS / 1000));
+    return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secureAttr}`;
+  }
+
   function getActor(req: express.Request): { username: string; role: UserRole } | null {
-    const token = String(req.header(SESSION_TOKEN_HEADER) || '').trim();
-    if (!token) return null;
+    const { token, fromCookie } = extractSessionToken(req);
+    if (!token || isSessionTokenRevoked(token)) return null;
+    if (fromCookie && !isAllowedCookieStateChangeRequest(req)) return null;
     const verified = verifySessionToken(token, { secret: sessionSecret });
     if (!verified.valid) return null;
     const activeUser = store.getSafeUserByUsername(verified.username);
     if (!activeUser) return null;
+    if ((verified.tokenVersion ?? 1) !== (activeUser.tokenVersion ?? 1)) {
+      return null;
+    }
     return { username: activeUser.username, role: activeUser.role };
+  }
+
+  const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+  const LOGIN_MAX_FAILURES = 10;
+  const LOGIN_MAX_KEYS = 5000;
+  const loginFailureMap = new Map<string, number[]>();
+
+  function getLoginAttemptKey(req: express.Request, username: unknown): string {
+    const ip = String(req.ip || req.socket.remoteAddress || 'unknown').trim();
+    const userKey = String(username || '').trim().toLowerCase().slice(0, 64);
+    return `${ip}:${userKey}`;
+  }
+
+  function isLoginRateLimited(key: string, now = Date.now()): boolean {
+    const list = (loginFailureMap.get(key) || []).filter((ts) => now - ts < LOGIN_WINDOW_MS);
+    if (list.length === 0) {
+      loginFailureMap.delete(key);
+      return false;
+    }
+    loginFailureMap.set(key, list);
+    return list.length >= LOGIN_MAX_FAILURES;
+  }
+
+  function recordLoginFailure(key: string, now = Date.now()): void {
+    const list = (loginFailureMap.get(key) || []).filter((ts) => now - ts < LOGIN_WINDOW_MS);
+    list.push(now);
+    loginFailureMap.set(key, list);
+    if (loginFailureMap.size > LOGIN_MAX_KEYS) {
+      const oldestKey = loginFailureMap.keys().next().value;
+      if (typeof oldestKey === 'string') loginFailureMap.delete(oldestKey);
+    }
   }
 
   // Health check
@@ -572,6 +896,14 @@ export async function startServer(options: StartServerOptions = {}) {
   // Auth
   app.post('/api/auth/login', async (req, res) => {
     const { username, password } = req.body || {};
+    const attemptKey = getLoginAttemptKey(req, username);
+    if (isLoginRateLimited(attemptKey)) {
+      res.status(429).json({
+        success: false,
+        message: 'เข้าสู่ระบบผิดพลาดเกินจำนวนที่กำหนด กรุณารอ 15 นาทีแล้วลองใหม่อีกครั้ง',
+      });
+      return;
+    }
     let result = store.authenticate(username, password);
     if (!result.success && gasMirror.isEnabled()) {
       const gasAuth = await gasMirror.verifyLoginWithGas(
@@ -583,14 +915,18 @@ export async function startServer(options: StartServerOptions = {}) {
       }
     }
     if (!result.success) {
+      recordLoginFailure(attemptKey);
       res.status(401).json(result);
       return;
     }
+    loginFailureMap.delete(attemptKey);
     const signed = signSessionToken({
       username: result.user.username,
       role: result.user.role,
+      tokenVersion: result.user.tokenVersion,
       secret: sessionSecret,
     });
+    res.setHeader('Set-Cookie', buildSessionCookieHeader(signed.token, req, false));
     res.json({
       ...result,
       sessionToken: signed.token,
@@ -599,7 +935,26 @@ export async function startServer(options: StartServerOptions = {}) {
     });
   });
 
-  app.post('/api/auth/logout', (_req, res) => {
+  app.post('/api/auth/logout', (req, res) => {
+    const { token } = extractSessionToken(req);
+    if (token) {
+      const verified = verifySessionToken(token, { secret: sessionSecret });
+      if (verified.valid) {
+        revokeSessionToken(token, verified.exp);
+        const tokenHash = hashSessionToken(token);
+        for (const client of Array.from(clients)) {
+          if (client.tokenHash === tokenHash) {
+            clients.delete(client);
+            try {
+              client.ws.close(4001, 'Logged out');
+            } catch {
+              // ignore close error
+            }
+          }
+        }
+      }
+    }
+    res.setHeader('Set-Cookie', buildSessionCookieHeader('', req, true));
     res.json({ success: true, onlineUsers: getOnlineUsers() });
   });
 
@@ -634,8 +989,8 @@ export async function startServer(options: StartServerOptions = {}) {
         void gasMirror.pullNow(actor.username, false);
       }
     }
-    const { payload, cacheKey } = buildSyncPayloadForActor(actor);
-    await sendJsonWithOptionalGzip(req, res, payload, cacheKey);
+    const { payload, preencodedJson, cacheKey } = buildSyncPayloadForActor(actor);
+    await sendJsonWithOptionalGzip(req, res, payload, cacheKey, preencodedJson);
   });
 
   // Products
@@ -1298,7 +1653,7 @@ export async function startServer(options: StartServerOptions = {}) {
       });
       return;
     }
-    res.json({ success: true, users: store.getUsersForAdmin() });
+    res.json({ success: true, users: store.getSafeUsersForAdmin() });
   });
 
   app.post('/api/users', (req, res) => {
@@ -1315,19 +1670,30 @@ export async function startServer(options: StartServerOptions = {}) {
       res.status(400).json(result);
       return;
     }
+    pruneStaleUserSockets();
     const snap = store.getSnapshot();
-    broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+    broadcastUsersUpdated();
     broadcastAssignableUsers();
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['users'], actor.role);
+    const hasNewPassword = Boolean(String(req.body?.password || '').trim());
+    const mirrorUserBody = {
+      ...(req.body || {}),
+      username: result.user.username,
+      ...(hasNewPassword ? { password: result.user.password } : {}),
+    };
+    if (!hasNewPassword && 'password' in mirrorUserBody) {
+      delete (mirrorUserBody as { password?: unknown }).password;
+    }
     gasMirror.enqueueMutation({
       method: 'POST',
       path: '/api/users',
-      body: { ...(req.body || {}), username: result.user.username },
+      body: mirrorUserBody,
       username: actor.username,
       label: `saveUser:${result.user.username}`,
     });
-    res.json({ success: true, user: result.user, users: store.getUsersForAdmin() });
+    const { password: _omittedPassword, ...safeResultUser } = result.user;
+    res.json({ success: true, user: safeResultUser, users: store.getSafeUsersForAdmin() });
   });
 
   app.delete('/api/users/:id', (req, res) => {
@@ -1345,8 +1711,9 @@ export async function startServer(options: StartServerOptions = {}) {
       res.status(400).json(result);
       return;
     }
+    pruneStaleUserSockets();
     const snap = store.getSnapshot();
-    broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+    broadcastUsersUpdated();
     broadcastAssignableUsers();
     emitRealtimeNotification(snap.notifications[0], { excludeUsername: actor.username });
     queueServerAutoPush(['users'], actor.role);
@@ -1357,7 +1724,7 @@ export async function startServer(options: StartServerOptions = {}) {
       username: actor.username,
       label: `deleteUser:${req.params.id}`,
     });
-    res.json({ success: true, users: store.getUsersForAdmin() });
+    res.json({ success: true, users: store.getSafeUsersForAdmin() });
   });
 
   // Notifications
@@ -1473,12 +1840,16 @@ export async function startServer(options: StartServerOptions = {}) {
   // Web Push (VAPID) for closed-app notifications & accurate unread badge counts
   const pushDispatchTimestamps = new Map<string, number[]>();
   const resolvePushActor = (req: express.Request): { username: string; role: UserRole; trustedStoreUser: boolean } | null => {
-    const token = String(req.header(SESSION_TOKEN_HEADER) || '').trim();
-    if (!token) return null;
+    const { token, fromCookie } = extractSessionToken(req);
+    if (!token || isSessionTokenRevoked(token)) return null;
+    if (fromCookie && !isAllowedCookieStateChangeRequest(req)) return null;
     const verified = verifySessionToken(token, { secret: sessionSecret });
     if (!verified.valid) return null;
     const activeUser = store.getSafeUserByUsername(verified.username);
     if (!activeUser) return null;
+    if ((verified.tokenVersion ?? 1) !== (activeUser.tokenVersion ?? 1)) {
+      return null;
+    }
     return { username: activeUser.username, role: activeUser.role, trustedStoreUser: true };
   };
 
@@ -1598,6 +1969,16 @@ export async function startServer(options: StartServerOptions = {}) {
     const allowedCategories = new Set(['product', 'quotation', 'customer', 'backorder', 'user', 'system']);
     const allowedActions = new Set(['created', 'updated', 'deleted', 'status', 'info', 'synced']);
     const category = allowedCategories.has(String(raw.category)) ? raw.category : 'system';
+    if (
+      actor.role === 'Sale' &&
+      (category === 'system' || category === 'user' || category === 'backorder')
+    ) {
+      res.status(403).json({
+        success: false,
+        message: 'ไม่มีสิทธิ์ส่งการแจ้งเตือนหมวดหมู่นี้',
+      });
+      return;
+    }
     const action = allowedActions.has(String(raw.action)) ? raw.action : 'updated';
     const title = String(raw.title || 'SSK Price List').trim().slice(0, 120);
     const message = String(raw.message || '').trim().slice(0, 300);
@@ -1608,7 +1989,7 @@ export async function startServer(options: StartServerOptions = {}) {
       action,
       title,
       message,
-      actor: String(raw.actor || actor.username).trim().slice(0, 80),
+      actor: actor.username,
       ...(raw.targetId ? { targetId: String(raw.targetId).trim().slice(0, 160) } : {}),
       ...(raw.targetOwnerUsername
         ? { targetOwnerUsername: String(raw.targetOwnerUsername).trim().slice(0, 80) }
@@ -1651,16 +2032,18 @@ export async function startServer(options: StartServerOptions = {}) {
   // Admin-only endpoint exposing auto-generated webhook relay credentials (optional backup for GAS)
   app.get('/api/push/gas-relay-config', (req, res) => {
     const actor = getActor(req);
-    if (!actor || (actor.role !== 'Super Admin' && actor.role !== 'Admin')) {
+    if (!actor || actor.role !== 'Super Admin') {
       res.status(403).json({
         success: false,
-        message: 'ไม่มีสิทธิ์เข้าถึงการตั้งค่า Webhook Relay',
+        message: 'ไม่มีสิทธิ์เข้าถึงการตั้งค่า Webhook Relay (เฉพาะ Super Admin เท่านั้น)',
       });
       return;
     }
     const envAppUrl = String(process.env.APP_URL || '').trim().replace(/\/+$/, '');
-    const inferredOrigin = `${req.protocol}://${req.get('host')}`;
-    const serverUrl = envAppUrl && envAppUrl.startsWith('https://') ? envAppUrl : inferredOrigin;
+    const serverUrl =
+      envAppUrl && envAppUrl.startsWith('https://')
+        ? envAppUrl
+        : `${req.protocol}://${req.hostname}`;
     res.json({
       success: true,
       serverUrl,
@@ -1915,7 +2298,7 @@ export async function startServer(options: StartServerOptions = {}) {
           });
         }
         if (applied.usersUpdated) {
-          broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+          broadcastUsersUpdated();
           broadcastAssignableUsers();
         }
         if (applied.auditLogsUpdated) {
@@ -2205,7 +2588,8 @@ export async function startServer(options: StartServerOptions = {}) {
           });
         }
         if (applied.usersUpdated) {
-          broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+          pruneStaleUserSockets();
+          broadcastUsersUpdated();
           broadcastAssignableUsers();
         }
         if (applied.auditLogsUpdated) {
@@ -2282,6 +2666,13 @@ export async function startServer(options: StartServerOptions = {}) {
       res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
       return;
     }
+    if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+      res.status(403).json({
+        success: false,
+        message: 'ไม่มีสิทธิ์ดึงข้อมูลทั้งระบบจาก Google Sheets (เฉพาะ Admin/Super Admin)',
+      });
+      return;
+    }
     const config = store.getSheetsConfig();
     if (!config) {
       res.status(404).json({
@@ -2355,7 +2746,7 @@ export async function startServer(options: StartServerOptions = {}) {
           });
         }
         if (applied.usersUpdated) {
-          broadcast({ type: 'users:updated', payload: store.getSafeUsers() });
+          broadcastUsersUpdated();
           broadcastAssignableUsers();
         }
         if (applied.auditLogsUpdated) {
@@ -2518,12 +2909,28 @@ export async function startServer(options: StartServerOptions = {}) {
     } else {
       const distDir = path.resolve(process.cwd(), 'dist');
       app.use(createStaticGzipMiddleware(distDir));
-      app.use(express.static(distDir));
+      app.use(
+        '/',
+        express.static(distDir, {
+          setHeaders: (res, filePath) => {
+            if (
+              filePath.endsWith('index.html') ||
+              filePath.endsWith('sw.js') ||
+              filePath.endsWith('sw-notifications.js') ||
+              filePath.endsWith('registerSW.js') ||
+              filePath.endsWith('manifest.webmanifest')
+            ) {
+              res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            }
+          },
+        })
+      );
       app.get('*', (req, res, next) => {
         if (req.path.startsWith('/api')) {
           next();
           return;
         }
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }
@@ -2595,23 +3002,30 @@ export async function startServer(options: StartServerOptions = {}) {
     });
   });
 
+  let backgroundSyncTimer: ReturnType<typeof setInterval> | null = null;
   if (!options.disableBackgroundSync) {
     if (serviceAccountProvider.getPublicStatus().configured) {
       const syncIntervalMs = Math.max(
         5000,
         Number(process.env.GOOGLE_SHEETS_POLL_INTERVAL_MS) || 12000
       );
-      setInterval(() => {
+      backgroundSyncTimer = setInterval(() => {
         void runServerSheetsPullCycle('System Auto-Sync', false);
       }, syncIntervalMs);
+      if (typeof backgroundSyncTimer.unref === 'function') {
+        backgroundSyncTimer.unref();
+      }
     } else if (gasMirror.isEnabled()) {
       const gasPollMs = Math.max(
         8000,
         Number(process.env.GAS_MIRROR_POLL_INTERVAL_MS) || 15000
       );
-      setInterval(() => {
+      backgroundSyncTimer = setInterval(() => {
         void gasMirror.pullNow(undefined, false);
       }, gasPollMs);
+      if (typeof backgroundSyncTimer.unref === 'function') {
+        backgroundSyncTimer.unref();
+      }
     }
   }
 
@@ -2620,6 +3034,11 @@ export async function startServer(options: StartServerOptions = {}) {
     server,
     wss,
     close: async () => {
+      clearInterval(wsHeartbeatTimer);
+      if (backgroundSyncTimer !== null) {
+        clearInterval(backgroundSyncTimer);
+        backgroundSyncTimer = null;
+      }
       for (const c of clients) {
         try {
           c.ws.close();
@@ -2627,6 +3046,7 @@ export async function startServer(options: StartServerOptions = {}) {
           // ignore
         }
       }
+      await store.flushPersistAsync();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },

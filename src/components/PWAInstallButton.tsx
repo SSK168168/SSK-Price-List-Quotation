@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -30,6 +30,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const { isInstalled, isGas, isIOS, installMode, install } = usePWAInstall();
   const [guideOpen, setGuideOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   useBackHandler(guideOpen, () => setGuideOpen(false));
 
@@ -78,7 +87,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopied(false);
+      }, 2500);
     } catch {
       // ignore clipboard errors when blocked by iframe policy
     }

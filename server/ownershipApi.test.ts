@@ -260,20 +260,36 @@ test('Express API and WebSocket enforce signed sessions, per-Sale isolation, cas
     });
     assert.equal(delNotifSuper.status, 200);
 
-    // 10. WebSocket rejects bare username and accepts signed session token
+    // 10. WebSocket rejects unauthenticated / query-string-only connections and authenticates via first auth frame
     const badCloseCode = await new Promise<number>((resolve) => {
       const ws = new WebSocket(`${wsBaseUrl}?username=supertest&role=Super%20Admin`);
+      ws.on('open', () => {
+        ws.send(JSON.stringify({ type: 'ping' }));
+      });
       ws.on('close', (code) => resolve(code));
       ws.on('error', () => undefined);
     });
     assert.equal(badCloseCode, 4001);
 
-    const wsSnapshot = await new Promise<{ customers: Array<{ code: string }> }>((resolve, reject) => {
+    const queryTokenOnlyCloseCode = await new Promise<number>((resolve) => {
       const ws = new WebSocket(`${wsBaseUrl}?token=${encodeURIComponent(saleBToken)}`);
+      ws.on('open', () => {
+        ws.send(JSON.stringify({ type: 'not-auth' }));
+      });
+      ws.on('close', (code) => resolve(code));
+      ws.on('error', () => undefined);
+    });
+    assert.equal(queryTokenOnlyCloseCode, 4001);
+
+    const wsSnapshot = await new Promise<{ customers: Array<{ code: string }> }>((resolve, reject) => {
+      const ws = new WebSocket(wsBaseUrl);
       const timer = setTimeout(() => {
         ws.close();
         reject(new Error('WS snapshot timeout'));
       }, 4000);
+      ws.on('open', () => {
+        ws.send(JSON.stringify({ type: 'auth', token: saleBToken }));
+      });
       ws.on('message', (data) => {
         const msg = JSON.parse(String(data)) as { type: string; payload?: { customers?: Array<{ code: string }> } };
         if (msg.type === 'snapshot' && msg.payload?.customers) {
@@ -666,6 +682,229 @@ test('Express API and WebSocket enforce signed sessions, per-Sale isolation, cas
     assert.equal(overwrittenQuote?.customerName, 'Sync Shop Final');
     assert.equal(overwrittenQuote?.customerAddress, 'Ignored Address');
     assert.equal(overwrittenQuote?.paymentTerm, '60');
+  } finally {
+    await running.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('Session security: HttpOnly cookie login, stripped user passwords, and tokenVersion revocation on password/role change', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ssk-session-sec-test-'));
+  const dbPath = createTempDbPath(tempDir);
+  const testStore = new DataStore(dbPath);
+  testStore.saveUser(
+    { username: 'supertest', password: 'pw1', role: 'Super Admin', name: 'Super Test', status: 'Active' },
+    'system'
+  );
+  testStore.saveUser(
+    { username: 'saleA', password: 'pw3', role: 'Sale', name: 'Sale A', status: 'Active' },
+    'supertest'
+  );
+
+  const running = await startServer({
+    store: testStore,
+    port: 0,
+    sessionSecret: 'test-session-secret-0123456789abcdef',
+    disableVite: true,
+    disableBackgroundSync: true,
+    gasMirrorUrl: null,
+  });
+
+  try {
+    const addr = running.server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const wsBaseUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+    // 1. Login sets HttpOnly cookie and omits password
+    const adminLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'supertest', password: 'pw1' }),
+    });
+    assert.equal(adminLoginRes.status, 200);
+    const setCookieHeader = adminLoginRes.headers.get('set-cookie') || '';
+    assert.ok(setCookieHeader.includes('ssk_session='), 'expected HttpOnly session cookie');
+    assert.ok(setCookieHeader.includes('HttpOnly'), 'expected HttpOnly attribute');
+    assert.ok(setCookieHeader.includes('SameSite=Lax'), 'expected SameSite=Lax attribute');
+    const adminLoginJson = (await adminLoginRes.json()) as {
+      sessionToken: string;
+      user: Record<string, unknown>;
+    };
+    assert.equal('password' in adminLoginJson.user, false);
+
+    // 2. Cookie-authenticated GET works without x-session-token header
+    const cookiePair = setCookieHeader.split(';')[0];
+    const cookieSyncRes = await fetch(`${baseUrl}/api/sync`, {
+      headers: { cookie: cookiePair },
+    });
+    assert.equal(cookieSyncRes.status, 200);
+
+    // 3. SaleA logs in and opens WebSocket
+    const saleLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'saleA', password: 'pw3' }),
+    });
+    assert.equal(saleLoginRes.status, 200);
+    const saleLoginJson = (await saleLoginRes.json()) as {
+      sessionToken: string;
+      user: { id: string; username: string };
+    };
+    const oldSaleToken = saleLoginJson.sessionToken;
+
+    const wsClosedPromise = new Promise<number>((resolve, reject) => {
+      const ws = new WebSocket(wsBaseUrl);
+      const timer = setTimeout(() => {
+        ws.close();
+        reject(new Error('Expected WS close after password change'));
+      }, 4000);
+      ws.on('open', () => {
+        ws.send(JSON.stringify({ type: 'auth', token: oldSaleToken, skipSnapshot: true }));
+      });
+      ws.on('message', async (raw) => {
+        const msg = JSON.parse(String(raw)) as { type: string };
+        if (msg.type === 'presence:updated') {
+          // 4. Super Admin resets SaleA password -> must revoke oldSaleToken & close WS 4001
+          const updateRes = await fetch(`${baseUrl}/api/users`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              [SESSION_TOKEN_HEADER]: adminLoginJson.sessionToken,
+            },
+            body: JSON.stringify({
+              id: saleLoginJson.user.id,
+              username: 'saleA',
+              name: 'Sale A',
+              role: 'Sale',
+              status: 'Active',
+              password: 'new-strong-password',
+            }),
+          });
+          assert.equal(updateRes.status, 200);
+          const updateJson = (await updateRes.json()) as {
+            user: Record<string, unknown>;
+            users: Array<Record<string, unknown>>;
+          };
+          assert.equal('password' in updateJson.user, false);
+          assert.equal(updateJson.users.some((u) => 'password' in u), false);
+        }
+      });
+      ws.on('close', (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
+      ws.on('error', () => undefined);
+    });
+
+    const closeCode = await wsClosedPromise;
+    assert.equal(closeCode, 4001);
+
+    // 5. Old token must now be rejected with 401
+    const oldTokenRes = await fetch(`${baseUrl}/api/customers`, {
+      headers: { [SESSION_TOKEN_HEADER]: oldSaleToken },
+    });
+    assert.equal(oldTokenRes.status, 401);
+  } finally {
+    await running.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('WebSocket heartbeat terminates unresponsive sockets and /api/sync reflects updated onlineUsers across cache hits', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ssk-ws-heartbeat-test-'));
+  const dbPath = createTempDbPath(tempDir);
+  const secret = 'ws-heartbeat-secret-key-0123456789abcdef';
+  const testStore = new DataStore(dbPath);
+
+  assert.equal(
+    testStore.saveUser(
+      {
+        username: 'adminhb',
+        password: 'StrongPassword!1',
+        role: 'Super Admin',
+        name: 'Admin HB',
+        status: 'Active',
+      },
+      'system'
+    ).success,
+    true
+  );
+
+  const running = await startServer({
+    store: testStore,
+    port: 0,
+    sessionSecret: secret,
+    disableVite: true,
+    disableBackgroundSync: true,
+    gasMirrorUrl: null,
+    wsHeartbeatIntervalMs: 80,
+  });
+
+  try {
+    const addr = running.server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const wsBaseUrl = `ws://127.0.0.1:${addr.port}/ws`;
+    const token = signSessionToken({ username: 'adminhb', role: 'Super Admin', secret }).token;
+
+    // /api/sync before socket connects -> onlineUsers empty
+    const syncBefore = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: token },
+    });
+    assert.equal(syncBefore.status, 200);
+    const jsonBefore = (await syncBefore.json()) as {
+      success: boolean;
+      onlineUsers: Array<{ username: string }>;
+    };
+    assert.equal(jsonBefore.success, true);
+    assert.equal(jsonBefore.onlineUsers.length, 0);
+
+    // Connect a WS client that disables autoPong (`autoPong: false`)
+    const deadWs = new WebSocket(wsBaseUrl, { perMessageDeflate: false, autoPong: false } as unknown as WebSocket.ClientOptions);
+
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('WS open timeout')), 3000);
+      deadWs.on('open', () => {
+        deadWs.send(JSON.stringify({ type: 'auth', token, skipSnapshot: true }));
+      });
+      deadWs.on('message', () => {
+        clearTimeout(t);
+        resolve();
+      });
+    });
+
+    // While connected, /api/sync prefix cache should splice current onlineUsers without invalidating products cache
+    const syncOnline = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: token },
+    });
+    assert.equal(syncOnline.status, 200);
+    const jsonOnline = (await syncOnline.json()) as {
+      onlineUsers: Array<{ username: string }>;
+    };
+    assert.deepEqual(
+      jsonOnline.onlineUsers.map((u) => u.username),
+      ['adminhb']
+    );
+
+    // Because client refuses to answer ping with pong, server heartbeat should terminate it within ~250ms
+    const closed = await new Promise<boolean>((resolve) => {
+      const t = setTimeout(() => resolve(false), 2000);
+      deadWs.on('close', () => {
+        clearTimeout(t);
+        resolve(true);
+      });
+    });
+    assert.equal(closed, true);
+
+    const syncAfterClose = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: token },
+    });
+    assert.equal(syncAfterClose.status, 200);
+    const jsonAfter = (await syncAfterClose.json()) as {
+      onlineUsers: Array<{ username: string }>;
+    };
+    assert.equal(jsonAfter.onlineUsers.length, 0);
   } finally {
     await running.close();
     fs.rmSync(tempDir, { recursive: true, force: true });

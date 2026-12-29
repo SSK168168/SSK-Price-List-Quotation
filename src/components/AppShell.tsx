@@ -83,7 +83,7 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({
+const AppShellComponent: React.FC<AppShellProps> = ({
   user,
   activePage,
   cartCount,
@@ -883,7 +883,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               <div className="h-full w-1/3 bg-[#007AFF] dark:bg-[#0A84FF] animate-sync-bar" />
             </div>
           )}
-          <div className="h-[48px] md:h-[54px] flex items-center justify-between gap-1.5 sm:gap-3 min-w-0">
+          <div className="h-[52px] md:h-[54px] flex items-center justify-between gap-1.5 sm:gap-3 min-w-0">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
@@ -894,7 +894,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 }}
                 aria-label={t('กลับหน้าหลัก', 'Go to Home')}
                 title={t('กลับหน้าหลัก', 'Go to Home')}
-                className="md:hidden w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 overflow-hidden shrink-0 cursor-pointer active:scale-95 transition-transform"
+                className="md:hidden w-9 h-9 rounded-full bg-[#18191B] ring-1 ring-black/15 dark:ring-white/15 overflow-hidden shrink-0 cursor-pointer active:scale-95 transition-transform"
               >
                 <img
                   src={resolvePublicAssetUrl('/assets/aistudio/2022-09-10_12-11-12_b7b4b146.jpg', import.meta.env.BASE_URL)}
@@ -910,7 +910,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   type="button"
                   onClick={() => setSyncInfoOpen(true)}
                   aria-label={t('ข้อมูลการซิงค์และเวลาอัปเดตล่าสุด', 'Sync status and last updated time')}
-                  className="sm:hidden text-left text-[10.5px] text-[var(--macos-text-secondary)] tabular-nums leading-tight truncate cursor-pointer"
+                  className="sm:hidden min-h-[28px] -my-1 flex items-center text-left text-[10.5px] text-[var(--macos-text-secondary)] tabular-nums leading-tight truncate cursor-pointer"
                 >
                   {t('อัปเดต ', 'Updated ')}
                   {syncDisplay.timeLabel}
@@ -926,7 +926,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   onClick={() => setSyncInfoOpen((prev) => !prev)}
                   aria-expanded={syncInfoOpen}
                   aria-label={t('ข้อมูลการซิงค์และเวลาอัปเดตล่าสุด', 'Sync status and last updated time')}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-[9px] text-xs text-[var(--macos-text-secondary)] hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-colors"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-[9px] text-xs text-[var(--macos-text-secondary)] hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-colors"
                 >
                   <span className="whitespace-nowrap tabular-nums">
                     <span className="text-[var(--macos-text-secondary)]">
@@ -945,7 +945,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onClick={onManualSync}
                 aria-label={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
                 title={t('ซิงค์ข้อมูลล่าสุด', 'Sync latest data')}
-                className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 px-2 sm:px-2.5 lg:px-3 py-1.5 rounded-full macos-glass-btn text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
+                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 px-2 sm:px-2.5 lg:px-3 py-1.5 rounded-full macos-glass-btn text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncing || sheetsSyncing ? 'animate-spin' : ''}`} />
                 <span className="hidden lg:inline whitespace-nowrap">{t('ซิงค์', 'Sync')}</span>
@@ -962,7 +962,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   `การแจ้งเตือน (${unreadNotifications} ใหม่)`,
                   `Notifications (${unreadNotifications} unread)`
                 )}
-                className="relative min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full macos-glass-btn text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
+                className="relative min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full macos-glass-btn text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotifications > 0 && (
@@ -981,7 +981,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     : t('สลับเป็นโหมดมืด', 'Switch to Dark Mode')
                 }
                 title={isDark ? t('โหมดสว่าง', 'Light Mode') : t('โหมดมืด', 'Dark Mode')}
-                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 lg:px-3 py-1.5 rounded-full macos-glass-btn text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
+                className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-2.5 lg:px-3 py-1.5 rounded-full macos-glass-btn text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] transition-all cursor-pointer"
               >
                 {isDark ? (
                   <Sun className="w-4 h-4 text-[#FFD60A]" />
@@ -1378,3 +1378,5 @@ export const AppShell: React.FC<AppShellProps> = ({
     </div>
   );
 };
+
+export const AppShell = React.memo(AppShellComponent);

@@ -76,6 +76,7 @@ export default defineConfig(() => {
           globIgnores: [
             '**/assets/aistudio/*.png',
             '**/assets/aistudio/*.html',
+            '**/assets/aistudio/*.jpg',
             '**/assets/aistudio/Screenshot_*',
             '**/assets/aistudio/image_*',
             '**/assets/aistudio/Price_list*',
@@ -143,6 +144,28 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
+      },
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/react/') || id.includes('/react-dom/')) {
+              return 'react-vendor';
+            }
+            if (id.includes('/lucide-react/')) {
+              return 'icons-vendor';
+            }
+            if (id.includes('/html-to-image/')) {
+              return 'export-vendor';
+            }
+            if (id.includes('/firebase/') || id.includes('/@firebase/')) {
+              return 'firebase-vendor';
+            }
+            return undefined;
+          },
+        },
       },
     },
     server: {

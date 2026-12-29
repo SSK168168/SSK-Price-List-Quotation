@@ -124,9 +124,13 @@ var PROP_SUPABASE_URL = 'SUPABASE_URL';
 var PROP_SUPABASE_SERVICE_ROLE_KEY = 'SUPABASE_SERVICE_ROLE_KEY';
 var PROP_PUSH_SERVER_URL = 'PUSH_SERVER_URL';
 var PROP_GAS_PUSH_SECRET = 'GAS_PUSH_SECRET';
+var PROP_GAS_MIRROR_SECRET = 'GAS_MIRROR_SECRET';
 var PROP_SESSION_SECRET = 'SSK_SESSION_SECRET';
+var PROP_USER_TOKEN_VERSIONS = 'SSK_USER_TOKEN_VERSIONS';
 var SESSION_TOKEN_PREFIX = 'ssk1';
 var SESSION_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+var PASSWORD_HASH_PREFIX_ = '$ssk-pbkdf2$';
+var PASSWORD_PBKDF2_ITERATIONS_ = 10000;
 var SUPABASE_BATCH_SIZE = 500;
 
 var CACHE_PRODUCTS_PREFIX = 'SSK_PRODUCTS_V3';
@@ -787,6 +791,294 @@ function base64UrlDecodeStr_(b64url) {
   }
 }
 
+function utf8StringToBytesGas_(str) {
+  var s = String(str === undefined || str === null ? '' : str);
+  var out = [];
+  for (var i = 0; i < s.length; i++) {
+    var cp = s.charCodeAt(i);
+    if (cp < 0x80) {
+      out.push(cp);
+    } else if (cp < 0x800) {
+      out.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+    } else if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < s.length) {
+      var low = s.charCodeAt(++i);
+      var full = 0x10000 + (((cp - 0xd800) << 10) | (low - 0xdc00));
+      out.push(
+        0xf0 | (full >> 18),
+        0x80 | ((full >> 12) & 0x3f),
+        0x80 | ((full >> 6) & 0x3f),
+        0x80 | (full & 0x3f)
+      );
+    } else {
+      out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+    }
+  }
+  return out;
+}
+
+var SHA256_K_GAS_ = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+];
+
+function sha256BytesGas_(inputBytes) {
+  var len = inputBytes.length;
+  var bitLenHi = Math.floor((len * 8) / 0x100000000);
+  var bitLenLo = (len * 8) >>> 0;
+  var paddedLen = Math.ceil((len + 9) / 64) * 64;
+  var padded = new Array(paddedLen);
+  var i;
+  for (i = 0; i < paddedLen; i++) padded[i] = 0;
+  for (i = 0; i < len; i++) padded[i] = inputBytes[i] & 0xff;
+  padded[len] = 0x80;
+  padded[paddedLen - 8] = (bitLenHi >>> 24) & 0xff;
+  padded[paddedLen - 7] = (bitLenHi >>> 16) & 0xff;
+  padded[paddedLen - 6] = (bitLenHi >>> 8) & 0xff;
+  padded[paddedLen - 5] = bitLenHi & 0xff;
+  padded[paddedLen - 4] = (bitLenLo >>> 24) & 0xff;
+  padded[paddedLen - 3] = (bitLenLo >>> 16) & 0xff;
+  padded[paddedLen - 2] = (bitLenLo >>> 8) & 0xff;
+  padded[paddedLen - 1] = bitLenLo & 0xff;
+
+  var H0 = 0x6a09e667;
+  var H1 = 0xbb67ae85;
+  var H2 = 0x3c6ef372;
+  var H3 = 0xa54ff53a;
+  var H4 = 0x510e527f;
+  var H5 = 0x9b05688c;
+  var H6 = 0x1f83d9ab;
+  var H7 = 0x5be0cd19;
+  var W = new Array(64);
+  var K = SHA256_K_GAS_;
+
+  for (var offset = 0; offset < paddedLen; offset += 64) {
+    for (i = 0; i < 16; i++) {
+      var p = offset + i * 4;
+      W[i] = ((padded[p] << 24) | (padded[p + 1] << 16) | (padded[p + 2] << 8) | padded[p + 3]) | 0;
+    }
+    for (i = 16; i < 64; i++) {
+      var w15 = W[i - 15];
+      var w2 = W[i - 2];
+      var s0 = ((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3);
+      var s1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10);
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) | 0;
+    }
+    var a = H0;
+    var b = H1;
+    var c = H2;
+    var d = H3;
+    var e = H4;
+    var f = H5;
+    var g = H6;
+    var h = H7;
+    for (i = 0; i < 64; i++) {
+      var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      var ch = (e & f) ^ ((~e) & g);
+      var temp1 = (h + S1 + ch + K[i] + W[i]) | 0;
+      var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      var maj = (a & b) ^ (a & c) ^ (b & c);
+      var temp2 = (S0 + maj) | 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) | 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) | 0;
+    }
+    H0 = (H0 + a) | 0;
+    H1 = (H1 + b) | 0;
+    H2 = (H2 + c) | 0;
+    H3 = (H3 + d) | 0;
+    H4 = (H4 + e) | 0;
+    H5 = (H5 + f) | 0;
+    H6 = (H6 + g) | 0;
+    H7 = (H7 + h) | 0;
+  }
+
+  var state = [H0, H1, H2, H3, H4, H5, H6, H7];
+  var out = new Array(32);
+  for (i = 0; i < 8; i++) {
+    out[i * 4] = (state[i] >>> 24) & 0xff;
+    out[i * 4 + 1] = (state[i] >>> 16) & 0xff;
+    out[i * 4 + 2] = (state[i] >>> 8) & 0xff;
+    out[i * 4 + 3] = state[i] & 0xff;
+  }
+  return out;
+}
+
+function hmacSha256BytesGas_(keyBytes, msgBytes) {
+  var key = keyBytes.length > 64 ? sha256BytesGas_(keyBytes) : keyBytes;
+  var ipad = new Array(64 + msgBytes.length);
+  var opad = new Array(64 + 32);
+  var i;
+  for (i = 0; i < 64; i++) {
+    var kb = i < key.length ? (key[i] & 0xff) : 0;
+    ipad[i] = kb ^ 0x36;
+    opad[i] = kb ^ 0x5c;
+  }
+  for (i = 0; i < msgBytes.length; i++) {
+    ipad[64 + i] = msgBytes[i] & 0xff;
+  }
+  var inner = sha256BytesGas_(ipad);
+  for (i = 0; i < 32; i++) {
+    opad[64 + i] = inner[i];
+  }
+  return sha256BytesGas_(opad);
+}
+
+function bytesToHexGas_(bytes) {
+  var hexChars = '0123456789abcdef';
+  var out = '';
+  for (var i = 0; i < bytes.length; i++) {
+    var b = bytes[i] & 0xff;
+    out += hexChars.charAt((b >>> 4) & 0x0f) + hexChars.charAt(b & 0x0f);
+  }
+  return out;
+}
+
+function hexToBytesGas_(hex) {
+  var clean = String(hex || '').trim().toLowerCase();
+  if (!clean || clean.length % 2 !== 0 || !/^[0-9a-f]+$/.test(clean)) return null;
+  var out = new Array(clean.length / 2);
+  for (var i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16) & 0xff;
+  }
+  return out;
+}
+
+function pbkdf2HmacSha256Gas_(password, saltBytes, iterations, dkLen) {
+  var pwdBytes = utf8StringToBytesGas_(password);
+  var blocks = Math.ceil(dkLen / 32);
+  var dk = [];
+  for (var blockIdx = 1; blockIdx <= blocks; blockIdx++) {
+    var saltBlock = saltBytes.slice();
+    saltBlock.push(
+      (blockIdx >>> 24) & 0xff,
+      (blockIdx >>> 16) & 0xff,
+      (blockIdx >>> 8) & 0xff,
+      blockIdx & 0xff
+    );
+    var u = hmacSha256BytesGas_(pwdBytes, saltBlock);
+    var t = u.slice();
+    for (var iter = 1; iter < iterations; iter++) {
+      u = hmacSha256BytesGas_(pwdBytes, u);
+      for (var k = 0; k < 32; k++) {
+        t[k] ^= u[k];
+      }
+    }
+    for (var j = 0; j < t.length && dk.length < dkLen; j++) {
+      dk.push(t[j] & 0xff);
+    }
+  }
+  return dk;
+}
+
+function isPasswordHashGas_(stored) {
+  return typeof stored === 'string' && stored.trim().indexOf(PASSWORD_HASH_PREFIX_) === 0;
+}
+
+function hashPasswordGas_(plaintext) {
+  var pwd = String(plaintext === undefined || plaintext === null ? '' : plaintext).trim();
+  if (!pwd) return '';
+  var entropy =
+    Utilities.getUuid() +
+    ':' +
+    Utilities.getUuid() +
+    ':' +
+    String(new Date().getTime()) +
+    ':' +
+    String(Math.random());
+  var saltBytes = sha256BytesGas_(utf8StringToBytesGas_(entropy)).slice(0, 16);
+  var derived = pbkdf2HmacSha256Gas_(pwd, saltBytes, PASSWORD_PBKDF2_ITERATIONS_, 32);
+  return (
+    PASSWORD_HASH_PREFIX_ +
+    PASSWORD_PBKDF2_ITERATIONS_ +
+    '$' +
+    bytesToHexGas_(saltBytes) +
+    '$' +
+    bytesToHexGas_(derived)
+  );
+}
+
+function verifyPasswordGas_(plaintext, stored) {
+  var pwd = String(plaintext === undefined || plaintext === null ? '' : plaintext).trim();
+  var rawStored = typeof stored === 'string' ? stored.trim() : '';
+  if (!pwd || !rawStored) return false;
+
+  if (!isPasswordHashGas_(rawStored)) {
+    var pwdDigest = bytesToHexGas_(sha256BytesGas_(utf8StringToBytesGas_(pwd)));
+    var storedDigest = bytesToHexGas_(sha256BytesGas_(utf8StringToBytesGas_(rawStored)));
+    return constantTimeEqualStr_(pwdDigest, storedDigest);
+  }
+
+  var parts = rawStored.split('$');
+  if (parts.length !== 5 || parts[1] !== 'ssk-pbkdf2') return false;
+  var iterations = parseInt(parts[2], 10);
+  if (!isFinite(iterations) || iterations < 1000 || iterations > 1000000) return false;
+  var saltBytes = hexToBytesGas_(parts[3]);
+  var expectedBytes = hexToBytesGas_(parts[4]);
+  if (!saltBytes || !expectedBytes || saltBytes.length < 8 || expectedBytes.length === 0) return false;
+  var actualBytes = pbkdf2HmacSha256Gas_(pwd, saltBytes, iterations, expectedBytes.length);
+  return constantTimeEqualStr_(bytesToHexGas_(actualBytes), bytesToHexGas_(expectedBytes));
+}
+
+function getUserTokenVersionsMapGas_() {
+  if (REQ_MEMO_ && REQ_MEMO_.userTokenVersions) return REQ_MEMO_.userTokenVersions;
+  var rawProps = preloadScriptProps_();
+  var rawJson = String(
+    (rawProps && rawProps[PROP_USER_TOKEN_VERSIONS]) ||
+      PropertiesService.getScriptProperties().getProperty(PROP_USER_TOKEN_VERSIONS) ||
+      ''
+  ).trim();
+  var map = {};
+  if (rawJson) {
+    try {
+      var parsed = JSON.parse(rawJson);
+      if (parsed && typeof parsed === 'object') map = parsed;
+    } catch (e) {
+      map = {};
+    }
+  }
+  if (REQ_MEMO_) REQ_MEMO_.userTokenVersions = map;
+  return map;
+}
+
+function getUserTokenVersionGas_(username) {
+  var key = String(username || '').trim().toLowerCase();
+  if (!key) return 1;
+  var map = getUserTokenVersionsMapGas_();
+  var v = Number(map[key]);
+  return isFinite(v) && v >= 1 ? Math.floor(v) : 1;
+}
+
+function bumpUserTokenVersionGas_(username) {
+  var key = String(username || '').trim().toLowerCase();
+  if (!key) return 1;
+  var map = Object.assign({}, getUserTokenVersionsMapGas_());
+  var cur = Number(map[key]);
+  var next = (isFinite(cur) && cur >= 1 ? Math.floor(cur) : 1) + 1;
+  map[key] = next;
+  var encoded = JSON.stringify(map);
+  try {
+    PropertiesService.getScriptProperties().setProperty(PROP_USER_TOKEN_VERSIONS, encoded);
+  } catch (e) {
+    // ignore ScriptProperties errors
+  }
+  if (REQ_MEMO_) {
+    REQ_MEMO_.userTokenVersions = map;
+    if (REQ_MEMO_.rawProps) REQ_MEMO_.rawProps[PROP_USER_TOKEN_VERSIONS] = encoded;
+  }
+  return next;
+}
+
 function constantTimeEqualStr_(a, b) {
   var sa = String(a === undefined || a === null ? '' : a);
   var sb = String(b === undefined || b === null ? '' : b);
@@ -800,13 +1092,18 @@ function constantTimeEqualStr_(a, b) {
   return diff === 0;
 }
 
-function signGasSessionToken_(username, role, ttlMs) {
+function signGasSessionToken_(username, role, ttlMs, tokenVersion) {
   var cleanUser = String(username || '').trim();
   var nowMs = new Date().getTime();
   var effectiveTtl = typeof ttlMs === 'number' && ttlMs > 0 ? ttlMs : SESSION_TOKEN_TTL_MS;
+  var ver =
+    typeof tokenVersion === 'number' && isFinite(tokenVersion) && tokenVersion >= 1
+      ? Math.floor(tokenVersion)
+      : getUserTokenVersionGas_(cleanUser);
   var payload = {
     sub: cleanUser,
     role: normalizeRoleName_(role || 'Sale'),
+    ver: ver,
     iat: nowMs,
     exp: nowMs + effectiveTtl,
     iss: 'ssk-gas'
@@ -860,6 +1157,10 @@ function verifyGasSessionToken_(rawToken) {
     valid: true,
     username: parsed.sub.trim(),
     role: normalizeRoleName_(parsed.role || 'Sale'),
+    tokenVersion:
+      typeof parsed.ver === 'number' && isFinite(parsed.ver) && parsed.ver >= 1
+        ? Math.floor(parsed.ver)
+        : 1,
     exp: parsed.exp
   };
 }
@@ -869,11 +1170,11 @@ function isValidGasMirrorSecret_(providedSecret) {
   if (!supplied) return false;
   var rawProps = preloadScriptProps_();
   var configured = String(
-    (rawProps && rawProps[PROP_GAS_PUSH_SECRET]) ||
-      PropertiesService.getScriptProperties().getProperty(PROP_GAS_PUSH_SECRET) ||
+    (rawProps && rawProps[PROP_GAS_MIRROR_SECRET]) ||
+      PropertiesService.getScriptProperties().getProperty(PROP_GAS_MIRROR_SECRET) ||
       ''
   ).trim();
-  if (!configured || configured.length < 8) return false;
+  if (!configured || configured.length < 16) return false;
   return constantTimeEqualStr_(configured, supplied);
 }
 
@@ -1275,6 +1576,13 @@ function gasApiDispatch(request) {
     if (!tokenVerification.valid && !isTrustedMirror) {
       return errRes_(401, 'กรุณาเข้าสู่ระบบ (Session หมดอายุหรือไม่ถูกต้อง)');
     }
+    if (
+      tokenVerification.valid &&
+      !isTrustedMirror &&
+      (tokenVerification.tokenVersion || 1) !== getUserTokenVersionGas_(tokenVerification.username)
+    ) {
+      return errRes_(401, 'กรุณาเข้าสู่ระบบใหม่ (Session ถูกเพิกถอนแล้ว)');
+    }
 
     var ss = getTargetSpreadsheet_();
     if (!ss) {
@@ -1589,6 +1897,9 @@ function gasApiDispatch(request) {
       return { success: true, status: 200 };
     }
     if (method === 'POST' && path === '/api/sheets/pull') {
+      if (actor.role !== 'Super Admin' && actor.role !== 'Admin') {
+        return errRes_(403, 'ไม่มีสิทธิ์ดึงข้อมูลทั้งระบบจาก Google Sheets (เฉพาะ Admin หรือ Super Admin)');
+      }
       invalidateAllCaches_(ss, mapping);
       var pulledProducts = readProducts_(ss, mapping.products);
       var allPulledCusts = readCustomers_(ss, mapping.customers);
@@ -2234,9 +2545,9 @@ function seedUsersIfEmpty_(ss, usersTabName) {
     var target = ensureSheetWithHeaders_(ss, usersTabName, USER_HEADERS);
     if (target.getLastRow() <= 1) {
       var seed = [
-        ['admin', '1234', 'Super Admin', 'ผู้ดูแลระบบสูงสุด', 'Active', ''],
-        ['staff1', '123', 'Admin', 'พนักงานขาย 1', 'Active', ''],
-        ['user1', '123', 'Sale', 'ผู้ใช้งานทั่วไป', 'Active', '']
+        ['admin', hashPasswordGas_('1234'), 'Super Admin', 'ผู้ดูแลระบบสูงสุด', 'Active', ''],
+        ['staff1', hashPasswordGas_('123'), 'Admin', 'พนักงานขาย 1', 'Active', ''],
+        ['user1', hashPasswordGas_('123'), 'Sale', 'ผู้ใช้งานทั่วไป', 'Active', '']
       ];
       target.getRange(2, 1, seed.length, USER_HEADERS.length).setValues(seed);
     }
@@ -3612,29 +3923,16 @@ function parseUserStatusCell_(raw) {
   return 'Active';
 }
 
-function readUsersWithMeta_(ss, tabName) {
-  if (REQ_MEMO_ && REQ_MEMO_.users) {
-    return { items: REQ_MEMO_.users, hash: REQ_MEMO_.usersHash };
+function readUsersRawForAuth_(ss, tabName) {
+  if (REQ_MEMO_ && REQ_MEMO_.usersRaw) {
+    return REQ_MEMO_.usersRaw;
   }
-  var cached = getCachedEntity_(ss.getId(), 'users', tabName);
-  if (cached) {
-    if (REQ_MEMO_) {
-      REQ_MEMO_.users = cached.items;
-      REQ_MEMO_.usersHash = cached.hash;
-    }
-    return cached;
-  }
-
   seedUsersIfEmpty_(ss, tabName);
   var sheet = ss.getSheetByName(tabName);
   var rows = readSheetRows_(sheet);
   if (rows.length === 0) {
-    var emptyU = { items: [], hash: '0:0' };
-    if (REQ_MEMO_) {
-      REQ_MEMO_.users = emptyU.items;
-      REQ_MEMO_.usersHash = emptyU.hash;
-    }
-    return emptyU;
+    if (REQ_MEMO_) REQ_MEMO_.usersRaw = [];
+    return [];
   }
   var nowIso = new Date().toISOString();
   setCachedHeaderRow_(ss.getId(), tabName, rows[0]);
@@ -3654,7 +3952,7 @@ function readUsersWithMeta_(ss, tabName) {
     out.push({
       id: 'user-row-' + (i + 1),
       username: username,
-      password: pwd || '1234',
+      password: pwd || '',
       role: normalizeRoleName_(roleRaw),
       name: nameRaw || username,
       phone: phoneRaw,
@@ -3662,13 +3960,35 @@ function readUsersWithMeta_(ss, tabName) {
       updatedAt: nowIso
     });
   }
-  var hash = computeUsersHash_(out);
-  setCachedEntity_(ss.getId(), 'users', tabName, out, hash);
   if (REQ_MEMO_) {
-    REQ_MEMO_.users = out;
+    REQ_MEMO_.usersRaw = out;
+  }
+  return out;
+}
+
+function readUsersWithMeta_(ss, tabName) {
+  if (REQ_MEMO_ && REQ_MEMO_.users) {
+    return { items: REQ_MEMO_.users, hash: REQ_MEMO_.usersHash };
+  }
+  var cached = getCachedEntity_(ss.getId(), 'users', tabName);
+  if (cached) {
+    var safeCached = (cached.items || []).map(stripPassword_);
+    if (REQ_MEMO_) {
+      REQ_MEMO_.users = safeCached;
+      REQ_MEMO_.usersHash = cached.hash;
+    }
+    return { items: safeCached, hash: cached.hash };
+  }
+
+  var rawUsers = readUsersRawForAuth_(ss, tabName);
+  var safeUsers = rawUsers.map(stripPassword_);
+  var hash = computeUsersHash_(safeUsers);
+  setCachedEntity_(ss.getId(), 'users', tabName, safeUsers, hash);
+  if (REQ_MEMO_) {
+    REQ_MEMO_.users = safeUsers;
     REQ_MEMO_.usersHash = hash;
   }
-  return { items: out, hash: hash };
+  return { items: safeUsers, hash: hash };
 }
 
 function readUsers_(ss, tabName) {
@@ -4730,11 +5050,64 @@ function writeSheetMatrix_(sheet, matrix) {
   }
 }
 
+var GAS_LOGIN_WINDOW_MS_ = 15 * 60 * 1000;
+var GAS_LOGIN_MAX_FAILURES_ = 10;
+
+function getGasLoginFailCacheKey_(username, clientId) {
+  var norm = String(username || '').trim().toLowerCase() + '|' + String(clientId || 'web').trim().toLowerCase();
+  var digestHex = bytesToHexGas_(sha256BytesGas_(utf8StringToBytesGas_(norm)));
+  return 'SSK_LOGIN_FAIL_' + digestHex.slice(0, 24);
+}
+
+function readGasLoginFailures_(failKey, nowMs) {
+  try {
+    var raw = CacheService.getScriptCache().get(failKey);
+    if (!raw) return [];
+    var parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    var out = [];
+    for (var i = 0; i < parsed.length; i++) {
+      var ts = Number(parsed[i]);
+      if (isFinite(ts) && nowMs - ts < GAS_LOGIN_WINDOW_MS_) {
+        out.push(ts);
+      }
+    }
+    return out;
+  } catch (e) {
+    return [];
+  }
+}
+
+function recordGasLoginFailure_(failKey, nowMs) {
+  var list = readGasLoginFailures_(failKey, nowMs);
+  list.push(nowMs);
+  try {
+    var batch = {};
+    batch[failKey] = JSON.stringify(list);
+    CacheService.getScriptCache().putAll(batch, Math.ceil(GAS_LOGIN_WINDOW_MS_ / 1000));
+  } catch (e) {
+    // ignore cache errors
+  }
+}
+
+function clearGasLoginFailures_(failKey) {
+  try {
+    CacheService.getScriptCache().remove(failKey);
+  } catch (e) {
+    // ignore cache errors
+  }
+}
+
 function handleLogin_(body, clientId) {
   var uname = String(body.username || '').trim();
   var pwd = String(body.password || '').trim();
   if (!uname || !pwd) {
     return errRes_(401, 'กรุณากรอกชื่อผู้ใช้งานและรหัสผ่าน');
+  }
+  var nowMs = new Date().getTime();
+  var failKey = getGasLoginFailCacheKey_(uname, clientId);
+  if (readGasLoginFailures_(failKey, nowMs).length >= GAS_LOGIN_MAX_FAILURES_) {
+    return errRes_(429, 'เข้าสู่ระบบผิดพลาดเกินจำนวนที่กำหนด กรุณารอ 15 นาทีแล้วลองใหม่อีกครั้ง');
   }
   var ss = getTargetSpreadsheet_();
   if (!ss) {
@@ -4744,17 +5117,21 @@ function handleLogin_(body, clientId) {
     );
   }
   var mapping = getResolvedMapping_(ss);
-  var users = readUsers_(ss, mapping.users);
+  var users = readUsersRawForAuth_(ss, mapping.users);
   for (var i = 0; i < users.length; i++) {
     if (users[i].username.trim().toLowerCase() === uname.toLowerCase()) {
-      if (users[i].password !== pwd) {
-        return errRes_(401, 'รหัสผ่านไม่ถูกต้อง');
+      if (!verifyPasswordGas_(pwd, users[i].password)) {
+        recordGasLoginFailure_(failKey, nowMs);
+        return errRes_(401, 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง');
       }
       if (users[i].status !== 'Active') {
+        recordGasLoginFailure_(failKey, nowMs);
         return errRes_(401, 'บัญชีผู้ใช้งานนี้ถูกระงับการใช้งาน');
       }
+      clearGasLoginFailures_(failKey);
       var safeUser = stripPassword_(users[i]);
-      var session = signGasSessionToken_(safeUser.username, safeUser.role);
+      var tokenVersion = getUserTokenVersionGas_(safeUser.username);
+      var session = signGasSessionToken_(safeUser.username, safeUser.role, undefined, tokenVersion);
       var onlineUsers = touchPresence_(safeUser, clientId);
       return {
         success: true,
@@ -4766,7 +5143,8 @@ function handleLogin_(body, clientId) {
       };
     }
   }
-  return errRes_(401, 'ไม่พบบัญชีผู้ใช้งานนี้ในระบบ');
+  recordGasLoginFailure_(failKey, nowMs);
+  return errRes_(401, 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง');
 }
 
 function handleSync_(ss, mapping, actor, clientId, knownHashes) {
@@ -7124,7 +7502,7 @@ function handleSaveUser_(ss, mapping, actor, clientId, body) {
   var lock = acquireWriteLock_();
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
-    var users = readUsers_(ss, mapping.users).slice();
+    var users = readUsersRawForAuth_(ss, mapping.users).slice();
 
     var idx = -1;
     if (body.id) {
@@ -7171,10 +7549,26 @@ function handleSaveUser_(ss, mapping, actor, clientId, body) {
       }
     }
 
+    var storedPassword = password
+      ? (isPasswordHashGas_(password) ? password : hashPasswordGas_(password))
+      : (base ? base.password : '');
+
+    if (
+      base &&
+      (Boolean(password) ||
+        nextRole !== base.role ||
+        (nextStatus === 'Inactive' && base.status !== 'Inactive'))
+    ) {
+      bumpUserTokenVersionGas_(base.username);
+      if (base.username.toLowerCase() !== username.toLowerCase()) {
+        bumpUserTokenVersionGas_(username);
+      }
+    }
+
     var savedUser = {
       id: base ? base.id : 'user-row-' + (users.length + 2),
       username: username,
-      password: password || (base ? base.password : '1234'),
+      password: storedPassword,
       role: nextRole,
       name: String(body.name || username).trim() || username,
       phone: String(body.phone !== undefined ? body.phone : (base ? base.phone || '' : '')).trim(),
@@ -7210,10 +7604,12 @@ function handleSaveUser_(ss, mapping, actor, clientId, body) {
       users.push(savedUser);
     }
 
-    var userHash = computeUsersHash_(users);
-    setCachedEntity_(ss.getId(), 'users', mapping.users, users, userHash);
+    var safeUsers = users.map(stripPassword_);
+    var userHash = computeUsersHash_(safeUsers);
+    setCachedEntity_(ss.getId(), 'users', mapping.users, safeUsers, userHash);
     if (REQ_MEMO_) {
-      REQ_MEMO_.users = users;
+      REQ_MEMO_.usersRaw = users;
+      REQ_MEMO_.users = safeUsers;
       REQ_MEMO_.usersHash = userHash;
     }
 
@@ -7233,7 +7629,7 @@ function handleSaveUser_(ss, mapping, actor, clientId, body) {
       success: true,
       status: 200,
       user: stripPassword_(savedUser),
-      users: users,
+      users: safeUsers,
       notifications: meta.notifications,
       sheetsConfig: meta.sheetsConfig,
       onlineUsers: touchPresence_(actor, clientId),
@@ -7251,7 +7647,7 @@ function handleDeleteUser_(ss, mapping, actor, clientId, userId) {
   var lock = acquireWriteLock_();
   if (!lock) return errRes_(429, 'ระบบกำลังบันทึกข้อมูลอื่นอยู่ กรุณาลองใหม่อีกครั้ง');
   try {
-    var users = readUsers_(ss, mapping.users);
+    var users = readUsersRawForAuth_(ss, mapping.users);
     var targetIdx = -1;
     for (var i = 0; i < users.length; i++) {
       if (users[i].id === userId) {
@@ -7282,6 +7678,7 @@ function handleDeleteUser_(ss, mapping, actor, clientId, userId) {
     if (!hasSuperAdmin) {
       return errRes_(400, 'ต้องมี Super Admin ที่ใช้งานได้เหลืออย่างน้อย 1 บัญชี');
     }
+    bumpUserTokenVersionGas_(target.username);
     var sheet = ensureSheetWithHeaders_(ss, mapping.users, USER_HEADERS);
     var rowNum = parseInt(target.id.replace('user-row-', ''), 10);
     if (!isNaN(rowNum) && rowNum >= 2 && rowNum <= sheet.getLastRow() && typeof sheet.deleteRow === 'function') {
@@ -7305,10 +7702,12 @@ function handleDeleteUser_(ss, mapping, actor, clientId, userId) {
         return Object.assign({}, u, { id: 'user-row-' + (idx + 2) });
       });
     }
-    var userHash = computeUsersHash_(remaining);
-    setCachedEntity_(ss.getId(), 'users', mapping.users, remaining, userHash);
+    var safeRemaining = remaining.map(stripPassword_);
+    var userHash = computeUsersHash_(safeRemaining);
+    setCachedEntity_(ss.getId(), 'users', mapping.users, safeRemaining, userHash);
     if (REQ_MEMO_) {
-      REQ_MEMO_.users = remaining;
+      REQ_MEMO_.usersRaw = remaining;
+      REQ_MEMO_.users = safeRemaining;
       REQ_MEMO_.usersHash = userHash;
     }
     var meta = saveMetaBatch_(
@@ -7326,7 +7725,7 @@ function handleDeleteUser_(ss, mapping, actor, clientId, userId) {
     return {
       success: true,
       status: 200,
-      users: remaining,
+      users: safeRemaining,
       notifications: meta.notifications,
       sheetsConfig: meta.sheetsConfig,
       onlineUsers: touchPresence_(actor, clientId),
@@ -7360,7 +7759,7 @@ function handleCreateSpreadsheet_(currentSs, currentMapping, actor, body) {
   var customers = readCustomers_(currentSs, currentMapping.customers);
   var quotations = readQuotations_(currentSs, currentMapping.quotations);
   var backorders = readBackorders_(currentSs, currentMapping.backorders || DEFAULT_MAPPING.backorders);
-  var users = readUsers_(currentSs, currentMapping.users);
+  var users = actor.role === 'Super Admin' ? readUsersRawForAuth_(currentSs, currentMapping.users) : [];
 
   var defaultSheet = newSs.getSheets()[0];
   defaultSheet.setName(DEFAULT_MAPPING.products);
@@ -8263,72 +8662,114 @@ function syncAllProductsToSupabaseInBatches() {
   return allRecords.length;
 }
 
+function verifyGasWebhookSecret_(provided, stored) {
+  var p = String(provided || '').trim();
+  var s = String(stored || '').trim();
+  if (!p || !s) return false;
+  if (p.length !== s.length) return false;
+  var mismatch = 0;
+  for (var i = 0; i < p.length; i++) {
+    if (p.charCodeAt(i) !== s.charCodeAt(i)) {
+      mismatch++;
+    }
+  }
+  return mismatch === 0;
+}
+
 function handleSupabaseBackupAction_(payload) {
   var action = String(payload.action || '');
   if (action === 'ping') {
     return { success: true, ok: true, pong: new Date().toISOString() };
   }
 
-  var ss = getTargetSpreadsheet_();
-  var mapping = getResolvedMapping_(ss);
-  var sheet = ss.getSheetByName(mapping.products);
-  if (!sheet) {
-    return { success: false, ok: false, error: 'ไม่พบชีต: ' + mapping.products };
+  var providedWebhookSecret = String(payload.secret || '').trim();
+  var providedMirrorSecret = String(payload.mirrorSecret || '').trim();
+  var sessionToken = String(payload.sessionToken || '').trim();
+  var isAuthorized = false;
+  var storedPushSecret = PropertiesService.getScriptProperties().getProperty(PROP_GAS_PUSH_SECRET) || '';
+  if (providedMirrorSecret) {
+    isAuthorized = isValidGasMirrorSecret_(providedMirrorSecret);
+  }
+  if (!isAuthorized && providedWebhookSecret) {
+    isAuthorized = verifyGasWebhookSecret_(providedWebhookSecret, storedPushSecret);
+  }
+  if (!isAuthorized && sessionToken) {
+    var verified = verifyGasSessionToken_(sessionToken);
+    if (verified.valid && (verified.role === 'Super Admin' || verified.role === 'Admin')) {
+      isAuthorized = true;
+    }
+  }
+  if (!isAuthorized) {
+    return { success: false, ok: false, error: 'Unauthorized backup action request.' };
   }
 
-  if (action === 'upsertProduct' && payload.product) {
-    var prod = payload.product;
-    var id = String(prod.id || prod.code || '').trim();
-    var code = String(prod.code || '').trim();
-    var rowValues = [
-      code,
-      String(prod.name || '').trim(),
-      String(prod.pkg || '-').trim() || '-',
-      String(prod.unit || 'ชิ้น').trim() || 'ชิ้น',
-      Number(prod.price || 0),
-      String(prod.discount || '0%').trim() || '0%',
-      String(prod.cash_percent || prod.cashPercent || '3%').trim() || '3%',
-      String(prod.note || '-').trim() || '-',
-      String(prod.category || 'อื่นๆ').trim() || 'อื่นๆ'
-    ];
-    var lastRow = sheet.getLastRow();
-    var targetRow = -1;
-    if (lastRow >= 2 && (code || id)) {
-      var codes = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
-      for (var i = 0; i < codes.length; i++) {
-        var cellId = String(codes[i][0] || '').trim();
-        if (cellId && (cellId === code || cellId === id)) {
-          targetRow = i + 2;
-          break;
+  var lock = acquireWriteLock_();
+  try {
+    var ss = getTargetSpreadsheet_();
+    var mapping = getResolvedMapping_(ss);
+    var sheet = ss.getSheetByName(mapping.products);
+    if (!sheet) {
+      return { success: false, ok: false, error: 'ไม่พบชีต: ' + mapping.products };
+    }
+
+    if (action === 'upsertProduct' && payload.product) {
+      var prod = payload.product;
+      var id = String(prod.id || prod.code || '').trim();
+      var code = String(prod.code || '').trim();
+      var rowValues = [
+        code,
+        String(prod.name || '').trim(),
+        String(prod.pkg || '-').trim() || '-',
+        String(prod.unit || 'ชิ้น').trim() || 'ชิ้น',
+        Number(prod.price || 0),
+        String(prod.discount || '0%').trim() || '0%',
+        String(prod.cash_percent || prod.cashPercent || '3%').trim() || '3%',
+        String(prod.note || '-').trim() || '-',
+        String(prod.category || 'อื่นๆ').trim() || 'อื่นๆ'
+      ];
+      var lastRow = sheet.getLastRow();
+      var targetRow = -1;
+      if (lastRow >= 2 && (code || id)) {
+        var codes = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (var i = 0; i < codes.length; i++) {
+          var cellId = String(codes[i][0] || '').trim();
+          if (cellId && (cellId === code || cellId === id)) {
+            targetRow = i + 2;
+            break;
+          }
         }
       }
+      if (targetRow > 0) {
+        sheet.getRange(targetRow, 1, 1, 9).setValues([rowValues]);
+      } else {
+        sheet.getRange(Math.max(2, lastRow + 1), 1, 1, 9).setValues([rowValues]);
+      }
+      invalidateProductsCache_(ss, mapping);
+      return { success: true, ok: true, action: action, row: targetRow > 0 ? targetRow : Math.max(2, lastRow + 1) };
     }
-    if (targetRow > 0) {
-      sheet.getRange(targetRow, 1, 1, 9).setValues([rowValues]);
-    } else {
-      sheet.getRange(Math.max(2, lastRow + 1), 1, 1, 9).setValues([rowValues]);
-    }
-    invalidateProductsCache_(ss, mapping);
-    return { success: true, ok: true, action: action, row: targetRow > 0 ? targetRow : Math.max(2, lastRow + 1) };
-  }
 
-  if (action === 'deleteProduct' && payload.id) {
-    var delId = String(payload.id).trim();
-    var totalRows = sheet.getLastRow();
-    if (totalRows >= 2) {
-      var allCodes = sheet.getRange(2, 1, totalRows - 1, 1).getValues();
-      for (var j = allCodes.length - 1; j >= 0; j--) {
-        if (String(allCodes[j][0] || '').trim() === delId) {
-          sheet.deleteRow(j + 2);
-          invalidateProductsCache_(ss, mapping);
-          return { success: true, ok: true, deleted: true, row: j + 2 };
+    if (action === 'deleteProduct' && payload.id) {
+      var delId = String(payload.id).trim();
+      var totalRows = sheet.getLastRow();
+      if (totalRows >= 2) {
+        var allCodes = sheet.getRange(2, 1, totalRows - 1, 1).getValues();
+        for (var j = allCodes.length - 1; j >= 0; j--) {
+          if (String(allCodes[j][0] || '').trim() === delId) {
+            sheet.deleteRow(j + 2);
+            invalidateProductsCache_(ss, mapping);
+            return { success: true, ok: true, deleted: true, row: j + 2 };
+          }
         }
       }
+      return { success: true, ok: true, deleted: false };
     }
-    return { success: true, ok: true, deleted: false };
-  }
 
-  return { success: false, ok: false, error: 'Unsupported action: ' + action };
+    return { success: false, ok: false, error: 'Unsupported action: ' + action };
+  } finally {
+    if (lock) {
+      try { lock.releaseLock(); } catch (e) {}
+    }
+  }
 }
 
 

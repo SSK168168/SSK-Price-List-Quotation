@@ -7,7 +7,12 @@ export function getSessionToken(): string {
   if (memorySessionToken) return memorySessionToken;
   if (typeof window === 'undefined') return '';
   try {
-    const stored = String(window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY) || '').trim();
+    try {
+      window.localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    } catch {
+      // ignore localStorage cleanup errors
+    }
+    const stored = String(window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY) || '').trim();
     if (stored) {
       memorySessionToken = stored;
       return stored;
@@ -23,10 +28,15 @@ export function setSessionToken(token: string | null | undefined): void {
   memorySessionToken = clean || null;
   if (typeof window === 'undefined') return;
   try {
-    if (clean) {
-      window.localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, clean);
-    } else {
+    try {
       window.localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    } catch {
+      // ignore localStorage cleanup errors
+    }
+    if (clean) {
+      window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, clean);
+    } else {
+      window.sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
     }
   } catch {
     // ignore storage errors

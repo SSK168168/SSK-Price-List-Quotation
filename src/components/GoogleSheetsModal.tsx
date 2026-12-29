@@ -108,8 +108,17 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
   const [inspecting, setInspecting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const copiedEmailTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedEmailTimerRef.current !== null) {
+        window.clearTimeout(copiedEmailTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -135,7 +144,13 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
     try {
       await navigator.clipboard.writeText(serviceAccount.clientEmail);
       setCopiedEmail(true);
-      window.setTimeout(() => setCopiedEmail(false), 2000);
+      if (copiedEmailTimerRef.current !== null) {
+        window.clearTimeout(copiedEmailTimerRef.current);
+      }
+      copiedEmailTimerRef.current = window.setTimeout(() => {
+        copiedEmailTimerRef.current = null;
+        setCopiedEmail(false);
+      }, 2000);
     } catch {
       // ignore clipboard error
     }

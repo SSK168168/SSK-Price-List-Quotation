@@ -381,3 +381,47 @@ test('DataStore applyRemoteMirrorSnapshot preserves local internalNote when remo
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('DataStore hashes seed/saved passwords, upgrades legacy plaintext db.json passwords on load, and enforces 0o600 permissions', async () => {
+  const { dir, dbPath } = makeTempDbPath();
+  try {
+    const testStore = new DataStore(dbPath);
+    const seedUsers = testStore.getUsersForAdmin();
+    assert.ok(seedUsers.length >= 3);
+    for (const u of seedUsers) {
+      assert.ok(String(u.password || '').startsWith('$ssk-pbkdf2$'), `expected hashed password for ${u.username}`);
+    }
+    const rawOnDisk = fs.readFileSync(dbPath, 'utf8');
+    assert.equal(rawOnDisk.includes('"password":"1234"'), false);
+    if (process.platform !== 'win32') {
+      const mode = fs.statSync(dbPath).mode & 0o777;
+      assert.equal(mode, 0o600);
+    }
+
+    // Simulate legacy db.json with plaintext password and loose file permissions
+    const parsedLegacy = JSON.parse(rawOnDisk) as { users: Array<Record<string, unknown>> };
+    parsedLegacy.users.push({
+      id: 'user-legacy',
+      username: 'legacy1',
+      password: 'legacy-plaintext-password',
+      role: 'Sale',
+      name: 'Legacy User',
+      status: 'Active',
+    });
+    fs.writeFileSync(dbPath, JSON.stringify(parsedLegacy), { encoding: 'utf8', mode: 0o644 });
+
+    const migratedStore = new DataStore(dbPath);
+    const authOk = migratedStore.authenticate('legacy1', 'legacy-plaintext-password');
+    assert.equal(authOk.success, true);
+
+    const migratedDisk = fs.readFileSync(dbPath, 'utf8');
+    assert.equal(migratedDisk.includes('legacy-plaintext-password'), false);
+    if (process.platform !== 'win32') {
+      const modeAfter = fs.statSync(dbPath).mode & 0o777;
+      assert.equal(modeAfter, 0o600);
+    }
+    migratedStore.flushPersistSync();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

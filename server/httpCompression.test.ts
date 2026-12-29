@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { compressJsonBufferCached, shouldAcceptGzip } from './httpCompression.ts';
+import {
+  compressJsonBufferCached,
+  compressPreencodedJsonCached,
+  shouldAcceptGzip,
+} from './httpCompression.ts';
 
 test('shouldAcceptGzip detects gzip in Accept-Encoding headers', () => {
   assert.equal(shouldAcceptGzip('gzip, deflate, br'), true);
@@ -25,4 +29,14 @@ test('compressJsonBufferCached produces valid gzip payload and reuses cache entr
   const decoded = JSON.parse(gunzipSync(first.gzipBuffer).toString('utf8'));
   assert.equal(decoded.products.length, 200);
   assert.equal(decoded.products[5].id, 'P-5');
+});
+
+test('compressPreencodedJsonCached compresses spliced JSON strings and caches by key', async () => {
+  const preencoded = '{"success":true,"onlineUsers":[{"username":"alice"}]}';
+  const first = await compressPreencodedJsonCached(preencoded, 'preencoded-key-1');
+  const second = await compressPreencodedJsonCached(preencoded, 'preencoded-key-1');
+  assert.equal(first.gzipBuffer, second.gzipBuffer);
+  const decoded = JSON.parse(gunzipSync(first.gzipBuffer).toString('utf8'));
+  assert.equal(decoded.success, true);
+  assert.equal(decoded.onlineUsers[0].username, 'alice');
 });

@@ -648,22 +648,24 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     />
                   </ResponsiveA4Preview>
                 </div>
-                <div className="macos-modal-footer flex flex-wrap items-center justify-between gap-2">
+                <div className="macos-modal-footer grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between">
                   <button
                     type="button"
                     onClick={() => setPreviewRecord(null)}
-                    className="macos-btn-secondary flex-1 sm:flex-none"
+                    className={`macos-btn-secondary order-last sm:order-none sm:flex-none min-h-[40px] sm:min-h-0 ${
+                      canConvertToBackorder && onConvertToBackorder ? 'col-span-2 sm:col-span-1' : ''
+                    }`}
                   >
                     {t('ปิด', 'Close')}
                   </button>
-                  <div className="flex flex-wrap items-center justify-end gap-2 flex-1">
+                  <div className="contents sm:flex sm:flex-wrap sm:items-center sm:justify-end sm:gap-2 sm:flex-1">
                     {canConvertToBackorder && onConvertToBackorder && (
                       <button
                         type="button"
                         onClick={() =>
                           setCopyModalRecord(previewRecord)
                         }
-                        className="macos-btn-secondary flex-1 sm:flex-none text-amber-700 dark:text-amber-300"
+                        className="macos-btn-secondary sm:flex-none min-h-[40px] sm:min-h-0 text-amber-700 dark:text-amber-300"
                       >
                         <PackagePlus className="w-3.5 h-3.5 shrink-0" />
                         <span>{t('แปลงเป็นค้างส่ง', 'To Backorder')}</span>
@@ -672,7 +674,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     <button
                       type="button"
                       onClick={() => setExportModalOpen(true)}
-                      className="macos-btn-secondary flex-1 sm:flex-none"
+                      className="macos-btn-secondary sm:flex-none min-h-[40px] sm:min-h-0"
                     >
                       <FileImage className="w-3.5 h-3.5 shrink-0" />
                       <span>{t('รูปภาพ', 'Image')}</span>
@@ -685,7 +687,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                           displayPreviewRecord!.customerName
                         )
                       }
-                      className="macos-btn-secondary flex-1 sm:flex-none"
+                      className="macos-btn-secondary sm:flex-none min-h-[40px] sm:min-h-0"
                     >
                       <Printer className="w-3.5 h-3.5 shrink-0" />
                       <span>{t('พิมพ์/PDF', 'Print/PDF')}</span>
@@ -697,7 +699,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         setPreviewRecord(null);
                         onEditQuotation(rec);
                       }}
-                      className="macos-btn-primary flex-1 sm:flex-none"
+                      className="macos-btn-primary sm:flex-none min-h-[40px] sm:min-h-0"
                     >
                       <Pencil className="w-3.5 h-3.5 shrink-0" />
                       <span>{t('แก้ไขใบนี้', 'Edit Quote')}</span>
@@ -732,29 +734,31 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             />
           </div>
 
-          <div className="fixed -left-[9999px] top-0 pointer-events-none print:hidden">
-            <div ref={exportRef}>
-              <QuotationA4Sheet
-                quoteNumber={displayPreviewRecord!.quoteNumber}
-                date={displayPreviewRecord!.date}
-                customerId={displayPreviewRecord!.customerId}
-                customerName={displayPreviewRecord!.customerName}
-                customerBranch={displayPreviewRecord!.customerBranch}
-                customerAddress={displayPreviewRecord!.customerAddress}
-                customerTaxId={displayPreviewRecord!.customerTaxId}
-                customerContact={displayPreviewRecord!.customerContact}
-                customerShipping={displayPreviewRecord!.customerShipping}
-                validDays={displayPreviewRecord!.validDays}
-                paymentTerm={displayPreviewRecord!.paymentTerm}
-                note={displayPreviewRecord!.note}
-                salesContact={displayPreviewRecord!.salesContact}
-                salesPhone={displayPreviewRecord!.salesPhone}
-                includeVat={displayPreviewRecord!.includeVat}
-                items={displayPreviewRecord!.items}
-                lang={lang}
-              />
+          {exportModalOpen && (
+            <div className="fixed -left-[9999px] top-0 pointer-events-none print:hidden">
+              <div ref={exportRef}>
+                <QuotationA4Sheet
+                  quoteNumber={displayPreviewRecord!.quoteNumber}
+                  date={displayPreviewRecord!.date}
+                  customerId={displayPreviewRecord!.customerId}
+                  customerName={displayPreviewRecord!.customerName}
+                  customerBranch={displayPreviewRecord!.customerBranch}
+                  customerAddress={displayPreviewRecord!.customerAddress}
+                  customerTaxId={displayPreviewRecord!.customerTaxId}
+                  customerContact={displayPreviewRecord!.customerContact}
+                  customerShipping={displayPreviewRecord!.customerShipping}
+                  validDays={displayPreviewRecord!.validDays}
+                  paymentTerm={displayPreviewRecord!.paymentTerm}
+                  note={displayPreviewRecord!.note}
+                  salesContact={displayPreviewRecord!.salesContact}
+                  salesPhone={displayPreviewRecord!.salesPhone}
+                  includeVat={displayPreviewRecord!.includeVat}
+                  items={displayPreviewRecord!.items}
+                  lang={lang}
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <SaveImageModal
             open={exportModalOpen}

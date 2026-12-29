@@ -1,20 +1,77 @@
 import type express from 'express';
 
-export function isAllowedPushOrigin(origin: unknown): origin is string {
+const ALLOWED_DEPLOY_HOST_SUFFIXES = [
+  '.github.io',
+  '.vercel.app',
+  '.pages.dev',
+  '.netlify.app',
+  '.run.app',
+  '.onrender.com',
+];
+
+function getConfiguredAllowedOrigins(): {
+  origins: Set<string>;
+  hasExplicitList: boolean;
+} {
+  const out = new Set<string>();
+  const rawList = String(process.env.ALLOWED_ORIGINS || '').trim();
+  let hasExplicitList = false;
+  if (rawList) {
+    for (const item of rawList.split(',')) {
+      const clean = item.trim().replace(/\/+$/, '');
+      if (clean) {
+        out.add(clean);
+        hasExplicitList = true;
+      }
+    }
+  }
+  const appUrl = String(process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (appUrl) {
+    try {
+      out.add(new URL(appUrl).origin);
+    } catch {
+      // ignore invalid APP_URL
+    }
+  }
+  return { origins: out, hasExplicitList };
+}
+
+export function isAllowedPushOrigin(
+  origin: unknown,
+  options?: { requestHost?: string | null }
+): origin is string {
   if (typeof origin !== 'string') return false;
   const trimmed = origin.trim();
   if (!trimmed || trimmed === 'null' || trimmed.length > 512) return false;
   try {
     const parsed = new URL(trimmed);
     if (parsed.origin !== trimmed) return false;
-    if (parsed.protocol === 'https:') {
-      return Boolean(parsed.hostname);
-    }
+    const host = parsed.hostname.toLowerCase();
+    if (!host) return false;
+
     if (parsed.protocol === 'http:') {
-      const host = parsed.hostname.toLowerCase();
       return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
     }
-    return false;
+    if (parsed.protocol !== 'https:') {
+      return false;
+    }
+
+    const { origins: configured, hasExplicitList } = getConfiguredAllowedOrigins();
+    if (configured.has(parsed.origin)) return true;
+
+    const reqHost = String(options?.requestHost || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    if (reqHost && parsed.host.toLowerCase() === reqHost) return true;
+
+    if (hasExplicitList) {
+      return false;
+    }
+
+    return ALLOWED_DEPLOY_HOST_SUFFIXES.some(
+      (suffix) => host.endsWith(suffix) && host.length > suffix.length
+    );
   } catch {
     return false;
   }
@@ -35,7 +92,13 @@ export function applyPushCorsHeaders(
 ): boolean {
   const rawOrigin = req.header('origin');
   const origin = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin;
-  if (!isAllowedPushOrigin(origin)) {
+  const rawFwdHost = req.header('x-forwarded-host');
+  const rawHost = req.header('host');
+  const requestHost =
+    (Array.isArray(rawFwdHost) ? rawFwdHost[0] : rawFwdHost) ||
+    (Array.isArray(rawHost) ? rawHost[0] : rawHost) ||
+    '';
+  if (!isAllowedPushOrigin(origin, { requestHost })) {
     return false;
   }
   const existingVary = String(res.getHeader('Vary') || '').trim();

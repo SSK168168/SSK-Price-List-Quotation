@@ -240,7 +240,7 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
           <div
             role="tablist"
             aria-label={t('ตัวกรองประเภทประวัติ', 'History category filter')}
-            className="flex items-center overflow-x-auto max-w-full p-[3px] pr-6 sm:pr-[3px] rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-[var(--macos-hairline-subtle)] gap-[2px]"
+            className="flex flex-wrap sm:flex-nowrap items-center sm:overflow-x-auto max-w-full p-[3px] rounded-2xl sm:rounded-full bg-black/[0.05] dark:bg-white/[0.07] border border-[var(--macos-hairline-subtle)] gap-[3px] sm:gap-[2px]"
           >
             {filterButtons.map((btn) => {
               const active = category === btn.key;
@@ -275,10 +275,6 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({
               );
             })}
           </div>
-          <div
-            aria-hidden="true"
-            className="sm:hidden pointer-events-none absolute inset-y-0 right-0 w-7 rounded-r-full bg-gradient-to-l from-[var(--macos-bg,#F2F2F7)]/90 dark:from-[#0B111B]/85 to-transparent"
-          />
         </div>
 
         <div className="relative w-full lg:w-[340px] xl:w-[380px] shrink-0">

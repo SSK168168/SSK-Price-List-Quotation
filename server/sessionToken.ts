@@ -72,6 +72,7 @@ export function resolveSessionSecret(overrideSecret?: string): string {
 export interface SessionTokenPayload {
   sub: string;
   role: UserRole;
+  ver?: number;
   iat: number;
   exp: number;
   iss: 'ssk-express';
@@ -88,6 +89,7 @@ export type VerifySessionResult =
       valid: true;
       username: string;
       role: UserRole;
+      tokenVersion?: number;
       iat: number;
       exp: number;
     }
@@ -99,6 +101,7 @@ export type VerifySessionResult =
 export function signSessionToken(params: {
   username: string;
   role: UserRole;
+  tokenVersion?: number;
   ttlMs?: number;
   nowMs?: number;
   secret?: string;
@@ -115,10 +118,15 @@ export function signSessionToken(params: {
     typeof params.ttlMs === 'number' && Number.isFinite(params.ttlMs) && params.ttlMs > 0
       ? params.ttlMs
       : DEFAULT_SESSION_TTL_MS;
+  const ver =
+    typeof params.tokenVersion === 'number' && Number.isFinite(params.tokenVersion)
+      ? Math.max(1, Math.floor(params.tokenVersion))
+      : 1;
 
   const payload: SessionTokenPayload = {
     sub: username,
     role: normalizeRoleName(params.role),
+    ver,
     iat: nowMs,
     exp: nowMs + ttlMs,
     iss: 'ssk-express',
@@ -209,7 +217,58 @@ export function verifySessionToken(
     valid: true,
     username,
     role: normalizeRoleName(parsed.role),
+    ...(typeof parsed.ver === 'number' && Number.isFinite(parsed.ver)
+      ? { tokenVersion: Math.max(1, Math.floor(parsed.ver)) }
+      : {}),
     iat: parsed.iat,
     exp: parsed.exp,
   };
 }
+
+const MAX_REVOKED_TOKENS = 5000;
+const revokedSessionTokenHashes = new Map<string, number>();
+
+export function hashSessionToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(String(rawToken || '').trim()).digest('hex');
+}
+
+function pruneRevokedSessionTokens(nowMs = Date.now()): void {
+  for (const [hash, expMs] of revokedSessionTokenHashes.entries()) {
+    if (nowMs >= expMs) {
+      revokedSessionTokenHashes.delete(hash);
+    }
+  }
+  while (revokedSessionTokenHashes.size > MAX_REVOKED_TOKENS) {
+    const oldestKey = revokedSessionTokenHashes.keys().next().value;
+    if (typeof oldestKey !== 'string') break;
+    revokedSessionTokenHashes.delete(oldestKey);
+  }
+}
+
+export function revokeSessionToken(rawToken: unknown, expMs?: number, nowMs = Date.now()): boolean {
+  if (typeof rawToken !== 'string') return false;
+  const clean = rawToken.trim();
+  if (!clean) return false;
+  const expiresAt =
+    typeof expMs === 'number' && Number.isFinite(expMs) && expMs > nowMs
+      ? expMs
+      : nowMs + DEFAULT_SESSION_TTL_MS;
+  pruneRevokedSessionTokens(nowMs);
+  revokedSessionTokenHashes.set(hashSessionToken(clean), expiresAt);
+  return true;
+}
+
+export function isSessionTokenRevoked(rawToken: unknown, nowMs = Date.now()): boolean {
+  if (typeof rawToken !== 'string') return false;
+  const clean = rawToken.trim();
+  if (!clean) return false;
+  const hash = hashSessionToken(clean);
+  const expMs = revokedSessionTokenHashes.get(hash);
+  if (typeof expMs !== 'number') return false;
+  if (nowMs >= expMs) {
+    revokedSessionTokenHashes.delete(hash);
+    return false;
+  }
+  return true;
+}
+

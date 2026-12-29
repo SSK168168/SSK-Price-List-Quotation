@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Component, type ErrorInfo, type ReactNode, Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { LoginView } from './components/LoginView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PageLoadingSkeleton } from './components/PageLoadingSkeleton';
@@ -15,6 +15,64 @@ import {
   resolveIOSHeaderTopOffsetPx,
 } from './shared/pwaHelpers';
 import type { UserAccount } from './shared/types';
+
+interface WorkspaceErrorBoundaryState {
+  hasError: boolean;
+}
+
+class WorkspaceErrorBoundary extends Component<
+  { children: ReactNode },
+  WorkspaceErrorBoundaryState
+> {
+  state: WorkspaceErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): WorkspaceErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Workspace runtime error:', error, info);
+  }
+
+  render() {
+    if (!this.state.hasError) {
+      return this.props.children;
+    }
+    return (
+      <div className="min-h-[100dvh] w-full flex items-center justify-center bg-[#F5F5F7] dark:bg-[#161618] p-4">
+        <div className="macos-sheet max-w-md w-full p-6 text-center space-y-4">
+          <div className="space-y-1.5">
+            <h2 className="text-base font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+              เกิดข้อผิดพลาดในการแสดงผลหน้าทำงาน
+            </h2>
+            <p className="text-xs text-[var(--macos-text-secondary)] leading-relaxed">
+              ระบบพบข้อมูลหรือสถานะผิดปกติ สามารถกดรีโหลดหน้าจอเพื่อกู้คืนการใช้งานได้ทันที (ข้อมูลที่บันทึกไว้แล้วไม่สูญหาย)
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="macos-btn-primary"
+            >
+              โหลดหน้าใหม่
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearCachedSnapshot();
+                window.location.reload();
+              }}
+              className="macos-btn-secondary"
+            >
+              ล้างแคชแล้วโหลดใหม่
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}
 
 let appModulePromise: Promise<typeof import('./App')> | null = null;
 function loadWorkspaceAppModule() {
@@ -155,24 +213,10 @@ export function AppEntry() {
     };
   }, []);
 
-  // Warm the main workspace chunk gently in idle time while user is on the login screen
-  useEffect(() => {
-    if (user || typeof window === 'undefined') return;
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof win.requestIdleCallback === 'function') {
-      const id = win.requestIdleCallback(() => {
-        void loadWorkspaceAppModule();
-      }, { timeout: 1200 });
-      return () => win.cancelIdleCallback?.(id);
-    }
-    const timer = window.setTimeout(() => {
-      void loadWorkspaceAppModule();
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [user]);
+  // Preload workspace chunk once user focuses/submits the login form rather than eagerly on unauthenticated load
+  const handleWarmWorkspace = useCallback(() => {
+    void loadWorkspaceAppModule();
+  }, []);
 
   const handleLoginSuccess = useCallback((loggedInUser: UserAccount, sessionToken?: string) => {
     setSessionToken(sessionToken);
@@ -198,7 +242,7 @@ export function AppEntry() {
 
   if (!user) {
     return (
-      <>
+      <div onFocusCapture={handleWarmWorkspace}>
         <div className="ios-status-bar-strip" aria-hidden="true" />
         <LoginView
           isDark={isDark}
@@ -206,12 +250,12 @@ export function AppEntry() {
           onLoginSuccess={handleLoginSuccess}
         />
         <OfflineIndicator />
-      </>
+      </div>
     );
   }
 
   return (
-    <>
+    <WorkspaceErrorBoundary>
       <div className="ios-status-bar-strip" aria-hidden="true" />
       <Suspense
         fallback={
@@ -227,6 +271,6 @@ export function AppEntry() {
           onSessionCleared={handleSessionCleared}
         />
       </Suspense>
-    </>
+    </WorkspaceErrorBoundary>
   );
 }

@@ -38,6 +38,15 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
   const startPointRef = useRef<{ x: number; y: number; baseOffset: number } | null>(null);
   const lockModeRef = useRef<'none' | 'horizontal' | 'vertical'>('none');
   const didDragRef = useRef(false);
+  const dragResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dragResetTimerRef.current !== null) {
+        window.clearTimeout(dragResetTimerRef.current);
+      }
+    };
+  }, []);
   const currentOffsetRef = useRef(0);
 
   useEffect(() => {
@@ -116,7 +125,11 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
     startPointRef.current = null;
     lockModeRef.current = 'none';
     if (didDragRef.current) {
-      window.setTimeout(() => {
+      if (dragResetTimerRef.current !== null) {
+        window.clearTimeout(dragResetTimerRef.current);
+      }
+      dragResetTimerRef.current = window.setTimeout(() => {
+        dragResetTimerRef.current = null;
         didDragRef.current = false;
       }, 80);
     }

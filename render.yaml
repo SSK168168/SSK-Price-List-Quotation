@@ -17,3 +17,15 @@ services:
         sync: false
       - key: GOOGLE_SERVICE_ACCOUNT_JSON
         sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: GAS_PUSH_SECRET
+        generateValue: true
+      - key: GAS_MIRROR_SECRET
+        generateValue: true
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false

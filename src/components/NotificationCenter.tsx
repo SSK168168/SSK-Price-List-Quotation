@@ -178,9 +178,18 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
   const startYRef = useRef<number | null>(null);
   const lockingAxisRef = useRef<'none' | 'horizontal' | 'vertical'>('none');
   const didSwipeRef = useRef(false);
+  const deleteTimerRef = useRef<number | null>(null);
   const [dragX, setDragX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (deleteTimerRef.current !== null) {
+        window.clearTimeout(deleteTimerRef.current);
+      }
+    };
+  }, []);
 
   const canSwipeDelete = Boolean(onDeleteOne);
 
@@ -188,7 +197,11 @@ const SwipeableNotificationRow: React.FC<SwipeableNotificationRowProps> = ({
     if (!onDeleteOne || isDeleting) return;
     setIsDeleting(true);
     setDragX(-(rowRef.current?.offsetWidth || 320));
-    window.setTimeout(() => {
+    if (deleteTimerRef.current !== null) {
+      window.clearTimeout(deleteTimerRef.current);
+    }
+    deleteTimerRef.current = window.setTimeout(() => {
+      deleteTimerRef.current = null;
       onDeleteOne(id);
     }, 180);
   };

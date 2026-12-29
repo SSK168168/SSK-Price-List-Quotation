@@ -655,12 +655,25 @@ export default function App({
     []
   );
 
+  const toastTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    return () => {
+      Object.values(toastTimersRef.current).forEach((timerId) => window.clearTimeout(timerId));
+      toastTimersRef.current = {};
+    };
+  }, []);
+
   const pushToast = useCallback((notif: RealtimeNotification) => {
     setToasts((prev) => {
       const deduped = prev.filter((item) => item.id !== notif.id);
       return [notif, ...deduped].slice(0, 3);
     });
-    window.setTimeout(() => {
+    if (toastTimersRef.current[notif.id]) {
+      window.clearTimeout(toastTimersRef.current[notif.id]);
+    }
+    toastTimersRef.current[notif.id] = window.setTimeout(() => {
+      delete toastTimersRef.current[notif.id];
       setToasts((prev) => prev.filter((t) => t.id !== notif.id));
     }, 6000);
   }, []);
@@ -789,6 +802,8 @@ export default function App({
       notificationsInitializedRef.current = false;
       Object.values(undoTimersRef.current).forEach((timerId) => window.clearTimeout(timerId));
       undoTimersRef.current = {};
+      Object.values(toastTimersRef.current).forEach((timerId) => window.clearTimeout(timerId));
+      toastTimersRef.current = {};
       setProducts([]);
       setCustomers([]);
       setQuotations([]);
@@ -1238,16 +1253,19 @@ export default function App({
       const sessionToken = getSessionToken();
       if (!latestUser || !sessionToken) return;
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const params = new URLSearchParams({
-        token: sessionToken,
-        skipSnapshot: '1',
-      });
-      const wsUrl = `${protocol}//${window.location.host}/ws?${params.toString()}`;
+      const wsUrl = `${protocol}//${window.location.host}/ws`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
         if (cancelled) return;
+        ws.send(
+          JSON.stringify({
+            type: 'auth',
+            token: sessionToken,
+            skipSnapshot: true,
+          })
+        );
         attempt = 0;
         setWsConnected(true);
       };
@@ -4474,7 +4492,6 @@ export default function App({
       const optimisticUser: UserAccount = {
         id: optimisticId,
         username,
-        password: password || existing?.password || '1234',
         role: nextRole,
         name: String(data.name || username).trim() || username,
         phone: String(data.phone !== undefined ? data.phone : existing?.phone || '').trim(),
@@ -4572,7 +4589,6 @@ export default function App({
             {
               id: targetUser.id,
               username: targetUser.username,
-              password: targetUser.password,
               role: targetUser.role,
               name: targetUser.name,
               status: nextStatus,
@@ -4615,7 +4631,6 @@ export default function App({
                 {
                   id: targetUser.id,
                   username: targetUser.username,
-                  password: targetUser.password,
                   role: targetUser.role,
                   name: targetUser.name,
                   status: prevStatus,
@@ -4641,7 +4656,6 @@ export default function App({
         {
           id: targetUser.id,
           username: targetUser.username,
-          password: targetUser.password,
           role: targetUser.role,
           name: targetUser.name,
           status: nextStatus,
@@ -4664,7 +4678,6 @@ export default function App({
             {
               id: targetUser.id,
               username: targetUser.username,
-              password: targetUser.password,
               role: targetUser.role,
               name: targetUser.name,
               status: prevStatus,
@@ -4979,6 +4992,29 @@ export default function App({
     }
   };
 
+  const syncDataRef = useRef(syncData);
+  syncDataRef.current = syncData;
+  const handleLogoutRef = useRef(handleLogout);
+  handleLogoutRef.current = handleLogout;
+
+  const canSeeBackorders = canViewBackorderRecords(user?.role);
+  const appShellSyncCounts = useMemo(
+    () => ({
+      products: products.length,
+      customers: customers.length,
+      quotations: quotations.length,
+      backorders: canSeeBackorders ? backorders.length : undefined,
+    }),
+    [products.length, customers.length, quotations.length, canSeeBackorders, backorders.length]
+  );
+  const handleOpenNotificationsToolbar = useCallback(
+    () => handleOpenNotifications(),
+    [handleOpenNotifications]
+  );
+  const handleOpenSheetsModalToolbar = useCallback(() => setSheetsModalOpen(true), []);
+  const handleManualSyncToolbar = useCallback(() => syncDataRef.current(true), []);
+  const handleLogoutToolbar = useCallback(() => handleLogoutRef.current(), []);
+
   if (!user) {
     return (
       <>
@@ -4998,7 +5034,7 @@ export default function App({
         user={user}
         activePage={activePage}
         cartCount={draft.items.length}
-        backordersCount={canViewBackorderRecords(user.role) ? backorders.length : 0}
+        backordersCount={canSeeBackorders ? backorders.length : 0}
         unreadNotifications={unreadNotifications}
         wsConnected={wsConnected}
         syncing={syncing}
@@ -5007,20 +5043,15 @@ export default function App({
         sheetsSyncing={sheetsSyncing}
         serviceAccountConfigured={serviceAccountStatus.configured}
         serviceAccountMode={serviceAccountStatus.mode}
-        syncCounts={{
-          products: products.length,
-          customers: customers.length,
-          quotations: quotations.length,
-          backorders: canViewBackorderRecords(user.role) ? backorders.length : undefined,
-        }}
+        syncCounts={appShellSyncCounts}
         products={products}
         isDark={isDark}
         onNavigate={navigateToPage}
         onToggleTheme={toggleTheme}
-        onOpenNotifications={() => handleOpenNotifications()}
-        onOpenSheetsModal={() => setSheetsModalOpen(true)}
-        onManualSync={() => syncData(true)}
-        onLogout={handleLogout}
+        onOpenNotifications={handleOpenNotificationsToolbar}
+        onOpenSheetsModal={handleOpenSheetsModalToolbar}
+        onManualSync={handleManualSyncToolbar}
+        onLogout={handleLogoutToolbar}
       >
         {!initialDataLoaded && syncing && activePage !== 'guide' ? (
           <PageLoadingSkeleton activePage={activePage} />

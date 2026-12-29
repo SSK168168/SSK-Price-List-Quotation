@@ -47,6 +47,7 @@ import {
   normalizeDiscountColumn,
   parseQtyValue,
 } from '../shared/quotationMath';
+import { findProductMatchesWithLimit } from '../shared/smartSearch';
 import type {
   BackorderItem,
   Customer,
@@ -221,6 +222,21 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
   const [pickerActiveIdx, setPickerActiveIdx] = useState(0);
   const [recentlyPickedIds, setRecentlyPickedIds] = useState<Record<string, boolean>>({});
   const pickTimerRef = useRef<Record<string, number>>({});
+  const blurTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    const pickTimers = pickTimerRef.current;
+    return () => {
+      Object.values(pickTimers).forEach((id) => window.clearTimeout(id));
+      blurTimersRef.current.forEach((id) => window.clearTimeout(id));
+      blurTimersRef.current = [];
+    };
+  }, []);
+
+  const scheduleBlurAction = (fn: () => void) => {
+    const id = window.setTimeout(fn, 180);
+    blurTimersRef.current.push(id);
+  };
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -278,27 +294,12 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
   const productSearchMatches = useMemo(() => {
     const kw = deferredProductQuery.toLowerCase().trim();
     if (!kw) return [];
-    return products
-      .filter(
-        (p) =>
-          p.code.toLowerCase().includes(kw) ||
-          p.name.toLowerCase().includes(kw) ||
-          p.note.toLowerCase().includes(kw)
-      )
-      .slice(0, 50);
+    return findProductMatchesWithLimit(products, kw, 50);
   }, [products, deferredProductQuery]);
 
   const pickerMatches = useMemo(() => {
     const kw = deferredPickerQuery.toLowerCase().trim();
-    if (!kw) return products.slice(0, 100);
-    return products
-      .filter(
-        (p) =>
-          p.code.toLowerCase().includes(kw) ||
-          p.name.toLowerCase().includes(kw) ||
-          p.note.toLowerCase().includes(kw)
-      )
-      .slice(0, 100);
+    return findProductMatchesWithLimit(products, kw, 100);
   }, [products, deferredPickerQuery]);
 
   useEffect(() => {
@@ -738,7 +739,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                     type="text"
                     value={draft.customerId}
                     onFocus={() => setCustIdSuggestionsOpen(true)}
-                    onBlur={() => setTimeout(() => setCustIdSuggestionsOpen(false), 180)}
+                    onBlur={() => scheduleBlurAction(() => setCustIdSuggestionsOpen(false))}
                     onChange={(e) => {
                       onUpdateDraft((p) => ({ ...p, customerId: e.target.value }));
                       setCustIdSuggestionsOpen(true);
@@ -825,7 +826,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
                     required
                     value={draft.customerName}
                     onFocus={() => setCustNameSuggestionsOpen(true)}
-                    onBlur={() => setTimeout(() => setCustNameSuggestionsOpen(false), 180)}
+                    onBlur={() => scheduleBlurAction(() => setCustNameSuggestionsOpen(false))}
                     onChange={(e) => {
                       onUpdateDraft((p) => ({ ...p, customerName: e.target.value }));
                       setCustNameSuggestionsOpen(true);
@@ -1079,7 +1080,7 @@ export const BackorderEntryPage: React.FC<BackorderEntryPageProps> = ({
               data-search-input="true"
               value={productSearchQuery}
               onFocus={() => setProductSearchOpen(true)}
-              onBlur={() => setTimeout(() => setProductSearchOpen(false), 180)}
+              onBlur={() => scheduleBlurAction(() => setProductSearchOpen(false))}
               onChange={(e) => {
                 setProductSearchQuery(e.target.value);
                 setProductSearchOpen(true);

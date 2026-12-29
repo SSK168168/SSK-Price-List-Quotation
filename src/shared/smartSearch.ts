@@ -4,6 +4,45 @@ import {
 } from './quotationHistoryHelpers.ts';
 import type { Product, UserRole } from './types.ts';
 
+const productSearchIndexCache = new WeakMap<Product, string>();
+
+/**
+ * Returns cached lowercase search text (`code\0name\0note`) for a Product
+ * reference so large-catalog searches avoid reallocating 3× toLowerCase strings
+ * per item on every keystroke.
+ */
+export function getProductSearchIndexText(product: Product): string {
+  let cached = productSearchIndexCache.get(product);
+  if (cached === undefined) {
+    cached = `${String(product.code || '').toLowerCase()}\0${String(product.name || '').toLowerCase()}\0${String(product.note || '').toLowerCase()}`;
+    productSearchIndexCache.set(product, cached);
+  }
+  return cached;
+}
+
+/**
+ * Collects up to `maxMatches` products whose code, name, or note contains `kw`
+ * (already trimmed & lowercased) without allocating temporary arrays across the
+ * full catalog.
+ */
+export function findProductMatchesWithLimit(
+  products: readonly Product[],
+  queryLower: string,
+  maxMatches: number
+): Product[] {
+  if (maxMatches <= 0) return [];
+  if (!queryLower) return products.slice(0, maxMatches);
+  const matched: Product[] = [];
+  for (let i = 0; i < products.length; i += 1) {
+    const p = products[i];
+    if (getProductSearchIndexText(p).includes(queryLower)) {
+      matched.push(p);
+      if (matched.length >= maxMatches) break;
+    }
+  }
+  return matched;
+}
+
 export function canUseSmartPriceSearch(role?: UserRole | string | null): boolean {
   return role === 'Super Admin' || role === 'Admin';
 }
@@ -62,14 +101,26 @@ export function searchProductsForSpotlight(
     ? options.pastItemHistoryMap
     : new Map<string, CustomerItemPriceHistoryEntry[]>();
 
-  const matches = kw
-    ? products.filter(
-        (p) =>
-          p.code.toLowerCase().includes(kw) ||
-          p.name.toLowerCase().includes(kw)
-      )
-    : products;
+  if (!kw) {
+    return rankSmartProductMatches(products.slice(0, limit * 2), historyMap, kw).slice(0, limit);
+  }
 
-  return rankSmartProductMatches(matches, historyMap, kw).slice(0, limit);
+  const candidatePool: Product[] = [];
+  const candidateCap = Math.max(limit * 4, 80);
+  for (let i = 0; i < products.length; i += 1) {
+    const p = products[i];
+    if (
+      p.code.toLowerCase().includes(kw) ||
+      p.name.toLowerCase().includes(kw)
+    ) {
+      candidatePool.push(p);
+      if (candidatePool.length >= candidateCap && !p.code.toLowerCase().startsWith(kw)) {
+        // Continue scanning briefly for exact/prefix hits only up to 2x cap
+        if (candidatePool.length >= candidateCap * 2) break;
+      }
+    }
+  }
+
+  return rankSmartProductMatches(candidatePool, historyMap, kw).slice(0, limit);
 }
 

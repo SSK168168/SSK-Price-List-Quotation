@@ -174,3 +174,36 @@ test('searchProductsForSpotlight matches code/name, caps to 20 results, and gate
   assert.equal(saleRanked[0].code, 'A-02');
 });
 
+test('getProductSearchIndexText and findProductMatchesWithLimit match code/name/note with early-exit cap', async () => {
+  const { getProductSearchIndexText, findProductMatchesWithLimit } = await import('./smartSearch.ts');
+
+  const sampleWithNote: Product[] = [
+    ...products,
+    {
+      id: 'p4',
+      code: 'D-99',
+      name: 'เหล็กฉาก',
+      pkg: 'เส้น',
+      unit: 'เส้น',
+      price: 250,
+      discount: '0%',
+      cashPercent: '3%',
+      note: 'โปรพิเศษแพ็ก 10 เส้น',
+      category: 'STEEL',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+  ];
+
+  const indexed = getProductSearchIndexText(sampleWithNote[3]);
+  assert.ok(indexed.includes('d-99'));
+  assert.ok(indexed.includes('โปรพิเศษ'));
+  assert.equal(getProductSearchIndexText(sampleWithNote[3]), indexed);
+
+  const noteMatches = findProductMatchesWithLimit(sampleWithNote, 'โปรพิเศษ', 10);
+  assert.equal(noteMatches.length, 1);
+  assert.equal(noteMatches[0].code, 'D-99');
+
+  const capped = findProductMatchesWithLimit(sampleWithNote, '-', 2);
+  assert.equal(capped.length, 2);
+});
+

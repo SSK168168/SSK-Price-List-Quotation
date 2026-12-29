@@ -65,6 +65,77 @@ export function isValidPushUsername(raw: unknown): raw is string {
   return USERNAME_PATTERN.test(trimmed);
 }
 
+function isPrivateOrLocalHostname(rawHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === '0.0.0.0' ||
+    host === '::' ||
+    host === '::1'
+  ) {
+    return true;
+  }
+  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  if (host.includes(':')) {
+    if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) {
+      return true;
+    }
+    if (host.startsWith('::ffff:')) {
+      return isPrivateOrLocalHostname(host.slice('::ffff:'.length));
+    }
+  }
+  return false;
+}
+
+const TRUSTED_PUSH_EXACT_HOSTS = new Set([
+  'fcm.googleapis.com',
+  'android.googleapis.com',
+  'updates.push.services.mozilla.com',
+  'push.services.mozilla.com',
+  'push.api.opera.com',
+]);
+
+const TRUSTED_PUSH_HOST_SUFFIXES = [
+  '.push.apple.com',
+  '.notify.windows.com',
+  '.push.services.mozilla.com',
+  '.push.samsungosp.com',
+];
+
+function isTrustedPushHost(host: string): boolean {
+  if (TRUSTED_PUSH_EXACT_HOSTS.has(host)) return true;
+  if (TRUSTED_PUSH_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix) && host.length > suffix.length)) {
+    return true;
+  }
+  const extraRaw = String(process.env.PUSH_ALLOWED_HOSTS || '').trim();
+  if (extraRaw) {
+    for (const item of extraRaw.split(',')) {
+      const clean = item.trim().toLowerCase();
+      if (!clean) continue;
+      if (clean.startsWith('.')) {
+        if (host.endsWith(clean) && host.length > clean.length) return true;
+      } else if (host === clean) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function isValidPushEndpoint(endpoint: unknown): endpoint is string {
   if (typeof endpoint !== 'string') return false;
   const trimmed = endpoint.trim();
@@ -72,11 +143,12 @@ export function isValidPushEndpoint(endpoint: unknown): endpoint is string {
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
-    if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+    if (isPrivateOrLocalHostname(host)) {
       return false;
     }
-    return true;
+    return isTrustedPushHost(host);
   } catch {
     return false;
   }

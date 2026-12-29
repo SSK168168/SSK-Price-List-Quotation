@@ -97,7 +97,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({
   const openEdit = (u: UserAccount) => {
     setEditingUser(u);
     setUsername(u.username);
-    setPassword(u.password || '');
+    setPassword('');
     setRole(u.role);
     setName(u.name);
     setPhone(u.phone || '');
@@ -130,10 +130,11 @@ export const UsersPage: React.FC<UsersPageProps> = ({
     if (!username.trim() || !name.trim()) return;
     setSaving(true);
     try {
+      const trimmedPassword = password.trim();
       await onSaveUser({
         id: editingUser?.id,
         username: username.trim(),
-        password: password.trim(),
+        ...(trimmedPassword ? { password: trimmedPassword } : {}),
         role,
         name: name.trim(),
         phone: phone.trim(),
@@ -157,7 +158,6 @@ export const UsersPage: React.FC<UsersPageProps> = ({
         await onSaveUser({
           id: u.id,
           username: u.username,
-          password: u.password,
           role: u.role,
           name: u.name,
           phone: u.phone || '',
@@ -478,7 +478,8 @@ export const UsersPage: React.FC<UsersPageProps> = ({
                         {editingUser ? t('(เว้นว่างหากไม่เปลี่ยน)', '(Leave blank to keep current)') : '*'}
                       </label>
                       <input
-                        type="text"
+                        type="password"
+                        autoComplete="new-password"
                         required={!editingUser}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}

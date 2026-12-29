@@ -4,11 +4,14 @@ export function computeUnreadCount(
   notifications: readonly RealtimeNotification[],
   username: string | null | undefined
 ): number {
+  if (!Array.isArray(notifications)) return 0;
   const key = String(username ?? '').trim().toLowerCase();
   if (!key) return 0;
   let count = 0;
   for (const n of notifications) {
-    if (!n.readBy.some((r) => r.trim().toLowerCase() === key)) {
+    if (!n) continue;
+    const readBy: readonly unknown[] = Array.isArray(n.readBy) ? n.readBy : [];
+    if (!readBy.some((r) => typeof r === 'string' && r.trim().toLowerCase() === key)) {
       count += 1;
     }
   }
@@ -21,14 +24,17 @@ export function extractNewUnreadNotifications(
   username: string | null | undefined,
   initialized: boolean
 ): RealtimeNotification[] {
+  if (!Array.isArray(incoming)) return [];
   const key = String(username ?? '').trim().toLowerCase();
   const newlyArrived: RealtimeNotification[] = [];
 
   for (const n of incoming) {
+    if (!n || typeof n.id !== 'string') continue;
     const alreadySeen = seenIds.has(n.id);
     seenIds.add(n.id);
     if (!initialized || alreadySeen || !key) continue;
-    const isRead = n.readBy.some((r) => r.trim().toLowerCase() === key);
+    const readBy: readonly unknown[] = Array.isArray(n.readBy) ? n.readBy : [];
+    const isRead = readBy.some((r) => typeof r === 'string' && r.trim().toLowerCase() === key);
     if (!isRead) {
       newlyArrived.push(n);
     }
@@ -42,18 +48,21 @@ export function markNotificationsReadOptimistic(
   username: string | null | undefined,
   notificationId?: string
 ): RealtimeNotification[] {
+  if (!Array.isArray(notifications)) return [];
   const key = String(username ?? '').trim().toLowerCase();
   if (!key) return [...notifications];
   return notifications.map((n) => {
+    if (!n) return n;
     if (notificationId && n.id !== notificationId) {
       return n;
     }
-    if (n.readBy.some((r) => r.trim().toLowerCase() === key)) {
+    const readBy: readonly string[] = Array.isArray(n.readBy) ? n.readBy : [];
+    if (readBy.some((r) => typeof r === 'string' && r.trim().toLowerCase() === key)) {
       return n;
     }
     return {
       ...n,
-      readBy: [...n.readBy, key],
+      readBy: [...readBy, key],
     };
   });
 }
@@ -186,9 +195,10 @@ export function deleteNotificationOptimistic(
   notifications: readonly RealtimeNotification[],
   notificationId: string
 ): RealtimeNotification[] {
+  if (!Array.isArray(notifications)) return [];
   const targetId = String(notificationId ?? '').trim();
   if (!targetId) return [...notifications];
-  return notifications.filter((n) => n.id !== targetId);
+  return notifications.filter((n) => n?.id !== targetId);
 }
 
 export function isSuperAdminNotificationActor(
@@ -440,7 +450,7 @@ export function groupNotificationsByDate<T extends { createdAt: string }>(
   notifications: readonly T[],
   now: Date = new Date()
 ): NotificationDateGroup<T>[] {
-  if (notifications.length === 0) return [];
+  if (!Array.isArray(notifications) || notifications.length === 0) return [];
   const todayOrd = getLocalDayOrdinal(now);
   const buckets: Record<NotificationDateGroupKey, T[]> = {
     today: [],
@@ -449,6 +459,7 @@ export function groupNotificationsByDate<T extends { createdAt: string }>(
   };
 
   for (const item of notifications) {
+    if (!item) continue;
     const parsed = new Date(item.createdAt);
     if (Number.isNaN(parsed.getTime())) {
       buckets.earlier.push(item);

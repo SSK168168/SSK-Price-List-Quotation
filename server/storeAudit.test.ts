@@ -51,6 +51,7 @@ test('DataStore records payment_term changes without duplicate customer+quotatio
   await withTempStore((store) => {
     const cust = store.getSnapshot().customers[0];
     assert.ok(cust);
+    store.upsertCustomer({ id: cust.id, code: cust.code, name: cust.name, ownerUsername: 'user1' }, 'admin', true);
 
     // Direct customer term change logs once
     const directRes = store.upsertCustomer(
@@ -59,6 +60,7 @@ test('DataStore records payment_term changes without duplicate customer+quotatio
         code: cust.code,
         name: cust.name,
         paymentTerm: '60',
+        ownerUsername: 'user1',
       },
       'user1'
     );

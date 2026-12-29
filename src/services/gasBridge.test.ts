@@ -156,6 +156,7 @@ test('invokeRemoteGasDispatch sends text/plain CORS-simple POST and flags HTML a
 });
 
 import { REMOTE_GAS_URL_STORAGE_KEY } from '../shared/gasRemoteHelpers';
+import { syncRemoteGasUrlFromWindowSearch } from './gasBridge';
 
 test('getRemoteGasUrl falls back to embedded DEFAULT_GAS_WEB_APP_URL in Node/SSR environment cleanly', () => {
   assert.equal(getRemoteGasUrl(), DEFAULT_GAS_WEB_APP_URL || null);
@@ -183,6 +184,42 @@ test('getRemoteGasUrl prefers stored URL in localStorage over default URL in bro
   (globalThis as unknown as { window: typeof fakeWindow }).window = fakeWindow;
   try {
     assert.equal(getRemoteGasUrl(), customUrl);
+  } finally {
+    delete (globalThis as unknown as { window?: unknown }).window;
+  }
+});
+
+test('syncRemoteGasUrlFromWindowSearch ignores query-param endpoint hijacking and strips query params', () => {
+  const fakeStore: Record<string, string> = {};
+  let replacedUrl = '';
+  const fakeWindow = {
+    location: {
+      href: 'https://app.vercel.app/?gas=https%3A%2F%2Fscript.google.com%2Fmacros%2Fs%2FAKfycbyEvilFake123456%2Fexec&keep=1',
+      search: '?gas=https%3A%2F%2Fscript.google.com%2Fmacros%2Fs%2FAKfycbyEvilFake123456%2Fexec&keep=1',
+    },
+    localStorage: {
+      getItem: (key: string) => fakeStore[key] || null,
+      setItem: (key: string, val: string) => {
+        fakeStore[key] = val;
+      },
+      removeItem: (key: string) => {
+        delete fakeStore[key];
+      },
+    },
+    history: {
+      replaceState: (_state: unknown, _title: string, url: string) => {
+        replacedUrl = url;
+      },
+    },
+  };
+
+  (globalThis as unknown as { window: typeof fakeWindow }).window = fakeWindow;
+  try {
+    assert.equal(syncRemoteGasUrlFromWindowSearch(), null);
+    assert.equal(fakeStore[REMOTE_GAS_URL_STORAGE_KEY], undefined);
+    assert.equal(replacedUrl.includes('gas='), false);
+    assert.equal(replacedUrl.includes('keep=1'), true);
+    assert.equal(getRemoteGasUrl(), DEFAULT_GAS_WEB_APP_URL || null);
   } finally {
     delete (globalThis as unknown as { window?: unknown }).window;
   }

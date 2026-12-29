@@ -8,6 +8,7 @@ import {
   formatDocumentTitleWithBadge,
   formatGasSheetChangeSummary,
   formatNotificationMessageWithActorName,
+  groupNotificationsByDate,
   isSuperAdminNotificationActor,
   markNotificationsReadOptimistic,
   resolveDevicePopupState,
@@ -459,6 +460,27 @@ test('resolveNotificationNavigationTarget links directly to products, quotations
     }),
     { page: 'audit-log', searchQuery: 'somchai', openDetail: false, notFound: true }
   );
+});
+
+test('notificationHelpers handle malformed non-array inputs and missing readBy safely', () => {
+  const malformedList = [
+    { id: 'n1', createdAt: '2026-05-01T00:00:00.000Z', readBy: undefined },
+    null,
+  ] as unknown as Parameters<typeof computeUnreadCount>[0];
+
+  assert.equal(computeUnreadCount(null as unknown as [], 'alice'), 0);
+  assert.equal(computeUnreadCount(malformedList, 'alice'), 1);
+
+  assert.deepEqual(
+    extractNewUnreadNotifications(malformedList, new Set(), 'alice', true),
+    [malformedList[0]]
+  );
+  assert.deepEqual(
+    markNotificationsReadOptimistic(malformedList, 'alice', 'n1')[0].readBy,
+    ['alice']
+  );
+  assert.deepEqual(deleteNotificationOptimistic(null as unknown as [], 'n1'), []);
+  assert.deepEqual(groupNotificationsByDate(null as unknown as []), []);
 });
 
 

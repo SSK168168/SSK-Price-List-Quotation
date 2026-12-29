@@ -168,7 +168,7 @@ const QuotationA4Page: React.FC<QuotationA4PageProps> = ({
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
-        fontFamily: "'IBM Plex Sans Thai', 'Plus Jakarta Sans', sans-serif",
+        fontFamily: "'Noto Sans Thai', 'IBM Plex Mono', sans-serif",
         fontSize: '12px',
       }}
     >
@@ -790,7 +790,7 @@ const QuotationA4Page: React.FC<QuotationA4PageProps> = ({
   );
 };
 
-export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = ({
+const QuotationA4SheetComponent: React.FC<QuotationA4SheetProps> = ({
   quoteNumber,
   date,
   customerId,
@@ -906,7 +906,7 @@ export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = ({
             fontSize: '12px',
             fontWeight: 600,
             marginBottom: '8px',
-            fontFamily: "'IBM Plex Sans Thai', 'Plus Jakarta Sans', sans-serif",
+            fontFamily: "'Noto Sans Thai', 'IBM Plex Mono', sans-serif",
           }}
         >
           {isEn
@@ -944,3 +944,5 @@ export const QuotationA4Sheet: React.FC<QuotationA4SheetProps> = ({
     </div>
   );
 };
+
+export const QuotationA4Sheet = React.memo(QuotationA4SheetComponent);
