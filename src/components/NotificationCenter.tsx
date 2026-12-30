@@ -18,6 +18,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   ensurePushSubscription,
+  getLastPushSubscriptionError,
   getPushServerDiagnostic,
   isWebPushSupported,
   sendTestPushNotification,
@@ -443,6 +444,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [pushErrorDetail, setPushErrorDetail] = useState('');
   const drawerRef = useRef<HTMLDivElement | null>(null);
 
   const effectivePushStatus =
@@ -482,10 +484,13 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         if (cancelled) return;
         if (res === 'subscribed') {
           setLocalPushStatus('subscribed');
+          setPushErrorDetail('');
         } else if (res === 'unsupported') {
           setLocalPushStatus('unsupported');
+          setPushErrorDetail(getLastPushSubscriptionError());
         } else {
           setLocalPushStatus('unavailable');
+          setPushErrorDetail(getLastPushSubscriptionError());
           const delay = Math.min(15000, 2500 * Math.pow(1.5, attempt));
           retryTimer = window.setTimeout(() => connectPushAuto(attempt + 1), delay);
         }
@@ -526,7 +531,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       setBrowserPerm(result);
       if (result === 'granted' && currentUsername) {
         setLocalPushStatus('connecting');
-        const subResult = await ensurePushSubscription(currentUsername);
+        const subResult = await ensurePushSubscription(currentUsername, { forceRefreshSw: true });
+        setPushErrorDetail(subResult === 'subscribed' ? '' : getLastPushSubscriptionError());
         setLocalPushStatus(
           subResult === 'subscribed'
             ? 'subscribed'
@@ -545,7 +551,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     if (window.Notification.permission !== 'granted') return;
     setPushTestFeedback(null);
     setLocalPushStatus('connecting');
-    const subResult = await ensurePushSubscription(currentUsername);
+    const subResult = await ensurePushSubscription(currentUsername, { forceRefreshSw: true });
+    setPushErrorDetail(subResult === 'subscribed' ? '' : getLastPushSubscriptionError());
     setLocalPushStatus(
       subResult === 'subscribed'
         ? 'subscribed'
@@ -720,6 +727,12 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                     'Notification permission is granted, but background push registration failed. In-app alerts still work.'
                   )}
             </p>
+            {(pushErrorDetail || getLastPushSubscriptionError()) && (
+              <p className="text-[11px] font-mono text-amber-950/85 dark:text-amber-100/90 break-words bg-black/[0.04] dark:bg-black/25 rounded-[8px] px-2.5 py-1.5">
+                {t('สาเหตุ', 'Detail')}: {pushErrorDetail || getLastPushSubscriptionError()}
+                {pushDiag.apiBase ? ` · server: ${pushDiag.apiBase}` : ''}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => void handleRetryPushSubscription()}

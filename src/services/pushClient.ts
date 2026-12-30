@@ -142,6 +142,28 @@ export function isWebPushSupported(): boolean {
 }
 
 const inFlightSubscriptions = new Map<string, Promise<PushRegistrationResult>>();
+let lastPushSubscriptionError = '';
+
+export function getLastPushSubscriptionError(): string {
+  return lastPushSubscriptionError;
+}
+
+function setLastPushError(reason: string): void {
+  lastPushSubscriptionError = reason.trim();
+}
+
+function formatPushErrorDetail(err: unknown): string {
+  if (!err) return 'unknown error';
+  if (typeof err === 'object' && err !== null) {
+    const e = err as { name?: unknown; message?: unknown };
+    const name = typeof e.name === 'string' && e.name ? e.name : '';
+    const msg = typeof e.message === 'string' && e.message ? e.message : '';
+    if (name && msg && !msg.includes(name)) return `${name}: ${msg}`.slice(0, 180);
+    if (msg) return msg.slice(0, 180);
+    if (name) return name;
+  }
+  return String(err).slice(0, 180);
+}
 
 function waitForWorkerActivated(
   worker: ServiceWorker | null | undefined,
@@ -173,33 +195,48 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
+function getBasePath(): string {
+  const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> })?.env;
+  return typeof metaEnv?.BASE_URL === 'string' && metaEnv.BASE_URL ? metaEnv.BASE_URL : '/';
+}
+
+async function registerFallbackPushWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  const basePath = getBasePath();
+  const reg = await navigator.serviceWorker.register(`${basePath}sw-notifications.js`, {
+    scope: basePath,
+    type: 'classic',
+    updateViaCache: 'none',
+  });
+  return reg;
+}
+
 export async function registerAppServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return null;
   if (isGasRuntime() || !('serviceWorker' in navigator)) return null;
   try {
-    let reg = await navigator.serviceWorker.getRegistration();
+    let reg: ServiceWorkerRegistration | null | undefined =
+      await navigator.serviceWorker.getRegistration();
     if (!reg) {
       const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> })?.env;
-      const basePath =
-        typeof metaEnv?.BASE_URL === 'string' && metaEnv.BASE_URL ? metaEnv.BASE_URL : '/';
+      const basePath = getBasePath();
       const swUrl = metaEnv?.DEV ? `${basePath}sw-notifications.js` : `${basePath}sw.js`;
       try {
         reg = await navigator.serviceWorker.register(swUrl, {
           scope: basePath,
           type: 'classic',
+          updateViaCache: 'none',
         });
       } catch {
         // Fallback directly to standalone push worker if sw.js fails to register
-        reg = await navigator.serviceWorker.register(`${basePath}sw-notifications.js`, {
-          scope: basePath,
-          type: 'classic',
-        });
+        reg = await registerFallbackPushWorker();
       }
     } else {
       void reg.update().catch(() => undefined);
     }
-    return reg;
-  } catch {
+    return reg ?? null;
+  } catch (err) {
+    setLastPushError(`SW register: ${formatPushErrorDetail(err)}`);
     return null;
   }
 }
@@ -230,15 +267,26 @@ function sendPushMetaToServiceWorker(
 }
 
 async function getReadyServiceWorkerRegistration(
-  timeoutMs = 10000
+  timeoutMs = 10000,
+  forceFallback = false
 ): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    setLastPushError('เบราว์เซอร์ไม่รองรับ Service Worker');
     return null;
   }
 
-  let reg = await navigator.serviceWorker.getRegistration();
-  if (!reg) {
-    reg = (await registerAppServiceWorker()) ?? undefined;
+  let reg: ServiceWorkerRegistration | undefined | null;
+  if (forceFallback) {
+    try {
+      reg = await registerFallbackPushWorker();
+    } catch (err) {
+      setLastPushError(`SW fallback: ${formatPushErrorDetail(err)}`);
+    }
+  } else {
+    reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) {
+      reg = await registerAppServiceWorker();
+    }
   }
 
   if (reg?.active && reg.active.state === 'activated') {
@@ -253,29 +301,76 @@ async function getReadyServiceWorkerRegistration(
     }
   }
 
-  return Promise.race([
+  const readyReg = await Promise.race([
     navigator.serviceWorker.ready.then((r) => (r?.active ? r : null)),
     new Promise<ServiceWorkerRegistration | null>((resolve) => {
       window.setTimeout(() => resolve(reg?.active ? reg : null), Math.min(timeoutMs, 6000));
     }),
   ]);
+  if (readyReg?.active) return readyReg;
+
+  if (!forceFallback) {
+    try {
+      const fbReg = await registerFallbackPushWorker();
+      const fbWorker = fbReg?.installing || fbReg?.waiting || fbReg?.active;
+      if (fbReg?.active?.state === 'activated') return fbReg;
+      if (fbWorker && (await waitForWorkerActivated(fbWorker, timeoutMs)) && fbReg?.active) {
+        return fbReg;
+      }
+    } catch (err) {
+      setLastPushError(`SW fallback: ${formatPushErrorDetail(err)}`);
+    }
+  }
+
+  setLastPushError('Service Worker ยังไม่พร้อมทำงาน (active = null)');
+  return null;
 }
 
 async function attemptPushSubscriptionOnce(
-  cleanUser: string
+  cleanUser: string,
+  options?: { forceRefreshSw?: boolean }
 ): Promise<PushRegistrationResult> {
-  const keyRes = await fetch(buildPushApiUrl('/api/push/public-key'), {
-    cache: 'no-store',
-  });
-  if (!keyRes.ok) return 'unavailable';
-  const keyData = (await keyRes.json()) as { configured?: boolean; publicKey?: string };
-  if (!keyData.configured || !keyData.publicKey) return 'unavailable';
+  let keyRes: Response;
+  try {
+    keyRes = await fetch(buildPushApiUrl('/api/push/public-key'), {
+      cache: 'no-store',
+    });
+  } catch (err) {
+    setLastPushError(`โหลดกุญแจ VAPID ไม่สำเร็จ: ${formatPushErrorDetail(err)}`);
+    return 'unavailable';
+  }
+  if (!keyRes.ok) {
+    setLastPushError(`เซิร์ฟเวอร์แจ้งเตือนตอบกลับ HTTP ${keyRes.status} (public-key)`);
+    return 'unavailable';
+  }
+  const keyData = (await keyRes.json().catch(() => ({}))) as {
+    configured?: boolean;
+    publicKey?: string;
+  };
+  if (!keyData.configured || !keyData.publicKey) {
+    setLastPushError('เซิร์ฟเวอร์ยังไม่ได้ตั้งค่า VAPID public key');
+    return 'unavailable';
+  }
 
-  const registration = await getReadyServiceWorkerRegistration();
-  if (!registration?.pushManager) return 'unsupported';
-  if (!registration.active) return 'unavailable';
+  const registration = await getReadyServiceWorkerRegistration(
+    10000,
+    Boolean(options?.forceRefreshSw)
+  );
+  if (!registration?.pushManager) {
+    setLastPushError(
+      registration
+        ? 'อุปกรณ์นี้ไม่รองรับ PushManager'
+        : lastPushSubscriptionError || 'ลงทะเบียน Service Worker ไม่สำเร็จ'
+    );
+    return registration ? 'unsupported' : 'unavailable';
+  }
+  if (!registration.active) {
+    setLastPushError('Service Worker ยังไม่ทำงาน (กรุณาปิดแล้วเปิดแอปใหม่)');
+    return 'unavailable';
+  }
 
-  let subscription = await registration.pushManager.getSubscription();
+  let activeReg = registration;
+  let subscription = await activeReg.pushManager.getSubscription();
   if (subscription) {
     const existingKey = subscription.options?.applicationServerKey;
     if (existingKey && !doesVapidKeyMatch(existingKey, keyData.publicKey)) {
@@ -286,34 +381,46 @@ async function attemptPushSubscriptionOnce(
 
   if (!subscription) {
     try {
-      subscription = await registration.pushManager.subscribe({
+      subscription = await activeReg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
       });
-    } catch {
-      // Stale SW state or mismatched prior subscription: refresh SW and retry once cleanly
-      const stale = await registration.pushManager.getSubscription().catch(() => null);
-      if (stale) {
-        await stale.unsubscribe().catch(() => undefined);
+    } catch (firstErr) {
+      // Stale SW state or mismatched prior subscription: refresh SW / fallback and retry once cleanly
+      try {
+        const stale = await activeReg.pushManager.getSubscription().catch(() => null);
+        if (stale) {
+          await stale.unsubscribe().catch(() => undefined);
+        }
+        await activeReg.update().catch(() => undefined);
+        const retryReg =
+          (await getReadyServiceWorkerRegistration(8000, true)) || activeReg;
+        activeReg = retryReg;
+        subscription = await activeReg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+        });
+      } catch (retryErr) {
+        setLastPushError(
+          `pushManager.subscribe ล้มเหลว: ${formatPushErrorDetail(retryErr || firstErr)}`
+        );
+        return 'unavailable';
       }
-      await registration.update().catch(() => undefined);
-      subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
-      });
     }
   }
 
   const subJson = subscription.toJSON();
   const result = await persistPushSubscriptionJson(cleanUser, subJson);
   if (result === 'subscribed') {
-    sendPushMetaToServiceWorker(registration, cleanUser);
+    setLastPushError('');
+    sendPushMetaToServiceWorker(activeReg, cleanUser);
   }
   return result;
 }
 
 export async function ensurePushSubscription(
-  username: string
+  username: string,
+  options?: { forceRefreshSw?: boolean }
 ): Promise<PushRegistrationResult> {
   const cleanUser = String(username || '').trim();
   if (!cleanUser || !isWebPushSupported()) return 'unsupported';
@@ -325,18 +432,18 @@ export async function ensurePushSubscription(
   }
 
   const run = (async (): Promise<PushRegistrationResult> => {
-    const retryDelays = [0, 450, 1200];
+    const retryDelays = options?.forceRefreshSw ? [0] : [0, 450, 1200];
     for (let i = 0; i < retryDelays.length; i += 1) {
       if (retryDelays[i] > 0) {
         await sleep(retryDelays[i]);
       }
       try {
-        const result = await attemptPushSubscriptionOnce(cleanUser);
+        const result = await attemptPushSubscriptionOnce(cleanUser, options);
         if (result === 'subscribed' || result === 'unsupported' || result === 'permission-required') {
           return result;
         }
-      } catch {
-        // retry on transient network or SW activation timing error
+      } catch (err) {
+        setLastPushError(`ข้อผิดพลาดระหว่างลงทะเบียน: ${formatPushErrorDetail(err)}`);
       }
     }
     return 'unavailable';
@@ -356,18 +463,39 @@ export async function persistPushSubscriptionJson(
 ): Promise<PushRegistrationResult> {
   const cleanUser = String(username || '').trim();
   const sessionToken = getSessionToken();
-  if (!cleanUser || !sessionToken || !subJson?.endpoint) return 'unavailable';
+  const apiBase = getPushApiBaseUrl();
+  if (!cleanUser || !subJson?.endpoint) {
+    setLastPushError('ไม่พบข้อมูลผู้ใช้หรือ push endpoint');
+    return 'unavailable';
+  }
+  if (!sessionToken && apiBase) {
+    setLastPushError('ไม่พบ session token สำหรับส่งไปเซิร์ฟเวอร์แจ้งเตือน');
+    return 'unavailable';
+  }
   try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (sessionToken) {
+      headers[SESSION_TOKEN_HEADER] = sessionToken;
+    }
     const saveRes = await fetch(buildPushApiUrl('/api/push/subscribe'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        [SESSION_TOKEN_HEADER]: sessionToken,
-      },
+      headers,
+      ...(!apiBase ? { credentials: 'same-origin' as RequestCredentials } : {}),
       body: JSON.stringify({ subscription: subJson }),
     });
-    return saveRes.ok ? 'subscribed' : 'unavailable';
-  } catch {
+    if (!saveRes.ok) {
+      const errData = (await saveRes.json().catch(() => ({}))) as { message?: string };
+      setLastPushError(
+        errData.message || `บันทึกอุปกรณ์ไม่สำเร็จ (HTTP ${saveRes.status})`
+      );
+      return 'unavailable';
+    }
+    setLastPushError('');
+    return 'subscribed';
+  } catch (err) {
+    setLastPushError(`ส่งข้อมูลสมัครแจ้งเตือนไม่สำเร็จ: ${formatPushErrorDetail(err)}`);
     return 'unavailable';
   }
 }

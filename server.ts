@@ -1985,12 +1985,35 @@ export async function startServer(options: StartServerOptions = {}) {
   app.post('/api/push/subscribe', (req, res) => {
     const actor = resolvePushActor(req);
     if (!actor) {
-      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      console.warn('[push] Rejected subscribe: unauthorized (401)');
+      res.status(401).json({ success: false, message: 'Session หมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่' });
       return;
     }
     const subscription = req.body?.subscription ?? req.body;
     if (!isValidPushSubscriptionInput(subscription)) {
-      res.status(400).json({ success: false, message: 'ข้อมูลการสมัครแจ้งเตือนไม่ถูกต้อง' });
+      let hostHint = 'unknown';
+      const rawEndpoint =
+        subscription && typeof subscription === 'object' && 'endpoint' in subscription
+          ? String((subscription as { endpoint?: unknown }).endpoint || '').trim()
+          : '';
+      try {
+        if (rawEndpoint) hostHint = new URL(rawEndpoint).hostname.toLowerCase();
+      } catch {
+        hostHint = 'invalid-url';
+      }
+      const hasKeys =
+        Boolean(subscription && typeof subscription === 'object' && 'keys' in subscription) &&
+        Boolean((subscription as { keys?: { p256dh?: unknown; auth?: unknown } }).keys?.p256dh) &&
+        Boolean((subscription as { keys?: { p256dh?: unknown; auth?: unknown } }).keys?.auth);
+      const reason = !rawEndpoint
+        ? 'ไม่พบ push endpoint จากเบราว์เซอร์'
+        : !isValidPushEndpoint(rawEndpoint)
+          ? `Push service host ไม่รองรับ (${hostHint})`
+          : !hasKeys
+            ? 'ข้อมูลกุญแจเข้ารหัส (p256dh/auth) ไม่ครบ'
+            : 'ข้อมูลการสมัครแจ้งเตือนไม่ถูกต้อง';
+      console.warn(`[push] Rejected subscribe for ${actor.username}: ${reason}`);
+      res.status(400).json({ success: false, message: reason });
       return;
     }
     pushService.subscribe(actor.username, subscription);
@@ -3118,6 +3141,12 @@ export async function startServer(options: StartServerOptions = {}) {
           res.send('export default function registerDevSW() {}\n');
         });
       }
+      // Prevent Vite SPA fallback from returning index.html for /sw.js in dev mode
+      app.get(['/sw.js', '/sw-notifications.js'], (_req, res) => {
+        res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.sendFile(path.resolve(process.cwd(), 'public', 'sw-notifications.js'));
+      });
       app.use(vite.middlewares);
     } else {
       const distDir = path.resolve(process.cwd(), 'dist');
