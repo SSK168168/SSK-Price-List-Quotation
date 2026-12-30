@@ -18,7 +18,10 @@ import {
   upsertFallbackBackorder,
 } from './backorderLocalFallback';
 import {
+  applyRenewedSessionToken,
+  getSessionGeneration,
   getSessionToken,
+  RENEWED_SESSION_TOKEN_HEADER,
   SESSION_TOKEN_HEADER,
 } from './sessionAuth';
 import type {
@@ -90,6 +93,16 @@ async function apiFetch<T>(
   googleAccessToken?: string | null
 ): Promise<T> {
   const sessionToken = getSessionToken();
+  const sessionGeneration = getSessionGeneration();
+  const maybeApplyGasRenewedToken = (payload: unknown) => {
+    if (payload && typeof payload === 'object' && 'renewedSessionToken' in payload) {
+      applyRenewedSessionToken((payload as Record<string, unknown>).renewedSessionToken, {
+        requestToken: sessionToken,
+        requestGeneration: sessionGeneration,
+        expectedUsername: username,
+      });
+    }
+  };
   if (isGasRuntime()) {
     const raw = await invokeGasDispatch({
       method: (options.method || 'GET').toUpperCase(),
@@ -109,6 +122,7 @@ async function apiFetch<T>(
         parsed.error.nextQuoteNumber
       );
     }
+    maybeApplyGasRenewedToken(parsed.data);
     return parsed.data;
   }
 
@@ -137,6 +151,7 @@ async function apiFetch<T>(
           parsed.error.nextQuoteNumber
         );
       }
+      maybeApplyGasRenewedToken(parsed.data);
       return parsed.data;
     } catch (err) {
       if (err instanceof ApiRequestError) throw err;
@@ -187,6 +202,7 @@ async function apiFetch<T>(
             parsed.error.nextQuoteNumber
           );
         }
+        maybeApplyGasRenewedToken(parsed.data);
         return parsed.data;
       }
       throw new ApiRequestError(
@@ -203,6 +219,14 @@ async function apiFetch<T>(
         Boolean(data?.conflict),
         typeof data?.nextQuoteNumber === 'string' ? data.nextQuoteNumber : undefined
       );
+    }
+    const renewedHeaderToken = res.headers?.get?.(RENEWED_SESSION_TOKEN_HEADER);
+    if (renewedHeaderToken) {
+      applyRenewedSessionToken(renewedHeaderToken, {
+        requestToken: sessionToken,
+        requestGeneration: sessionGeneration,
+        expectedUsername: username,
+      });
     }
     return data as T;
   } catch (err) {
@@ -530,6 +554,7 @@ async function fetchSameOriginBackorder<T>(
 ): Promise<T | null> {
   if (typeof window === 'undefined' || isGasRuntime()) return null;
   const sessionToken = getSessionToken();
+  const sessionGeneration = getSessionGeneration();
   if (!sessionToken) return null;
   try {
     const res = await fetch(url, {
@@ -545,6 +570,14 @@ async function fetchSameOriginBackorder<T>(
     const parsed = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
     if (!res.ok || !parsed || parsed.success === false) {
       return null;
+    }
+    const renewedHeaderToken = res.headers?.get?.(RENEWED_SESSION_TOKEN_HEADER);
+    if (renewedHeaderToken) {
+      applyRenewedSessionToken(renewedHeaderToken, {
+        requestToken: sessionToken,
+        requestGeneration: sessionGeneration,
+        expectedUsername: username,
+      });
     }
     return parsed as T;
   } catch {
@@ -856,6 +889,7 @@ export async function createServerExportDownloadUrl(
   }
 
   const sessionToken = getSessionToken();
+  const sessionGeneration = getSessionGeneration();
   if (!sessionToken) return null;
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -872,6 +906,14 @@ export async function createServerExportDownloadUrl(
       signal: controller?.signal,
     });
     if (!res.ok) return null;
+    const renewedHeaderToken = res.headers?.get?.(RENEWED_SESSION_TOKEN_HEADER);
+    if (renewedHeaderToken) {
+      applyRenewedSessionToken(renewedHeaderToken, {
+        requestToken: sessionToken,
+        requestGeneration: sessionGeneration,
+        expectedUsername: explicitUsername,
+      });
+    }
     const data = (await res.json()) as { success?: boolean; downloadUrl?: string };
     return data?.success && typeof data.downloadUrl === 'string' ? data.downloadUrl : null;
   } catch {

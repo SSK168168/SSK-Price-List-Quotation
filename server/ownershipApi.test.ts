@@ -930,3 +930,163 @@ test('WebSocket heartbeat terminates unresponsive sockets and /api/sync reflects
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('Express API auto-renews valid tokens older than 1h and rejects expired, revoked, tokenVersion-mismatched, and inactive tokens', async () => {
+  const { RENEWED_SESSION_TOKEN_HEADER, verifySessionToken } = await import('./sessionToken.ts');
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ssk-renew-api-'));
+  const dbPath = path.join(tempDir, 'db.json');
+  const store = new DataStore(dbPath);
+  const secret = 'ssk-renew-test-secret-0123456789abcdef';
+  const running = await startServer({
+    store,
+    port: 0,
+    sessionSecret: secret,
+    disableVite: true,
+    disableBackgroundSync: true,
+    gasMirrorUrl: null,
+  });
+
+  try {
+    const addr = running.server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const ONE_HOUR = 60 * 60 * 1000;
+    const now = Date.now();
+
+    store.saveUser(
+      {
+        username: 'renewuser',
+        password: 'StrongPassword!1',
+        role: 'Sale',
+        name: 'Renew User',
+        status: 'Active',
+      },
+      'admin'
+    );
+    const activeRecord = store.getSafeUserByUsername('renewuser')!;
+
+    // 1. Fresh token (10 min old) -> 200 OK, NO renewal header
+    const freshToken = signSessionToken({
+      username: 'renewuser',
+      role: 'Sale',
+      tokenVersion: activeRecord.tokenVersion,
+      nowMs: now - 10 * 60 * 1000,
+      secret,
+    }).token;
+    const freshRes = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: freshToken },
+    });
+    assert.equal(freshRes.status, 200);
+    assert.equal(freshRes.headers.get(RENEWED_SESSION_TOKEN_HEADER), null);
+
+    // 2. Token issued 2 hours ago -> 200 OK AND valid renewed token header
+    const twoHourToken = signSessionToken({
+      username: 'renewuser',
+      role: 'Sale',
+      tokenVersion: activeRecord.tokenVersion,
+      nowMs: now - 2 * ONE_HOUR,
+      secret,
+    }).token;
+    const renewRes = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: twoHourToken },
+    });
+    assert.equal(renewRes.status, 200);
+    const renewedHeader = renewRes.headers.get(RENEWED_SESSION_TOKEN_HEADER);
+    assert.ok(renewedHeader && renewedHeader.startsWith('ssk1.'));
+    assert.notEqual(renewedHeader, twoHourToken);
+    const verifiedRenewed = verifySessionToken(renewedHeader, { secret });
+    assert.equal(verifiedRenewed.valid, true);
+    if (verifiedRenewed.valid) {
+      assert.equal(verifiedRenewed.username, 'renewuser');
+      assert.equal(verifiedRenewed.tokenVersion, activeRecord.tokenVersion);
+    }
+
+    // 3. Token issued 23 hours ago -> still valid and renewed
+    const h23Token = signSessionToken({
+      username: 'renewuser',
+      role: 'Sale',
+      tokenVersion: activeRecord.tokenVersion,
+      nowMs: now - 23 * ONE_HOUR,
+      secret,
+    }).token;
+    const h23Res = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: h23Token },
+    });
+    assert.equal(h23Res.status, 200);
+    assert.ok(h23Res.headers.get(RENEWED_SESSION_TOKEN_HEADER));
+
+    // 4. Token issued 25 hours ago -> 401 and NO renewal header
+    const h25Token = signSessionToken({
+      username: 'renewuser',
+      role: 'Sale',
+      tokenVersion: activeRecord.tokenVersion,
+      nowMs: now - 25 * ONE_HOUR,
+      secret,
+    }).token;
+    const h25Res = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: h25Token },
+    });
+    assert.equal(h25Res.status, 401);
+    assert.equal(h25Res.headers.get(RENEWED_SESSION_TOKEN_HEADER), null);
+
+    // 5. Logout revokes token -> subsequent call returns 401 and NO renewal header
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { [SESSION_TOKEN_HEADER]: renewedHeader },
+    });
+    assert.equal(logoutRes.status, 200);
+    assert.equal(logoutRes.headers.get(RENEWED_SESSION_TOKEN_HEADER), null);
+    const afterLogoutRes = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: renewedHeader },
+    });
+    assert.equal(afterLogoutRes.status, 401);
+    assert.equal(afterLogoutRes.headers.get(RENEWED_SESSION_TOKEN_HEADER), null);
+
+    // 6. Password reset bumps tokenVersion -> old 2h token gets 401 and NO renewal header
+    store.saveUser(
+      {
+        id: activeRecord.id,
+        username: 'renewuser',
+        password: 'NewStrongPassword!2',
+        role: 'Sale',
+        name: 'Renew User',
+        status: 'Active',
+      },
+      'admin'
+    );
+    const mismatchRes = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: twoHourToken },
+    });
+    assert.equal(mismatchRes.status, 401);
+    assert.equal(mismatchRes.headers.get(RENEWED_SESSION_TOKEN_HEADER), null);
+
+    // 7. Inactive account -> 401 and NO renewal header
+    const updatedUser = store.getSafeUserByUsername('renewuser')!;
+    const validBeforeDeactivate = signSessionToken({
+      username: 'renewuser',
+      role: 'Sale',
+      tokenVersion: updatedUser.tokenVersion,
+      nowMs: now - 2 * ONE_HOUR,
+      secret,
+    }).token;
+    store.saveUser(
+      {
+        id: updatedUser.id,
+        username: 'renewuser',
+        role: 'Sale',
+        name: 'Renew User',
+        status: 'Inactive',
+      },
+      'admin'
+    );
+    const inactiveRes = await fetch(`${baseUrl}/api/sync`, {
+      headers: { [SESSION_TOKEN_HEADER]: validBeforeDeactivate },
+    });
+    assert.equal(inactiveRes.status, 401);
+    assert.equal(inactiveRes.headers.get(RENEWED_SESSION_TOKEN_HEADER), null);
+  } finally {
+    await running.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+

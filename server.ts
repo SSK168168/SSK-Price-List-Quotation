@@ -35,11 +35,13 @@ import { pathToFileURL } from 'node:url';
 import { store as defaultStore, DataStore } from './server/store.ts';
 import {
   DEFAULT_SESSION_TTL_MS,
+  RENEWED_SESSION_TOKEN_HEADER,
   SESSION_TOKEN_HEADER,
   hashSessionToken,
   isSessionTokenRevoked,
   resolveSessionSecret,
   revokeSessionToken,
+  shouldRenewSessionToken,
   signSessionToken,
   verifySessionToken,
 } from './server/sessionToken.ts';
@@ -887,9 +889,28 @@ export async function startServer(options: StartServerOptions = {}) {
     const verified = verifySessionToken(token, { secret: sessionSecret });
     if (!verified.valid) return null;
     const activeUser = store.getSafeUserByUsername(verified.username);
-    if (!activeUser) return null;
+    if (!activeUser || activeUser.status !== 'Active') return null;
     if ((verified.tokenVersion ?? 1) !== (activeUser.tokenVersion ?? 1)) {
       return null;
+    }
+    const res = req.res;
+    if (
+      res &&
+      !res.headersSent &&
+      !res.locals?.sskSessionRenewed &&
+      req.path !== '/api/auth/logout' &&
+      req.path !== '/api/auth/login' &&
+      shouldRenewSessionToken(verified.iat)
+    ) {
+      const renewed = signSessionToken({
+        username: activeUser.username,
+        role: activeUser.role,
+        tokenVersion: activeUser.tokenVersion,
+        secret: sessionSecret,
+      });
+      res.setHeader(RENEWED_SESSION_TOKEN_HEADER, renewed.token);
+      res.setHeader('Set-Cookie', buildSessionCookieHeader(renewed.token, req, false));
+      res.locals.sskSessionRenewed = true;
     }
     return { username: activeUser.username, role: activeUser.role };
   }

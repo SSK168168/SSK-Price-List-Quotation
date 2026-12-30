@@ -3381,3 +3381,95 @@ test('GAS security & parity: login throttle ignores clientId, legacy password au
   assert.equal(gasTotalNoVat, tsTotalNoVat);
 });
 
+test('GAS session TTL is 1 day (23h valid, 25h expired) and auto-renews via renewedSessionToken after 1h safely', () => {
+  const { gas, sheets } = createMockGasEnvironment({
+    'Price list': [['รหัสสินค้า', 'ชื่อสินค้า', 'บรรจุ', 'หน่วย', 'ราคา', 'ส่วนลด', 'เงินสด', 'หมายเหตุ', 'หมวด']],
+    'ลูกค้า': [['รหัสลูกค้า', 'ชื่อลูกค้า', 'ที่อยู่', 'เลขผู้เสียภาษี', 'เบอร์ติดต่อ', 'ขนส่ง', 'เครดิต', 'สาขา', 'ผู้รับผิดชอบ']],
+    QuotationHistory: [['เลขที่ใบเสนอราคา', 'วันที่', 'รหัสลูกค้า', 'ชื่อลูกค้า', 'รวมสุทธิ', 'VAT', 'รายการสินค้า']],
+    Users: [
+      ['username', 'password', 'role', 'name', 'status', 'phone'],
+      ['admin', 'StrongAdmin!1', 'Super Admin', 'Admin', 'Active', ''],
+      ['sale1', 'StrongSale!1', 'Sale', 'Sale 1', 'Active', ''],
+    ],
+  });
+
+  const gasInternals = gas as unknown as {
+    SESSION_TOKEN_TTL_MS: number;
+    SESSION_TOKEN_RENEW_AFTER_MS: number;
+    base64UrlEncodeStr_: (s: string) => string;
+    base64UrlEncodeBytes_: (b: Buffer | number[]) => string;
+    getGasSessionSecret_: () => string;
+    verifyGasSessionToken_: (t: string) => { valid: boolean; reason?: string; username?: string; iat?: number | null };
+    bumpUserTokenVersionGas_: (u: string) => number;
+  };
+  const utilities = (gas as unknown as {
+    Utilities: { computeHmacSha256Signature: (v: string, k: string) => Buffer };
+  }).Utilities;
+
+  const ONE_HOUR = 60 * 60 * 1000;
+  assert.equal(gasInternals.SESSION_TOKEN_TTL_MS, 24 * ONE_HOUR);
+  assert.equal(gasInternals.SESSION_TOKEN_RENEW_AFTER_MS, ONE_HOUR);
+
+  const mintWithTimes = (username: string, iat: number, exp: number, ver = 1) => {
+    const payload = { sub: username, role: 'Sale', ver, iat, exp, iss: 'ssk-gas' };
+    const seg = gasInternals.base64UrlEncodeStr_(JSON.stringify(payload));
+    const signingInput = `ssk1.${seg}`;
+    const sig = gasInternals.base64UrlEncodeBytes_(
+      utilities.computeHmacSha256Signature(signingInput, gasInternals.getGasSessionSecret_())
+    );
+    return `${signingInput}.${sig}`;
+  };
+
+  const now = Date.now();
+
+  // 1. Fresh token (10 min old) -> 200 OK, NO renewedSessionToken
+  const freshTok = mintWithTimes('sale1', now - 10 * 60 * 1000, now - 10 * 60 * 1000 + 24 * ONE_HOUR);
+  const freshRes = gas.gasApiDispatch({ method: 'GET', path: '/api/sync', sessionToken: freshTok });
+  assert.equal(freshRes.success, true);
+  assert.equal(freshRes.renewedSessionToken, undefined);
+
+  // 2. 23h-old token -> still valid AND returns renewedSessionToken
+  const h23Tok = mintWithTimes('sale1', now - 23 * ONE_HOUR, now + ONE_HOUR);
+  const h23Res = gas.gasApiDispatch({ method: 'GET', path: '/api/sync', sessionToken: h23Tok });
+  assert.equal(h23Res.success, true);
+  const renewedTok = String(h23Res.renewedSessionToken || '');
+  assert.ok(renewedTok.startsWith('ssk1.'));
+  assert.notEqual(renewedTok, h23Tok);
+  const verifiedRenewed = gasInternals.verifyGasSessionToken_(renewedTok);
+  assert.equal(verifiedRenewed.valid, true);
+  assert.equal(verifiedRenewed.username, 'sale1');
+
+  // 3. Logout never emits renewedSessionToken
+  const logoutRes = gas.gasApiDispatch({ method: 'POST', path: '/api/auth/logout', sessionToken: h23Tok });
+  assert.equal(logoutRes.success, true);
+  assert.equal(logoutRes.renewedSessionToken, undefined);
+
+  // 4. 25h-old token -> 401 and NO renewedSessionToken
+  const h25Tok = mintWithTimes('sale1', now - 25 * ONE_HOUR, now - ONE_HOUR);
+  const h25Res = gas.gasApiDispatch({ method: 'GET', path: '/api/sync', sessionToken: h25Tok });
+  assert.equal(h25Res.success, false);
+  assert.equal(h25Res.status, 401);
+  assert.equal(h25Res.renewedSessionToken, undefined);
+
+  // 5. tokenVersion mismatch -> 401 and NO renewedSessionToken
+  gasInternals.bumpUserTokenVersionGas_('sale1');
+  const mismatchRes = gas.gasApiDispatch({ method: 'GET', path: '/api/sync', sessionToken: h23Tok });
+  assert.equal(mismatchRes.success, false);
+  assert.equal(mismatchRes.status, 401);
+  assert.equal(mismatchRes.renewedSessionToken, undefined);
+
+  // 6. Inactive account -> 401 and NO renewedSessionToken
+  const newVerTok = mintWithTimes('sale1', now - 2 * ONE_HOUR, now + 22 * ONE_HOUR, 2);
+  sheets.get('Users')!.rows[2][4] = 'Inactive';
+  (gas as unknown as { invalidateEntityCache_: (ssId: string, kind: string, tabName: string) => void }).invalidateEntityCache_(
+    'mock-sheet-id-123456789012345',
+    'users',
+    'Users'
+  );
+  const inactiveRes = gas.gasApiDispatch({ method: 'GET', path: '/api/sync?fresh=1', sessionToken: newVerTok });
+  assert.equal(inactiveRes.success, false);
+  assert.equal(inactiveRes.status, 401);
+  assert.equal(inactiveRes.renewedSessionToken, undefined);
+});
+
+

@@ -98,3 +98,49 @@ test('signSessionToken and verifySessionToken preserve tokenVersion claim', () =
     assert.equal(verified.tokenVersion, 4);
   }
 });
+
+test('DEFAULT_SESSION_TTL_MS is 1 day: 23h token is valid, 25h token is expired, and renewal triggers after 1 hour', async () => {
+  const {
+    DEFAULT_SESSION_TTL_MS,
+    SESSION_RENEW_AFTER_MS,
+    shouldRenewSessionToken,
+  } = await import('./sessionToken.ts');
+
+  const ONE_HOUR = 60 * 60 * 1000;
+  assert.equal(DEFAULT_SESSION_TTL_MS, 24 * ONE_HOUR);
+  assert.equal(SESSION_RENEW_AFTER_MS, ONE_HOUR);
+
+  const issuedAt = 1_700_000_000_000;
+  const issued = signSessionToken({
+    username: 'saleA',
+    role: 'Sale',
+    nowMs: issuedAt,
+    secret: TEST_SECRET,
+  });
+
+  // 23 hours old -> still valid and eligible for renewal
+  const at23h = verifySessionToken(issued.token, {
+    nowMs: issuedAt + 23 * ONE_HOUR,
+    secret: TEST_SECRET,
+  });
+  assert.equal(at23h.valid, true);
+  if (at23h.valid) {
+    assert.equal(shouldRenewSessionToken(at23h.iat, issuedAt + 23 * ONE_HOUR), true);
+  }
+
+  // 25 hours old -> expired
+  const at25h = verifySessionToken(issued.token, {
+    nowMs: issuedAt + 25 * ONE_HOUR,
+    secret: TEST_SECRET,
+  });
+  assert.equal(at25h.valid, false);
+  if (!at25h.valid) {
+    assert.equal(at25h.reason, 'expired');
+  }
+
+  // Renewal threshold checks
+  assert.equal(shouldRenewSessionToken(issuedAt, issuedAt + 59 * 60 * 1000), false);
+  assert.equal(shouldRenewSessionToken(issuedAt, issuedAt + ONE_HOUR), true);
+  assert.equal(shouldRenewSessionToken(undefined, issuedAt + 2 * ONE_HOUR), false);
+});
+

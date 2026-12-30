@@ -5,8 +5,10 @@ import { normalizeRoleName } from '../src/shared/quotationMath.ts';
 import type { UserRole } from '../src/shared/types.ts';
 
 export const SESSION_TOKEN_HEADER = 'x-session-token';
+export const RENEWED_SESSION_TOKEN_HEADER = 'x-renewed-session-token';
 export const SESSION_TOKEN_PREFIX = 'ssk1';
-export const DEFAULT_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const DEFAULT_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+export const SESSION_RENEW_AFTER_MS = 60 * 60 * 1000;
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const SESSION_SECRET_PATH = path.join(DATA_DIR, '.session-secret');
@@ -223,6 +225,19 @@ export function verifySessionToken(
     iat: parsed.iat,
     exp: parsed.exp,
   };
+}
+
+export function shouldRenewSessionToken(
+  iatMs: unknown,
+  nowMs = Date.now(),
+  renewAfterMs = SESSION_RENEW_AFTER_MS
+): boolean {
+  if (typeof iatMs !== 'number' || !Number.isFinite(iatMs)) return false;
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false;
+  if (typeof renewAfterMs !== 'number' || !Number.isFinite(renewAfterMs) || renewAfterMs <= 0) {
+    return false;
+  }
+  return nowMs - iatMs >= renewAfterMs;
 }
 
 const MAX_REVOKED_TOKENS = 5000;

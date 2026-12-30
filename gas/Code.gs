@@ -128,7 +128,8 @@ var PROP_GAS_MIRROR_SECRET = 'GAS_MIRROR_SECRET';
 var PROP_SESSION_SECRET = 'SSK_SESSION_SECRET';
 var PROP_USER_TOKEN_VERSIONS = 'SSK_USER_TOKEN_VERSIONS';
 var SESSION_TOKEN_PREFIX = 'ssk1';
-var SESSION_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+var SESSION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+var SESSION_TOKEN_RENEW_AFTER_MS = 60 * 60 * 1000;
 var PASSWORD_HASH_PREFIX_ = '$ssk-pbkdf2$';
 var PASSWORD_PBKDF2_ITERATIONS_ = 10000;
 var SUPABASE_BATCH_SIZE = 500;
@@ -1161,8 +1162,18 @@ function verifyGasSessionToken_(rawToken) {
       typeof parsed.ver === 'number' && isFinite(parsed.ver) && parsed.ver >= 1
         ? Math.floor(parsed.ver)
         : 1,
+    iat:
+      typeof parsed.iat === 'number' && isFinite(parsed.iat)
+        ? parsed.iat
+        : null,
     exp: parsed.exp
   };
+}
+
+function shouldRenewGasSessionToken_(iatMs, nowMs) {
+  if (typeof iatMs !== 'number' || !isFinite(iatMs)) return false;
+  var current = typeof nowMs === 'number' && isFinite(nowMs) ? nowMs : new Date().getTime();
+  return current - iatMs >= SESSION_TOKEN_RENEW_AFTER_MS;
 }
 
 function isValidGasMirrorSecret_(providedSecret) {
@@ -1595,10 +1606,16 @@ function gasApiDispatch(request) {
     var mapping = getResolvedMapping_(ss);
     var authedUsername = tokenVerification.valid ? tokenVerification.username : reqUsername;
     var actor = getActor_(ss, mapping, authedUsername);
-    if (!actor) {
+    if (!actor || actor.status !== 'Active') {
       return errRes_(401, 'กรุณาเข้าสู่ระบบ');
     }
 
+    var shouldAttemptRenew =
+      tokenVerification.valid &&
+      !isTrustedMirror &&
+      shouldRenewGasSessionToken_(tokenVerification.iat, new Date().getTime());
+
+    var dispatchRes = (function () {
     if (method === 'POST' && path === '/api/presence/ping') {
       return {
         success: true,
@@ -1954,6 +1971,32 @@ function gasApiDispatch(request) {
     }
 
     return errRes_(404, 'ไม่พบ Endpoint: ' + method + ' ' + path);
+    })();
+
+    if (
+      shouldAttemptRenew &&
+      dispatchRes &&
+      typeof dispatchRes === 'object' &&
+      dispatchRes.success !== false &&
+      (typeof dispatchRes.status !== 'number' || dispatchRes.status < 400)
+    ) {
+      var currentActor = getActor_(ss, mapping, tokenVerification.username);
+      var currentTokenVersion = getUserTokenVersionGas_(tokenVerification.username);
+      if (
+        currentActor &&
+        currentActor.status === 'Active' &&
+        (tokenVerification.tokenVersion || 1) === currentTokenVersion
+      ) {
+        var renewedSession = signGasSessionToken_(
+          currentActor.username,
+          currentActor.role,
+          undefined,
+          currentTokenVersion
+        );
+        dispatchRes.renewedSessionToken = renewedSession.token;
+      }
+    }
+    return dispatchRes;
   } catch (err) {
     return errRes_(500, err && err.message ? String(err.message) : 'เกิดข้อผิดพลาดใน Google Apps Script');
   } finally {
@@ -5149,7 +5192,7 @@ function handleLogin_(body, clientId) {
                         var upgradedHash = hashPasswordGas_(pwd);
                         uSheet.getRange(rIdx + 1, pCol + 1, 1, 1).setValues([[upgradedHash]]);
                         users[i].password = upgradedHash;
-                        invalidateEntityCache_(ss.getId(), 'users');
+                        invalidateEntityCache_(ss.getId(), 'users', mapping.users);
                         break;
                       }
                     }
