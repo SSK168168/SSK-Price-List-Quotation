@@ -71,13 +71,15 @@ export function resolveSessionSecret(overrideSecret?: string): string {
   }
 }
 
+export type SessionTokenIssuer = 'ssk-express' | 'ssk-gas';
+
 export interface SessionTokenPayload {
   sub: string;
   role: UserRole;
   ver?: number;
   iat: number;
   exp: number;
-  iss: 'ssk-express';
+  iss: SessionTokenIssuer;
 }
 
 export interface SignedSessionResult {
@@ -91,6 +93,7 @@ export type VerifySessionResult =
       valid: true;
       username: string;
       role: UserRole;
+      issuer: SessionTokenIssuer;
       tokenVersion?: number;
       iat: number;
       exp: number;
@@ -151,7 +154,11 @@ export function signSessionToken(params: {
 
 export function verifySessionToken(
   rawToken: unknown,
-  options: { nowMs?: number; secret?: string } = {}
+  options: {
+    nowMs?: number;
+    secret?: string;
+    allowedIssuers?: ReadonlyArray<SessionTokenIssuer>;
+  } = {}
 ): VerifySessionResult {
   if (typeof rawToken !== 'string') {
     return { valid: false, reason: 'missing' };
@@ -196,9 +203,15 @@ export function verifySessionToken(
   }
 
   const username = typeof parsed.sub === 'string' ? parsed.sub.trim() : '';
+  const allowedIssuers: ReadonlyArray<SessionTokenIssuer> =
+    options.allowedIssuers && options.allowedIssuers.length > 0
+      ? options.allowedIssuers
+      : ['ssk-express'];
+  const issuer = parsed.iss;
   if (
     !username ||
-    parsed.iss !== 'ssk-express' ||
+    (issuer !== 'ssk-express' && issuer !== 'ssk-gas') ||
+    !allowedIssuers.includes(issuer) ||
     typeof parsed.iat !== 'number' ||
     !Number.isFinite(parsed.iat) ||
     typeof parsed.exp !== 'number' ||
@@ -219,6 +232,7 @@ export function verifySessionToken(
     valid: true,
     username,
     role: normalizeRoleName(parsed.role),
+    issuer,
     ...(typeof parsed.ver === 'number' && Number.isFinite(parsed.ver)
       ? { tokenVersion: Math.max(1, Math.floor(parsed.ver)) }
       : {}),

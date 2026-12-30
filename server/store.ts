@@ -661,6 +661,15 @@ export class DataStore {
     };
   }
 
+  public hasInactiveUserByUsername(username: string): boolean {
+    const target = String(username || '').trim().toLowerCase();
+    if (!target) return false;
+    const found = this.state.users.find(
+      (u) => u.username.trim().toLowerCase() === target
+    );
+    return Boolean(found && found.status === 'Inactive');
+  }
+
   public authenticate(username: string, password: string) {
     const uIn = String(username || '').trim();
     const pIn = String(password || '').trim();

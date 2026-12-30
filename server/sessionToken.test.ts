@@ -144,3 +144,105 @@ test('DEFAULT_SESSION_TTL_MS is 1 day: 23h token is valid, 25h token is expired,
   assert.equal(shouldRenewSessionToken(undefined, issuedAt + 2 * ONE_HOUR), false);
 });
 
+test('verifySessionToken rejects ssk-gas issuer by default and accepts it when explicitly allowed (including Thai UTF-8 username)', async () => {
+  const crypto = await import('node:crypto');
+  const toB64Url = (buf: Buffer) =>
+    buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+
+  const signLikeGas = (payload: Record<string, unknown>, secret: string) => {
+    const seg = toB64Url(Buffer.from(JSON.stringify(payload), 'utf8'));
+    const signingInput = `ssk1.${seg}`;
+    const sig = toB64Url(crypto.createHmac('sha256', secret).update(signingInput).digest());
+    return `${signingInput}.${sig}`;
+  };
+
+  const now = 1_700_000_000_000;
+  const gasToken = signLikeGas(
+    {
+      sub: 'System',
+      role: 'Super Admin',
+      ver: 2,
+      iat: now,
+      exp: now + 86_400_000,
+      iss: 'ssk-gas',
+    },
+    TEST_SECRET
+  );
+
+  // Default behavior stays strict (ssk-express only)
+  const defaultCheck = verifySessionToken(gasToken, {
+    nowMs: now + 5_000,
+    secret: TEST_SECRET,
+  });
+  assert.equal(defaultCheck.valid, false);
+  if (!defaultCheck.valid) assert.equal(defaultCheck.reason, 'invalid-claims');
+
+  // Explicit push allowlist accepts valid GAS token
+  const allowedCheck = verifySessionToken(gasToken, {
+    nowMs: now + 5_000,
+    secret: TEST_SECRET,
+    allowedIssuers: ['ssk-express', 'ssk-gas'],
+  });
+  assert.equal(allowedCheck.valid, true);
+  if (allowedCheck.valid) {
+    assert.equal(allowedCheck.username, 'System');
+    assert.equal(allowedCheck.role, 'Super Admin');
+    assert.equal(allowedCheck.issuer, 'ssk-gas');
+    assert.equal(allowedCheck.tokenVersion, 2);
+  }
+
+  // Wrong secret still fails signature
+  const wrongSecretCheck = verifySessionToken(gasToken, {
+    nowMs: now + 5_000,
+    secret: 'wrong-secret-0123456789abcdef',
+    allowedIssuers: ['ssk-express', 'ssk-gas'],
+  });
+  assert.equal(wrongSecretCheck.valid, false);
+  if (!wrongSecretCheck.valid) assert.equal(wrongSecretCheck.reason, 'signature');
+
+  // Unknown issuer is always rejected
+  const evilToken = signLikeGas(
+    {
+      sub: 'admin',
+      role: 'Super Admin',
+      ver: 1,
+      iat: now,
+      exp: now + 86_400_000,
+      iss: 'ssk-evil',
+    },
+    TEST_SECRET
+  );
+  const evilCheck = verifySessionToken(evilToken, {
+    nowMs: now + 5_000,
+    secret: TEST_SECRET,
+    allowedIssuers: ['ssk-express', 'ssk-gas'],
+  });
+  assert.equal(evilCheck.valid, false);
+  if (!evilCheck.valid) assert.equal(evilCheck.reason, 'invalid-claims');
+
+  // Thai UTF-8 username parity
+  const thaiGasToken = signLikeGas(
+    {
+      sub: 'สมชาย',
+      role: 'Sale',
+      ver: 1,
+      iat: now,
+      exp: now + 86_400_000,
+      iss: 'ssk-gas',
+    },
+    TEST_SECRET
+  );
+  const thaiCheck = verifySessionToken(thaiGasToken, {
+    nowMs: now + 5_000,
+    secret: TEST_SECRET,
+    allowedIssuers: ['ssk-express', 'ssk-gas'],
+  });
+  assert.equal(thaiCheck.valid, true);
+  if (thaiCheck.valid) {
+    assert.equal(thaiCheck.username, 'สมชาย');
+    assert.equal(thaiCheck.role, 'Sale');
+    assert.equal(thaiCheck.issuer, 'ssk-gas');
+  }
+});
+
+

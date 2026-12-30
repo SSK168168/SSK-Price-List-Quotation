@@ -1930,18 +1930,105 @@ export async function startServer(options: StartServerOptions = {}) {
 
   // Web Push (VAPID) for closed-app notifications & accurate unread badge counts
   const pushDispatchTimestamps = new Map<string, number[]>();
-  const resolvePushActor = (req: express.Request): { username: string; role: UserRole; trustedStoreUser: boolean } | null => {
+  type PushActor = { username: string; role: UserRole; trustedStoreUser: boolean };
+  type PushActorAuthResult =
+    | { ok: true; actor: PushActor }
+    | { ok: false; reason: string; message: string };
+
+  const diagnosePushActor = (req: express.Request): PushActorAuthResult => {
     const { token, fromCookie } = extractSessionToken(req);
-    if (!token || isSessionTokenRevoked(token)) return null;
-    if (fromCookie && !isAllowedCookieStateChangeRequest(req)) return null;
-    const verified = verifySessionToken(token, { secret: sessionSecret });
-    if (!verified.valid) return null;
-    const activeUser = store.getSafeUserByUsername(verified.username);
-    if (!activeUser) return null;
-    if ((verified.tokenVersion ?? 1) !== (activeUser.tokenVersion ?? 1)) {
-      return null;
+    if (!token) {
+      return {
+        ok: false,
+        reason: 'missing',
+        message: 'ไม่พบ session token กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่',
+      };
     }
-    return { username: activeUser.username, role: activeUser.role, trustedStoreUser: true };
+    if (isSessionTokenRevoked(token)) {
+      return {
+        ok: false,
+        reason: 'revoked',
+        message: 'Session นี้ถูกยกเลิกแล้ว กรุณาเข้าสู่ระบบใหม่',
+      };
+    }
+    if (fromCookie && !isAllowedCookieStateChangeRequest(req)) {
+      return {
+        ok: false,
+        reason: 'origin-denied',
+        message: 'Origin ไม่ได้รับอนุญาตสำหรับคำขอนี้',
+      };
+    }
+    const verified = verifySessionToken(token, {
+      secret: sessionSecret,
+      allowedIssuers: ['ssk-express', 'ssk-gas'],
+    });
+    if (!verified.valid) {
+      if (verified.reason === 'signature') {
+        return {
+          ok: false,
+          reason: 'signature',
+          message:
+            'รหัสลับไม่ตรงกัน (SESSION_SECRET บน Node ต้องตรงกับ SSK_SESSION_SECRET บน Google Apps Script แล้วล็อกอินใหม่)',
+        };
+      }
+      if (verified.reason === 'expired') {
+        return {
+          ok: false,
+          reason: 'expired',
+          message: 'Session หมดอายุเกิน 24 ชั่วโมง กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่',
+        };
+      }
+      return {
+        ok: false,
+        reason: verified.reason,
+        message: 'Session ไม่ถูกต้องหรือรูปแบบไม่ตรงกัน กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่',
+      };
+    }
+    const activeUser = store.getSafeUserByUsername(verified.username);
+    if (!activeUser) {
+      if (store.hasInactiveUserByUsername(verified.username)) {
+        return {
+          ok: false,
+          reason: 'inactive',
+          message: 'บัญชีผู้ใช้งานนี้ถูกระงับการใช้งานแล้ว',
+        };
+      }
+      if (verified.issuer === 'ssk-gas' && isValidPushUsername(verified.username)) {
+        return {
+          ok: true,
+          actor: {
+            username: verified.username,
+            role: verified.role,
+            trustedStoreUser: false,
+          },
+        };
+      }
+      return {
+        ok: false,
+        reason: 'user-not-found',
+        message: 'ไม่พบบัญชีผู้ใช้งานนี้บนเซิร์ฟเวอร์แจ้งเตือน กรุณาตรวจสอบการซิงค์ผู้ใช้หรือเข้าสู่ระบบใหม่',
+      };
+    }
+    if ((verified.tokenVersion ?? 1) !== (activeUser.tokenVersion ?? 1)) {
+      return {
+        ok: false,
+        reason: 'token-version',
+        message: 'Session ถูกเพิกถอนแล้ว กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่',
+      };
+    }
+    return {
+      ok: true,
+      actor: {
+        username: activeUser.username,
+        role: activeUser.role,
+        trustedStoreUser: true,
+      },
+    };
+  };
+
+  const resolvePushActor = (req: express.Request): PushActor | null => {
+    const auth = diagnosePushActor(req);
+    return auth.ok ? auth.actor : null;
   };
 
   const pushTestTimestamps = new Map<string, number[]>();
@@ -1964,11 +2051,12 @@ export async function startServer(options: StartServerOptions = {}) {
   });
 
   app.get('/api/push/status', (req, res) => {
-    const actor = resolvePushActor(req);
-    if (!actor) {
-      res.status(401).json({ success: false, subscribed: false });
+    const auth = diagnosePushActor(req);
+    if (!auth.ok) {
+      res.status(401).json({ success: false, subscribed: false, reason: auth.reason, message: auth.message });
       return;
     }
+    const actor = auth.actor;
     const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint : '';
     const subscribed = endpoint
       ? pushService.hasSubscription(endpoint, actor.username)
@@ -1983,12 +2071,13 @@ export async function startServer(options: StartServerOptions = {}) {
   });
 
   app.post('/api/push/subscribe', (req, res) => {
-    const actor = resolvePushActor(req);
-    if (!actor) {
-      console.warn('[push] Rejected subscribe: unauthorized (401)');
-      res.status(401).json({ success: false, message: 'Session หมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่' });
+    const auth = diagnosePushActor(req);
+    if (!auth.ok) {
+      console.warn(`[push] Rejected subscribe: unauthorized (401, reason=${auth.reason})`);
+      res.status(401).json({ success: false, reason: auth.reason, message: auth.message });
       return;
     }
+    const actor = auth.actor;
     const subscription = req.body?.subscription ?? req.body;
     if (!isValidPushSubscriptionInput(subscription)) {
       let hostHint = 'unknown';
