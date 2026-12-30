@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  clearPushServerUrlOverride,
   doesVapidKeyMatch,
   getPushApiBaseUrl,
   normalizePushServerUrl,
   PUSH_SERVER_URL_STORAGE_KEY,
+  savePushServerUrlOverride,
   syncPushServerUrlFromSync,
   uint8ArrayToUrlBase64,
   urlBase64ToUint8Array,
@@ -69,6 +71,14 @@ test('getPushApiBaseUrl and syncPushServerUrlFromSync auto-purge invalid Supabas
     storage.set(PUSH_SERVER_URL_STORAGE_KEY, 'https://trbocucwmaxlrgqzcslf.supabase.co');
     assert.equal(syncPushServerUrlFromSync('https://trbocucwmaxlrgqzcslf.supabase.co'), true);
     assert.equal(storage.has(PUSH_SERVER_URL_STORAGE_KEY), false);
+
+    assert.equal(savePushServerUrlOverride('https://trbocucwmaxlrgqzcslf.supabase.co').ok, false);
+    const saved = savePushServerUrlOverride('https://my-push.onrender.com/api/push');
+    assert.equal(saved.ok, true);
+    assert.equal(saved.origin, 'https://my-push.onrender.com');
+    assert.equal(getPushApiBaseUrl(), 'https://my-push.onrender.com');
+    clearPushServerUrlOverride();
+    assert.equal(getPushApiBaseUrl(), '');
   } finally {
     if (prevWindow === undefined) {
       delete (globalThis as unknown as { window?: unknown }).window;

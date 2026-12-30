@@ -21,6 +21,7 @@ import {
   getLastPushSubscriptionError,
   getPushServerDiagnostic,
   isWebPushSupported,
+  savePushServerUrlOverride,
   sendTestPushNotification,
 } from '../services/pushClient';
 import {
@@ -445,6 +446,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     message: string;
   } | null>(null);
   const [pushErrorDetail, setPushErrorDetail] = useState('');
+  const [pushServerInput, setPushServerInput] = useState('');
+  const [pushServerInputMsg, setPushServerInputMsg] = useState('');
   const drawerRef = useRef<HTMLDivElement | null>(null);
 
   const effectivePushStatus =
@@ -575,6 +578,17 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     } finally {
       setPushTestBusy(false);
     }
+  };
+
+  const handleSavePushServerUrl = async () => {
+    const saved = savePushServerUrlOverride(pushServerInput);
+    if (!saved.ok) {
+      setPushServerInputMsg(saved.message);
+      return;
+    }
+    setPushServerInputMsg('');
+    setPushServerInput('');
+    await handleRetryPushSubscription();
   };
 
   if (!open) return null;
@@ -719,8 +733,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
               {pushDiag.missingServerOnStaticHost
                 ? t(
-                    'ยังไม่สามารถรับแจ้งเตือนตอนปิดแอปได้: เว็บ Static นี้ยังไม่ได้ตั้งค่า VITE_PUSH_SERVER_URL ชี้ไปยังเซิร์ฟเวอร์ Node (ป๊อบอัพตอนเปิดแอปยังทำงานปกติ)',
-                    'Closed-app push is unavailable: this static host has no VITE_PUSH_SERVER_URL configured pointing to the Node push server.'
+                    'เว็บ Static (Vercel / GitHub Pages) ไม่มีเซิร์ฟเวอร์แจ้งเตือนในตัว กรุณาระบุ URL ของเซิร์ฟเวอร์ Node (เช่น Render / Cloud Run) หรือเปิดติดตั้งแอปจากลิงก์เซิร์ฟเวอร์ Node โดยตรง',
+                    'Static hosting (Vercel / GitHub Pages) has no built-in push server. Enter your Node server URL below (e.g. Render / Cloud Run) or install the app directly from the Node server URL.'
                   )
                 : t(
                     'อนุญาตแจ้งเตือนแล้ว แต่ลงทะเบียนอุปกรณ์กับเซิร์ฟเวอร์แจ้งเตือนพื้นหลังยังไม่สำเร็จ (ป๊อบอัพตอนเปิดแอปยังทำงานปกติ)',
@@ -732,6 +746,36 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 {t('สาเหตุ', 'Detail')}: {pushErrorDetail || getLastPushSubscriptionError()}
                 {pushDiag.apiBase ? ` · server: ${pushDiag.apiBase}` : ''}
               </p>
+            )}
+            {(pushDiag.missingServerOnStaticHost ||
+              (pushErrorDetail || getLastPushSubscriptionError()).includes('404')) && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="url"
+                    value={pushServerInput}
+                    onChange={(e) => {
+                      setPushServerInput(e.target.value);
+                      if (pushServerInputMsg) setPushServerInputMsg('');
+                    }}
+                    placeholder="https://your-node-server.onrender.com"
+                    aria-label={t('URL เซิร์ฟเวอร์ Node แจ้งเตือน', 'Node push server URL')}
+                    className="flex-1 min-w-0 min-h-[34px] px-3 py-1 rounded-full text-[11px] bg-white/90 dark:bg-[#2C2C2E] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[var(--macos-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[#007AFF]/35"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSavePushServerUrl()}
+                    className="shrink-0 min-h-[34px] px-3 py-1 rounded-full text-[11px] font-semibold bg-[#007AFF] hover:bg-[#006BE0] text-white transition-colors cursor-pointer"
+                  >
+                    {t('เชื่อมต่อ', 'Connect')}
+                  </button>
+                </div>
+                {pushServerInputMsg && (
+                  <p className="text-[11px] text-[#C93400] dark:text-[#FF9F0A]">
+                    {pushServerInputMsg}
+                  </p>
+                )}
+              </div>
             )}
             <button
               type="button"

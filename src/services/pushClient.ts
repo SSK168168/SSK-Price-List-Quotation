@@ -137,6 +137,42 @@ export function getPushServerDiagnostic(): {
   };
 }
 
+export function savePushServerUrlOverride(rawUrl: string): {
+  ok: boolean;
+  origin: string | null;
+  message: string;
+} {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) {
+    return { ok: false, origin: null, message: 'กรุณากรอก URL ของเซิร์ฟเวอร์ Node (ขึ้นต้นด้วย https://)' };
+  }
+  const normalized = normalizePushServerUrl(trimmed);
+  if (!normalized) {
+    return {
+      ok: false,
+      origin: null,
+      message: 'URL ไม่ถูกต้อง (ต้องเป็นเซิร์ฟเวอร์ Node ที่ขึ้นต้นด้วย https:// และไม่ใช่ Supabase หรือ script.google.com)',
+    };
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(PUSH_SERVER_URL_STORAGE_KEY, normalized);
+    } catch {
+      return { ok: false, origin: null, message: 'ไม่สามารถบันทึกค่าลงในเบราว์เซอร์ได้' };
+    }
+  }
+  return { ok: true, origin: normalized, message: `บันทึกเซิร์ฟเวอร์แจ้งเตือนแล้ว: ${normalized}` };
+}
+
+export function clearPushServerUrlOverride(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PUSH_SERVER_URL_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function buildPushApiUrl(path: string): string {
   const base = getPushApiBaseUrl();
   return `${base}${path}`;
