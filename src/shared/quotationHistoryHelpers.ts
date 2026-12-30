@@ -176,3 +176,102 @@ export function mergeQuotationsPreservingOmittedInternalNote(
   });
 }
 
+export interface FilteredCustomerPastQuotation {
+  quotation: QuotationRecord;
+  matchedItems: QuotationItem[];
+  matchedByHeader: boolean;
+}
+
+export interface FilterCustomerPastQuotationsResult {
+  entries: FilteredCustomerPastQuotation[];
+  totalMatchedItems: number;
+}
+
+/**
+ * Filters a customer's past quotations by multi-token search query across
+ * product code, product name, unit, price, discount, item note, quote number,
+ * date, and quotation notes.
+ */
+export function filterCustomerPastQuotations(
+  quotations: readonly QuotationRecord[],
+  rawQuery: string
+): FilterCustomerPastQuotationsResult {
+  const normalized = String(rawQuery || '').trim().toLowerCase();
+  const terms = normalized ? normalized.split(/\s+/).filter(Boolean) : [];
+
+  if (terms.length === 0) {
+    let totalItems = 0;
+    const entries = quotations.map((q) => {
+      const items = q.items || [];
+      totalItems += items.length;
+      return {
+        quotation: q,
+        matchedItems: items,
+        matchedByHeader: false,
+      };
+    });
+    return { entries, totalMatchedItems: totalItems };
+  }
+
+  const entries: FilteredCustomerPastQuotation[] = [];
+  let totalMatchedItems = 0;
+
+  for (const q of quotations) {
+    const items = q.items || [];
+    const headerText = [
+      q.quoteNumber,
+      q.date,
+      q.customerId,
+      q.customerName,
+      q.note,
+      q.internalNote,
+      q.grandTotal !== undefined ? String(q.grandTotal) : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+
+    const matchedItems: QuotationItem[] = [];
+    for (const it of items) {
+      const itemText = [
+        it.code,
+        it.name,
+        it.unit,
+        it.customPrice !== undefined ? String(it.customPrice) : '',
+        it.basePrice !== undefined ? String(it.basePrice) : '',
+        it.customDiscount,
+        it.note,
+        q.quoteNumber,
+        q.date,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      if (terms.every((term) => itemText.includes(term))) {
+        matchedItems.push(it);
+      }
+    }
+
+    if (matchedItems.length > 0) {
+      totalMatchedItems += matchedItems.length;
+      entries.push({
+        quotation: q,
+        matchedItems,
+        matchedByHeader: false,
+      });
+      continue;
+    }
+
+    if (terms.every((term) => headerText.includes(term))) {
+      totalMatchedItems += items.length;
+      entries.push({
+        quotation: q,
+        matchedItems: items,
+        matchedByHeader: true,
+      });
+    }
+  }
+
+  return { entries, totalMatchedItems };
+}

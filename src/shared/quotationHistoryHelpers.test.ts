@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildBackorderDraftFieldsFromSelection,
   buildQuotationDraftFieldsFromSelection,
+  filterCustomerPastQuotations,
   findCustomerPriceHistoryByCode,
 } from './quotationHistoryHelpers';
 import type { QuotationItem, QuotationRecord } from './types';
@@ -141,3 +142,101 @@ test('buildBackorderDraftFieldsFromSelection sets PO, delivery date, and adjuste
   assert.equal(draft.items[0].deliveryDate, '2026-12-25');
   assert.notEqual(draft.items[0].id, 'a');
 });
+
+test('filterCustomerPastQuotations searches across code, name, price, discount, quote number, date, note, and supports multi-token AND matching', () => {
+  const quotes: QuotationRecord[] = [
+    makeQuote({
+      quoteNumber: 'QT6912021',
+      date: '26 ธ.ค. 2569',
+      note: 'ส่งด่วนเช้า',
+      items: [
+        makeItem({
+          id: 'i1',
+          code: '19-09-0111',
+          name: 'ปืนยิงซิลิโคน ตราTwoman ทรงเปลือย (สีเหลือง)',
+          unit: 'อัน',
+          customPrice: 75,
+          customDiscount: '30%',
+          note: 'รุ่นยอดนิยม',
+        }),
+        makeItem({
+          id: 'i2',
+          code: '01-02-0500',
+          name: 'ค้อนหงอนด้ามไม้',
+          unit: 'ด้าม',
+          customPrice: 120,
+          customDiscount: '10%',
+          note: '-',
+        }),
+      ],
+    }),
+    makeQuote({
+      quoteNumber: 'QT6912005',
+      date: '10 พ.ย. 2569',
+      note: 'ปกติ',
+      items: [
+        makeItem({
+          id: 'i3',
+          code: '02-01-0099',
+          name: 'ไขควงแฉก 6 นิ้ว',
+          unit: 'ชิ้น',
+          customPrice: 45,
+          customDiscount: '5%',
+          note: '-',
+        }),
+      ],
+    }),
+  ];
+
+  // Empty query returns everything
+  const allRes = filterCustomerPastQuotations(quotes, '   ');
+  assert.equal(allRes.entries.length, 2);
+  assert.equal(allRes.totalMatchedItems, 3);
+
+  // Search by product code narrows to only matching item
+  const byCode = filterCustomerPastQuotations(quotes, '19-09-0111');
+  assert.equal(byCode.entries.length, 1);
+  assert.equal(byCode.entries[0].quotation.quoteNumber, 'QT6912021');
+  assert.equal(byCode.entries[0].matchedItems.length, 1);
+  assert.equal(byCode.entries[0].matchedItems[0].id, 'i1');
+  assert.equal(byCode.totalMatchedItems, 1);
+
+  // Search by product name + discount (multi-token AND)
+  const byNameAndDisc = filterCustomerPastQuotations(quotes, 'twoman 30%');
+  assert.equal(byNameAndDisc.entries.length, 1);
+  assert.equal(byNameAndDisc.entries[0].matchedItems.length, 1);
+  assert.equal(byNameAndDisc.entries[0].matchedItems[0].customPrice, 75);
+
+  // Search by price
+  const byPrice = filterCustomerPastQuotations(quotes, '45');
+  assert.equal(byPrice.entries.length, 1);
+  assert.equal(byPrice.entries[0].quotation.quoteNumber, 'QT6912005');
+
+  // Search by item note
+  const byItemNote = filterCustomerPastQuotations(quotes, 'รุ่นยอดนิยม');
+  assert.equal(byItemNote.entries.length, 1);
+  assert.equal(byItemNote.entries[0].matchedItems[0].code, '19-09-0111');
+
+  // Search by quotation header number returns all items in that quote
+  const byQuoteNum = filterCustomerPastQuotations(quotes, 'qt6912021');
+  assert.equal(byQuoteNum.entries.length, 1);
+  assert.equal(byQuoteNum.entries[0].matchedItems.length, 2);
+
+  // Search by quotation header note keeps all items and flags matchedByHeader
+  const byHeaderNote = filterCustomerPastQuotations(quotes, 'ส่งด่วนเช้า');
+  assert.equal(byHeaderNote.entries.length, 1);
+  assert.equal(byHeaderNote.entries[0].matchedByHeader, true);
+  assert.equal(byHeaderNote.entries[0].matchedItems.length, 2);
+
+  // Search combining quote number + item name narrows down inside that quote
+  const byQuoteAndItem = filterCustomerPastQuotations(quotes, 'QT6912021 ค้อน');
+  assert.equal(byQuoteAndItem.entries.length, 1);
+  assert.equal(byQuoteAndItem.entries[0].matchedItems.length, 1);
+  assert.equal(byQuoteAndItem.entries[0].matchedItems[0].code, '01-02-0500');
+
+  // Search with no match returns empty
+  const none = filterCustomerPastQuotations(quotes, 'ไม่มีสินค้านี้แน่นอน');
+  assert.equal(none.entries.length, 0);
+  assert.equal(none.totalMatchedItems, 0);
+});
+

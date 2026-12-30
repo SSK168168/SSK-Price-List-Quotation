@@ -66,6 +66,7 @@ import {
 } from '../shared/quotationMath';
 import { findMatchingCustomer } from '../shared/customerUtils';
 import {
+  filterCustomerPastQuotations,
   findCustomerPriceHistoryByCode,
   normalizeItemCodeKey,
   type CustomerItemPriceHistoryEntry,
@@ -278,6 +279,8 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
   const [productSearchOpen, setProductSearchOpen] = useState(false);
   const [quickAddIdx, setQuickAddIdx] = useState(-1);
   const [customerHistoryModalOpen, setCustomerHistoryModalOpen] = useState(false);
+  const [customerHistorySearch, setCustomerHistorySearch] = useState('');
+  const deferredCustomerHistorySearch = useDeferredValue(customerHistorySearch);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
 
   const DEFAULT_PRESET_REMARKS = [
@@ -328,6 +331,18 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
         (name && q.customerName.toLowerCase().includes(name))
     );
   }, [canUseSmartSearch, quotations, draft.customerId, draft.customerName]);
+
+  const filteredCustomerHistory = useMemo(
+    () => filterCustomerPastQuotations(pastQuotationsForCustomer, deferredCustomerHistorySearch),
+    [pastQuotationsForCustomer, deferredCustomerHistorySearch]
+  );
+  const isFilteringCustomerHistory = customerHistorySearch.trim().length > 0;
+
+  useEffect(() => {
+    if (!customerHistoryModalOpen) {
+      setCustomerHistorySearch('');
+    }
+  }, [customerHistoryModalOpen]);
 
   const [priceHistoryTarget, setPriceHistoryTarget] = useState<{
     itemId: string;
@@ -4347,7 +4362,16 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                     <span className="truncate">{t('ประวัติราคาเดิมและใบเสนอราคาของลูกค้า', 'Customer Price History & Past Quotes')}</span>
                   </h3>
                   <p className="text-xs text-[var(--macos-text-secondary)] mt-0.5 break-words">
-                    {draft.customerName} ({draft.customerId || '-'}) · {t(`พบ ${pastQuotationsForCustomer.length} ฉบับ`, `Found ${pastQuotationsForCustomer.length} records`)}
+                    {draft.customerName} ({draft.customerId || '-'}) ·{' '}
+                    {isFilteringCustomerHistory
+                      ? t(
+                          `พบ ${filteredCustomerHistory.totalMatchedItems} รายการ ใน ${filteredCustomerHistory.entries.length} ฉบับ (จากทั้งหมด ${pastQuotationsForCustomer.length} ฉบับ)`,
+                          `Found ${filteredCustomerHistory.totalMatchedItems} items in ${filteredCustomerHistory.entries.length} of ${pastQuotationsForCustomer.length} quotes`
+                        )
+                      : t(
+                          `พบ ${pastQuotationsForCustomer.length} ฉบับ`,
+                          `Found ${pastQuotationsForCustomer.length} records`
+                        )}
                   </p>
                 </div>
                 <button
@@ -4359,13 +4383,65 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                   <X className="w-5 h-5" />
                 </button>
               </div>
+              {pastQuotationsForCustomer.length > 0 && (
+                <div className="shrink-0 px-3.5 sm:px-5 py-2.5 bg-white/80 dark:bg-[#1C1C1E]/85 border-b border-[var(--macos-hairline)]">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-[var(--macos-text-secondary)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={customerHistorySearch}
+                      onChange={(e) => setCustomerHistorySearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (isImeComposingEvent(e)) return;
+                        if (e.key === 'Escape' && customerHistorySearch) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setCustomerHistorySearch('');
+                        }
+                      }}
+                      placeholder={t(
+                        'ค้นหารหัสสินค้า, ชื่อสินค้า, เลขที่ใบ, วันที่, ราคา...',
+                        'Search code, name, quote #, date, price...'
+                      )}
+                      aria-label={t('ค้นหาประวัติราคาเดิม', 'Search customer price history')}
+                      className="w-full min-h-[40px] pl-10 pr-10 py-2 rounded-full text-sm bg-[#F2F2F7]/90 dark:bg-[#2C2C2E] border border-[var(--macos-hairline)] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder:text-[var(--macos-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[#007AFF]/35 focus:border-[#007AFF]/50 transition-colors"
+                    />
+                    {customerHistorySearch && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomerHistorySearch('')}
+                        aria-label={t('ล้างคำค้นหา', 'Clear search')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-full text-[var(--macos-text-secondary)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
               <div className="flex-1 min-h-0 p-3.5 sm:p-4 bg-[#F5F5F7]/55 dark:bg-[#161618]/45 overflow-y-auto overflow-x-hidden scroll-touch space-y-3 sm:space-y-4">
                 {pastQuotationsForCustomer.length === 0 ? (
                   <div className="py-8 text-center text-sm text-[var(--macos-text-secondary)]">
                     {t('ยังไม่มีประวัติใบเสนอราคาสำหรับลูกค้ารายนี้', 'No prior quotation history for this customer')}
                   </div>
+                ) : filteredCustomerHistory.entries.length === 0 ? (
+                  <div className="py-8 text-center space-y-3">
+                    <p className="text-sm text-[var(--macos-text-secondary)]">
+                      {t(
+                        `ไม่พบประวัติราคาที่ตรงกับ "${customerHistorySearch.trim()}"`,
+                        `No price history matching "${customerHistorySearch.trim()}"`
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setCustomerHistorySearch('')}
+                      className="min-h-[34px] px-4 py-1.5 rounded-full text-xs font-semibold bg-[#F2F2F7] dark:bg-[#323236] border border-[var(--macos-hairline)] hover:bg-[#E5E5EA] dark:hover:bg-[#3A3A3C] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors cursor-pointer"
+                    >
+                      {t('ล้างคำค้นหา', 'Clear Search')}
+                    </button>
+                  </div>
                 ) : (
-                  pastQuotationsForCustomer.map((q) => (
+                  filteredCustomerHistory.entries.map(({ quotation: q, matchedItems, matchedByHeader }) => (
                     <div
                       key={q.quoteNumber}
                       className="macos-inset-group divide-y divide-[var(--macos-hairline-subtle)] overflow-hidden"
@@ -4378,6 +4454,14 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                           <span className="text-xs text-[var(--macos-text-secondary)] tabular-nums">
                             ({q.date})
                           </span>
+                          {isFilteringCustomerHistory && !matchedByHeader && matchedItems.length < q.items.length && (
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#007AFF]/10 text-[#007AFF] dark:bg-[#0A84FF]/20 dark:text-[#64D2FF] tabular-nums">
+                              {t(
+                                `ตรง ${matchedItems.length}/${q.items.length}`,
+                                `${matchedItems.length}/${q.items.length}`
+                              )}
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums">
@@ -4412,9 +4496,9 @@ export const QuotationPage: React.FC<QuotationPageProps> = ({
                         </div>
                       </div>
                       <div className="divide-y divide-[var(--macos-hairline-subtle)] text-xs">
-                        {q.items.map((it, itemIdx) => (
+                        {matchedItems.map((it, itemIdx) => (
                           <div
-                            key={itemIdx}
+                            key={it.id || itemIdx}
                             className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 px-3.5 py-2.5 text-[#1D1D1F] dark:text-[#D1D1D6]"
                           >
                             <div className="min-w-0 flex-1 break-words leading-snug">
