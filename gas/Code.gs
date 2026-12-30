@@ -8056,7 +8056,14 @@ function normalizePushServerOrigin_(rawUrl) {
   }
   var match = cleaned.match(/^(https:\/\/[^\/?#]+)/i);
   var origin = match ? match[1].replace(/\/+$/, '') : '';
-  if (!origin || origin.toLowerCase().indexOf('script.google.com') !== -1) {
+  var lower = origin.toLowerCase();
+  if (
+    !origin ||
+    lower.indexOf('script.google.com') !== -1 ||
+    lower.indexOf('googleusercontent.com') !== -1 ||
+    lower.indexOf('supabase.co') !== -1 ||
+    lower.indexOf('supabase.in') !== -1
+  ) {
     return '';
   }
   return origin;
@@ -8099,7 +8106,7 @@ function configurePushRelay() {
   }
   var nextUrl = normalizePushServerOrigin_(rawUrlInput);
   if (!nextUrl) {
-    ui.alert('URL เซิร์ฟเวอร์ต้องขึ้นต้นด้วย https://');
+    ui.alert('URL เซิร์ฟเวอร์แจ้งเตือนต้องเป็นเซิร์ฟเวอร์ Node ที่ขึ้นต้นด้วย https:// (ห้ามใส่ URL ของ Supabase หรือ script.google.com)');
     return;
   }
 

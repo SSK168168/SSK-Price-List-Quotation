@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   doesVapidKeyMatch,
+  getPushApiBaseUrl,
   normalizePushServerUrl,
+  PUSH_SERVER_URL_STORAGE_KEY,
+  syncPushServerUrlFromSync,
   uint8ArrayToUrlBase64,
   urlBase64ToUint8Array,
 } from './pushClient.ts';
@@ -27,7 +30,7 @@ test('doesVapidKeyMatch detects matching and rotated VAPID public keys', () => {
   assert.equal(doesVapidKeyMatch(null, keyA), false);
 });
 
-test('normalizePushServerUrl validates HTTPS origins and rejects GAS or insecure hosts', () => {
+test('normalizePushServerUrl validates HTTPS origins and rejects GAS, Supabase, or insecure hosts', () => {
   assert.equal(
     normalizePushServerUrl('https://ssk-push.onrender.com/api/push'),
     'https://ssk-push.onrender.com'
@@ -37,6 +40,40 @@ test('normalizePushServerUrl validates HTTPS origins and rejects GAS or insecure
     normalizePushServerUrl('https://script.google.com/macros/s/AKfycb123/exec'),
     null
   );
+  assert.equal(normalizePushServerUrl('https://trbocucwmaxlrgqzcslf.supabase.co'), null);
+  assert.equal(normalizePushServerUrl('https://example.supabase.in'), null);
+  assert.equal(normalizePushServerUrl('https://abc.googleusercontent.com'), null);
   assert.equal(normalizePushServerUrl('http://example.com'), null);
   assert.equal(normalizePushServerUrl(''), null);
+});
+
+test('getPushApiBaseUrl and syncPushServerUrlFromSync auto-purge invalid Supabase URL from localStorage', () => {
+  const prevWindow = (globalThis as unknown as { window?: unknown }).window;
+  const storage = new Map<string, string>();
+  storage.set(PUSH_SERVER_URL_STORAGE_KEY, 'https://trbocucwmaxlrgqzcslf.supabase.co');
+  (globalThis as unknown as { window: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storage.set(k, v);
+      },
+      removeItem: (k: string) => {
+        storage.delete(k);
+      },
+    },
+  };
+  try {
+    assert.equal(getPushApiBaseUrl(), '');
+    assert.equal(storage.has(PUSH_SERVER_URL_STORAGE_KEY), false);
+
+    storage.set(PUSH_SERVER_URL_STORAGE_KEY, 'https://trbocucwmaxlrgqzcslf.supabase.co');
+    assert.equal(syncPushServerUrlFromSync('https://trbocucwmaxlrgqzcslf.supabase.co'), true);
+    assert.equal(storage.has(PUSH_SERVER_URL_STORAGE_KEY), false);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as unknown as { window?: unknown }).window;
+    } else {
+      (globalThis as unknown as { window: unknown }).window = prevWindow;
+    }
+  }
 });

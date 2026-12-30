@@ -5,13 +5,28 @@ import type { NotificationCategory, RealtimeNotification } from '../shared/types
 
 export const PUSH_SERVER_URL_STORAGE_KEY = 'ssk_push_server_url';
 
+function isDisallowedPushServerHost(host: string): boolean {
+  const lower = host.toLowerCase();
+  if (!lower) return true;
+  if (lower === 'script.google.com' || lower.endsWith('.googleusercontent.com')) return true;
+  if (
+    lower === 'supabase.co' ||
+    lower.endsWith('.supabase.co') ||
+    lower === 'supabase.in' ||
+    lower.endsWith('.supabase.in')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function normalizePushServerUrl(rawUrl?: string | null): string | null {
   const trimmed = String(rawUrl ?? '').trim();
   if (!trimmed) return null;
   try {
     const parsed = new URL(trimmed);
     const host = parsed.hostname.toLowerCase();
-    if (!host || host === 'script.google.com') return null;
+    if (isDisallowedPushServerHost(host)) return null;
     if (parsed.protocol === 'https:') {
       return parsed.origin;
     }
@@ -31,13 +46,14 @@ export function syncPushServerUrlFromSync(rawUrl?: string | null): boolean {
   if (typeof window === 'undefined') return false;
   const normalized = normalizePushServerUrl(rawUrl);
   try {
-    const prev = normalizePushServerUrl(window.localStorage.getItem(PUSH_SERVER_URL_STORAGE_KEY));
+    const rawStored = window.localStorage.getItem(PUSH_SERVER_URL_STORAGE_KEY);
+    const prev = normalizePushServerUrl(rawStored);
     if (normalized) {
       if (prev === normalized) return false;
       window.localStorage.setItem(PUSH_SERVER_URL_STORAGE_KEY, normalized);
       return true;
     }
-    if (rawUrl === '' && prev) {
+    if (rawStored && (!prev || rawUrl === '')) {
       window.localStorage.removeItem(PUSH_SERVER_URL_STORAGE_KEY);
       return true;
     }
@@ -95,10 +111,13 @@ export function getPushApiBaseUrl(): string {
   }
   if (typeof window !== 'undefined') {
     try {
-      const stored = normalizePushServerUrl(
-        window.localStorage.getItem(PUSH_SERVER_URL_STORAGE_KEY)
-      );
-      if (stored) return stored;
+      const rawStored = window.localStorage.getItem(PUSH_SERVER_URL_STORAGE_KEY);
+      if (rawStored) {
+        const stored = normalizePushServerUrl(rawStored);
+        if (stored) return stored;
+        // Auto-purge invalid legacy entries (e.g. Supabase or GAS URLs) so same-origin Node push works immediately
+        window.localStorage.removeItem(PUSH_SERVER_URL_STORAGE_KEY);
+      }
     } catch {
       // ignore storage errors
     }
