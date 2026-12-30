@@ -22,7 +22,6 @@ import {
   getPushServerDiagnostic,
   isWebPushSupported,
   savePushServerUrlOverride,
-  sendTestPushNotification,
 } from '../services/pushClient';
 import {
   clampNotificationSwipeLeft,
@@ -440,11 +439,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   const [localPushStatus, setLocalPushStatus] = useState<
     'idle' | 'connecting' | 'subscribed' | 'unavailable' | 'unsupported'
   >('idle');
-  const [pushTestBusy, setPushTestBusy] = useState(false);
-  const [pushTestFeedback, setPushTestFeedback] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
   const [pushErrorDetail, setPushErrorDetail] = useState('');
   const [pushServerInput, setPushServerInput] = useState('');
   const [pushServerInputMsg, setPushServerInputMsg] = useState('');
@@ -467,7 +461,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 
   useEffect(() => {
     if (!open) {
-      setPushTestFeedback(null);
       return;
     }
     let cancelled = false;
@@ -552,7 +545,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   const handleRetryPushSubscription = async () => {
     if (!currentUsername || typeof window === 'undefined' || !('Notification' in window)) return;
     if (window.Notification.permission !== 'granted') return;
-    setPushTestFeedback(null);
     setLocalPushStatus('connecting');
     const subResult = await ensurePushSubscription(currentUsername, { forceRefreshSw: true });
     setPushErrorDetail(subResult === 'subscribed' ? '' : getLastPushSubscriptionError());
@@ -563,21 +555,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
           ? 'unsupported'
           : 'unavailable'
     );
-  };
-
-  const handleSendTestPush = async (delaySeconds: number) => {
-    if (!currentUsername || pushTestBusy) return;
-    setPushTestBusy(true);
-    setPushTestFeedback(null);
-    try {
-      const result = await sendTestPushNotification(currentUsername, { delaySeconds });
-      setPushTestFeedback({ ok: result.ok, message: result.message });
-      if (!result.ok && result.removedExpired && result.removedExpired > 0) {
-        setLocalPushStatus('unavailable');
-      }
-    } finally {
-      setPushTestBusy(false);
-    }
   };
 
   const handleSavePushServerUrl = async () => {
@@ -670,49 +647,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             >
               {t('อนุญาต', 'Enable')}
             </button>
-          </div>
-        )}
-
-        {devicePopupState === 'granted' && effectivePushStatus === 'subscribed' && (
-          <div className="shrink-0 px-4 py-2.5 bg-[#34C759]/[0.10] dark:bg-[#30D158]/[0.14] border-b border-[var(--macos-hairline-subtle)] space-y-2">
-            <div className="flex items-start gap-2 text-[11px] font-medium text-[#1D7F3C] dark:text-[#30D158] leading-snug">
-              <BellRing className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span>
-                {t(
-                  'เปิดรับแจ้งเตือนนอกแอปแล้ว (แจ้งเตือนได้แม้ปิดแอป/ปัดออกบนมือถือและแท็บเล็ต)',
-                  'Background push alerts active even when the app is closed or swiped away'
-                )}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={pushTestBusy}
-                onClick={() => void handleSendTestPush(0)}
-                className="min-h-[30px] px-3 py-1 rounded-full text-[11px] font-semibold bg-white/85 dark:bg-white/[0.12] border border-[#34C759]/30 dark:border-[#30D158]/35 text-[#1D7F3C] dark:text-[#30D158] hover:bg-white dark:hover:bg-white/[0.18] disabled:opacity-50 transition-colors cursor-pointer"
-              >
-                {t('ทดสอบตอนนี้', 'Test Now')}
-              </button>
-              <button
-                type="button"
-                disabled={pushTestBusy}
-                onClick={() => void handleSendTestPush(5)}
-                className="min-h-[30px] px-3 py-1 rounded-full text-[11px] font-semibold bg-[#1D7F3C] dark:bg-[#30D158] text-white dark:text-[#0B2E16] hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
-              >
-                {t('ทดสอบ 5 วิ (ปิดแอป)', 'Test 5s (Close App)')}
-              </button>
-            </div>
-            {pushTestFeedback && (
-              <p
-                className={`text-[11px] leading-snug ${
-                  pushTestFeedback.ok
-                    ? 'text-[#1D7F3C] dark:text-[#30D158]'
-                    : 'text-[#C93400] dark:text-[#FF9F0A]'
-                }`}
-              >
-                {pushTestFeedback.message}
-              </p>
-            )}
           </div>
         )}
 
