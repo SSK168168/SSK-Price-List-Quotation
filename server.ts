@@ -1944,6 +1944,7 @@ export async function startServer(options: StartServerOptions = {}) {
     return { username: activeUser.username, role: activeUser.role, trustedStoreUser: true };
   };
 
+  const pushTestTimestamps = new Map<string, number[]>();
   const CLIENT_PUSH_CORS_PATHS = [
     '/api/push/public-key',
     '/api/push/status',
@@ -1951,6 +1952,7 @@ export async function startServer(options: StartServerOptions = {}) {
     '/api/push/unsubscribe',
     '/api/push/badge-sync',
     '/api/push/dispatch',
+    '/api/push/test',
   ];
   app.use(CLIENT_PUSH_CORS_PATHS, pushCorsMiddleware);
 
@@ -1974,6 +1976,7 @@ export async function startServer(options: StartServerOptions = {}) {
     res.json({
       success: true,
       subscribed,
+      userSubscriptions: pushService.getUserSubscriptionCount(actor.username),
       publicKey: pushService.getPublicKey(),
       totalSubscriptions: pushService.getSubscriptionCount(),
     });
@@ -2118,6 +2121,112 @@ export async function startServer(options: StartServerOptions = {}) {
     });
 
     res.json({ success: true, ...result });
+  });
+
+  app.post('/api/push/test', async (req, res) => {
+    const actor = resolvePushActor(req);
+    if (!actor) {
+      res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบ' });
+      return;
+    }
+
+    const now = Date.now();
+    const key = actor.username.toLowerCase();
+    const recent = (pushTestTimestamps.get(key) || []).filter((ts) => now - ts < 60_000);
+    if (recent.length >= 6) {
+      res.status(429).json({
+        success: false,
+        message: 'ส่งทดสอบถี่เกินไป กรุณารอสักครู่ (สูงสุด 6 ครั้ง/นาที)',
+      });
+      return;
+    }
+    recent.push(now);
+    pushTestTimestamps.set(key, recent);
+
+    const rawEndpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+    const filterEndpoint = rawEndpoint && isValidPushEndpoint(rawEndpoint) ? rawEndpoint : undefined;
+    const rawDelay = Number(req.body?.delaySeconds);
+    const delaySeconds = Number.isFinite(rawDelay)
+      ? Math.max(0, Math.min(15, Math.floor(rawDelay)))
+      : 0;
+
+    const matchingCount = filterEndpoint
+      ? pushService.hasSubscription(filterEndpoint, actor.username)
+        ? 1
+        : 0
+      : pushService.getUserSubscriptionCount(actor.username);
+
+    if (matchingCount === 0) {
+      res.status(404).json({
+        success: false,
+        deviceCount: 0,
+        sent: 0,
+        failed: 0,
+        removedExpired: 0,
+        statusCodes: [],
+        message: 'ไม่พบการลงทะเบียนอุปกรณ์นี้บนเซิร์ฟเวอร์ กรุณากดลองเชื่อมต่อใหม่',
+      });
+      return;
+    }
+
+    const buildTestNotif = (): RealtimeNotification => ({
+      id: `push-test-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      category: 'system',
+      action: 'info',
+      title: 'SSK · ทดสอบการแจ้งเตือน',
+      message:
+        delaySeconds > 0
+          ? `ทดสอบแบบปิดแอปสำเร็จ (หน่วง ${delaySeconds} วินาที) ระบบแจ้งเตือนพื้นหลังทำงานปกติ`
+          : 'ทดสอบการแจ้งเตือนนอกแอปสำเร็จ อุปกรณ์นี้รับแจ้งเตือนได้แม้ปิดแอป',
+      actor: actor.username,
+      createdAt: new Date().toISOString(),
+      readBy: [],
+    });
+
+    const snap = store.getSnapshot();
+    const visibleUnread = computeUnreadCount(
+      filterNotificationsForActor(actor, snap.notifications, snap),
+      actor.username
+    );
+
+    if (delaySeconds > 0) {
+      const timer = setTimeout(() => {
+        void pushService.sendToUser(actor.username, buildTestNotif(), {
+          endpoint: filterEndpoint,
+          badgeCount: Math.max(1, visibleUnread),
+        });
+      }, delaySeconds * 1000);
+      if (typeof timer.unref === 'function') {
+        timer.unref();
+      }
+      res.json({
+        success: true,
+        scheduled: true,
+        delaySeconds,
+        deviceCount: matchingCount,
+        message: `ตั้งเวลาส่งทดสอบแล้วใน ${delaySeconds} วินาที — ปัดแอปออกหรือล็อกหน้าจอได้เลย`,
+      });
+      return;
+    }
+
+    const result = await pushService.sendToUser(actor.username, buildTestNotif(), {
+      endpoint: filterEndpoint,
+      badgeCount: Math.max(1, visibleUnread),
+    });
+
+    res.json({
+      success: result.sent > 0,
+      scheduled: false,
+      delaySeconds: 0,
+      deviceCount: result.recipients,
+      ...result,
+      message:
+        result.sent > 0
+          ? `ส่งแจ้งเตือนทดสอบสำเร็จไปที่ ${result.sent}/${result.recipients} อุปกรณ์`
+          : result.removedExpired > 0
+            ? 'Subscription หมดอายุและถูกล้างแล้ว กรุณากดลองเชื่อมต่อใหม่'
+            : `ส่งแจ้งเตือนทดสอบไม่สำเร็จ (${result.statusCodes.join(', ') || 'ERR'})`,
+    });
   });
 
   // Admin-only endpoint exposing auto-generated webhook relay credentials (optional backup for GAS)

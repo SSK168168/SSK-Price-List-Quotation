@@ -53,6 +53,10 @@ export interface PushDispatchResult {
   removedExpired: number;
 }
 
+export interface PushUserDeliveryResult extends PushDispatchResult {
+  statusCodes: number[];
+}
+
 export interface VapidKeyPair {
   publicKey: string;
   privateKey: string;
@@ -475,6 +479,12 @@ export class PushNotificationService {
     return this.subscriptions.length;
   }
 
+  getUserSubscriptionCount(username: string): number {
+    const userKey = String(username || '').trim().toLowerCase();
+    if (!userKey) return 0;
+    return this.subscriptions.filter((sub) => sub.username.trim().toLowerCase() === userKey).length;
+  }
+
   hasSubscription(endpoint: string, username?: string): boolean {
     const cleanEndpoint = String(endpoint || '').trim();
     if (!cleanEndpoint) return false;
@@ -694,6 +704,101 @@ export class PushNotificationService {
       sent,
       failed,
       removedExpired: expiredEndpoints.length,
+    };
+  }
+
+  async sendToUser(
+    username: string,
+    notification: RealtimeNotification,
+    options?: {
+      endpoint?: string;
+      badgeCount?: number;
+      sender?: (
+        sub: { endpoint: string; expirationTime: number | null; keys: PushSubscriptionKeys },
+        payload: string,
+        opts: { TTL: number; urgency: 'high' }
+      ) => Promise<unknown>;
+    }
+  ): Promise<PushUserDeliveryResult> {
+    const userKey = String(username || '').trim().toLowerCase();
+    const filterEndpoint = String(options?.endpoint || '').trim();
+    if (!userKey) {
+      return { recipients: 0, sent: 0, failed: 0, removedExpired: 0, statusCodes: [] };
+    }
+
+    const targets = this.subscriptions.filter((sub) => {
+      if (sub.username.trim().toLowerCase() !== userKey) return false;
+      if (filterEndpoint && sub.endpoint !== filterEndpoint) return false;
+      return true;
+    });
+
+    if (targets.length === 0) {
+      return { recipients: 0, sent: 0, failed: 0, removedExpired: 0, statusCodes: [] };
+    }
+
+    const badgeCount = Math.max(0, Math.floor(Number(options?.badgeCount) || 0));
+    const payload = buildPushPayload(notification, badgeCount);
+    const sendFn =
+      options?.sender ||
+      ((sub, body, opts) => webpush.sendNotification(sub, body, opts));
+
+    const expiredEndpoints: string[] = [];
+    const statusCodes: number[] = [];
+    let sent = 0;
+    let failed = 0;
+
+    await Promise.allSettled(
+      targets.map(async (sub) => {
+        try {
+          await sendFn(
+            {
+              endpoint: sub.endpoint,
+              expirationTime: sub.expirationTime,
+              keys: sub.keys,
+            },
+            payload,
+            {
+              TTL: 60 * 60 * 24,
+              urgency: 'high',
+            }
+          );
+          sent += 1;
+          statusCodes.push(201);
+        } catch (err) {
+          failed += 1;
+          const statusCode =
+            typeof err === 'object' && err !== null && 'statusCode' in err
+              ? Number((err as { statusCode?: unknown }).statusCode)
+              : 0;
+          if (statusCode > 0) statusCodes.push(statusCode);
+          const bodySnippet =
+            typeof err === 'object' && err !== null && 'body' in err
+              ? String((err as { body?: unknown }).body || '').slice(0, 120)
+              : err instanceof Error
+                ? err.message
+                : '';
+          console.warn(
+            `[push] Test delivery failed (${statusCode || 'ERR'}) to ${getEndpointHost(sub.endpoint)}${bodySnippet ? `: ${bodySnippet}` : ''}`
+          );
+          if (statusCode === 404 || statusCode === 410) {
+            expiredEndpoints.push(sub.endpoint);
+          }
+        }
+      })
+    );
+
+    if (expiredEndpoints.length > 0) {
+      const expiredSet = new Set(expiredEndpoints);
+      this.subscriptions = this.subscriptions.filter((s) => !expiredSet.has(s.endpoint));
+      saveSubscriptionsToDisk(this.subscriptions);
+    }
+
+    return {
+      recipients: targets.length,
+      sent,
+      failed,
+      removedExpired: expiredEndpoints.length,
+      statusCodes,
     };
   }
 }

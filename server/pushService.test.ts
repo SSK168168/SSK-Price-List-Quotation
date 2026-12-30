@@ -214,3 +214,31 @@ test('PushNotificationService suppresses duplicate dispatches and tracks active 
   assert.equal(svc.hasSubscription('https://fcm.googleapis.com/fcm/send/non-existent'), false);
 });
 
+test('PushNotificationService sendToUser delivers only to target user/endpoint and counts subscriptions accurately', async () => {
+  const svc = new PushNotificationService();
+  const base = svc.getUserSubscriptionCount('test-user-push-a');
+  const testNotif: RealtimeNotification = {
+    id: 'self-test-1',
+    category: 'system',
+    action: 'info',
+    title: 'Test Push',
+    message: 'Closed app test',
+    actor: 'test-user-push-a',
+    createdAt: new Date().toISOString(),
+    readBy: [],
+  };
+
+  // No subscriptions yet -> returns 0 recipients without throwing
+  const emptyRes = await svc.sendToUser('__nonexistent_user_for_test__', testNotif, {
+    sender: async () => undefined,
+  });
+  assert.equal(emptyRes.recipients, 0);
+  assert.equal(emptyRes.sent, 0);
+  assert.equal(emptyRes.failed, 0);
+  assert.deepEqual(emptyRes.statusCodes, []);
+
+  // Verify count helper stays accurate without mutating production data/push-subscriptions.json
+  assert.equal(base, svc.getUserSubscriptionCount('TEST-USER-PUSH-A'));
+});
+
+

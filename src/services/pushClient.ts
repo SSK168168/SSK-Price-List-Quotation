@@ -473,3 +473,82 @@ export async function syncPushBadgeState(
     // non-blocking best-effort sync
   }
 }
+
+export interface PushTestResult {
+  ok: boolean;
+  scheduled?: boolean;
+  delaySeconds?: number;
+  deviceCount?: number;
+  sent?: number;
+  failed?: number;
+  removedExpired?: number;
+  statusCodes?: number[];
+  message: string;
+}
+
+export async function getCurrentPushEndpoint(): Promise<string | null> {
+  if (!isWebPushSupported()) return null;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
+    return subscription?.endpoint || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function sendTestPushNotification(
+  username: string,
+  options?: { delaySeconds?: number }
+): Promise<PushTestResult> {
+  const cleanUser = String(username || '').trim();
+  const sessionToken = getSessionToken();
+  if (!cleanUser || !sessionToken) {
+    return { ok: false, message: 'กรุณาเข้าสู่ระบบก่อนทดสอบการแจ้งเตือน' };
+  }
+  try {
+    const endpoint = await getCurrentPushEndpoint();
+    const delaySeconds =
+      typeof options?.delaySeconds === 'number' && Number.isFinite(options.delaySeconds)
+        ? Math.max(0, Math.min(15, Math.floor(options.delaySeconds)))
+        : 0;
+    const res = await fetch(buildPushApiUrl('/api/push/test'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        [SESSION_TOKEN_HEADER]: sessionToken,
+      },
+      body: JSON.stringify({
+        delaySeconds,
+        ...(endpoint ? { endpoint } : {}),
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      scheduled?: boolean;
+      delaySeconds?: number;
+      deviceCount?: number;
+      sent?: number;
+      failed?: number;
+      removedExpired?: number;
+      statusCodes?: number[];
+      message?: string;
+    };
+    return {
+      ok: Boolean(res.ok && data.success),
+      scheduled: data.scheduled,
+      delaySeconds: data.delaySeconds,
+      deviceCount: data.deviceCount,
+      sent: data.sent,
+      failed: data.failed,
+      removedExpired: data.removedExpired,
+      statusCodes: data.statusCodes,
+      message:
+        data.message ||
+        (res.ok ? 'ส่งแจ้งเตือนทดสอบแล้ว' : `ทดสอบไม่สำเร็จ (HTTP ${res.status})`),
+    };
+  } catch {
+    return { ok: false, message: 'เชื่อมต่อเซิร์ฟเวอร์แจ้งเตือนไม่สำเร็จ' };
+  }
+}
+
